@@ -6,12 +6,13 @@ use std::fs::create_dir_all;
 use std::path::Path;
 
 use tfhe::core_crypto::commons::generators::DeterministicSeeder;
-use tfhe::core_crypto::prelude::DefaultRandomGenerator;
+use tfhe::core_crypto::prelude::{DefaultRandomGenerator, NormalizedHammingWeightBound};
 use tfhe::prelude::*;
 use tfhe::shortint::engine::ShortintEngine;
 use tfhe::transciphering::{OneTimePadPlainSecretMask, OneTimePadPlainState};
+use tfhe::xof_key_set::{CompressedXofKeySet, XofDerivationMode};
 use tfhe::{
-    ClientKey, OneTimePadFheSecretMask, Seed, ServerKey, StreamCiphertextList, set_server_key,
+    ClientKey, OneTimePadFheSecretMask, Seed, ServerKey, StreamCiphertextList, Tag, set_server_key,
 };
 use tfhe_backward_compat_data::generate::*;
 use tfhe_backward_compat_data::*;
@@ -42,6 +43,12 @@ const HL_STREAM_CIPHERTEXT_LIST_TEST: HlStreamCiphertextListTest = HlStreamCiphe
     pad: Cow::Borrowed(&ONE_TIME_PAD),
     clear_values: Cow::Borrowed(&[42, 1, -12]),
     data_kinds: Cow::Borrowed(&[DataKind::Unsigned, DataKind::Bool, DataKind::Signed]),
+};
+
+// 1.9 changed `CompressedXofKeySet` to use AES-256 based random generator
+const HL_COMPRESSED_XOF_KEY_SET_TEST: HlCompressedXofKeySetTest = HlCompressedXofKeySetTest {
+    compressed_xof_key_set_file_name: Cow::Borrowed("compressed_xof_key_set"),
+    client_key_file_name: Cow::Borrowed("xof_client_key"),
 };
 
 pub struct V1_9;
@@ -109,7 +116,34 @@ impl TfhersVersion for V1_9 {
             store_versioned_test(&list, &dir, &HL_STREAM_CIPHERTEXT_LIST_TEST.test_filename());
         }
 
+        {
+            let seed_bytes = vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
+            let security_bits = 128;
+            let max_norm_hwt = NormalizedHammingWeightBound::new(0.8).unwrap();
+            let (hl_client_key, hl_xof_key_set) = CompressedXofKeySet::generate(
+                INSECURE_TEST_NO_KS_RERAND_META_PARAMS.convert().into(),
+                seed_bytes,
+                XofDerivationMode::Aes256,
+                security_bits,
+                max_norm_hwt,
+                Tag::default(),
+            )
+            .expect("Failed to generate xof key set");
+
+            store_versioned_auxiliary(
+                &hl_client_key,
+                &dir,
+                &HL_COMPRESSED_XOF_KEY_SET_TEST.client_key_file_name,
+            );
+            store_versioned_test(
+                &hl_xof_key_set,
+                &dir,
+                &HL_COMPRESSED_XOF_KEY_SET_TEST.test_filename(),
+            );
+        }
+
         vec![
+            TestMetadata::HlCompressedXofKeySet(HL_COMPRESSED_XOF_KEY_SET_TEST),
             TestMetadata::HlCompressedSquashedNoiseOneTimePadFheSecretMask(
                 HL_COMPRESSED_SQUASHED_NOISE_ONE_TIME_PAD_FHE_SECRET_MASK_TEST,
             ),
