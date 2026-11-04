@@ -30,9 +30,9 @@ use tfhe::{
     CompressedSquashedNoiseCiphertextList, CompressedSquashedNoiseCiphertextListBuilder,
     CompressedSquashedNoiseOneTimePadFheSecretMask, FheBool, FheInt8, FheUint32, FheUint64,
     FheUint8, HlStreamCipher, HlTranscipherer, KreyviumFheKey, OneTimePadFheSecretMask,
-    ReRandomizationContext, ReRandomizationMode, ReRandomizationSupport, Seed, ServerKey,
-    SquashedNoiseFheBool, SquashedNoiseFheInt, SquashedNoiseFheUint, StreamCiphertext,
-    StreamCiphertextList, TranscipherSession,
+    ReRandomizationContext, ReRandomizationMode, ReRandomizationSupport, Seed,
+    SeededEncryptionMode, ServerKey, SquashedNoiseFheBool, SquashedNoiseFheInt,
+    SquashedNoiseFheUint, StreamCiphertext, StreamCiphertextList, TranscipherSession,
 };
 use tfhe_backward_compat_data::load::{
     load_versioned_auxiliary, DataFormat, TestFailure, TestResult, TestSuccess,
@@ -43,10 +43,10 @@ use tfhe_backward_compat_data::{
     HlCompressedSquashedNoiseCiphertextListTest,
     HlCompressedSquashedNoiseOneTimePadFheSecretMaskTest, HlCompressedXofKeySetTest,
     HlHeterogeneousCiphertextListTest, HlKreyviumFheKeyTest, HlOneTimePadFheSecretMaskTest,
-    HlPublicKeyTest, HlServerKeyTest, HlSignedCiphertextTest,
+    HlPublicKeyTest, HlSeededCompactCiphertextListTest, HlServerKeyTest, HlSignedCiphertextTest,
     HlSquashedNoiseBoolCiphertextTest, HlSquashedNoiseSignedCiphertextTest,
     HlSquashedNoiseUnsignedCiphertextTest, HlStreamCiphertextListTest, HlStreamCiphertextTest,
-    TestMetadata, TestType, TestWithClientKey, Testcase, ZkPkePublicParamsTest,
+    TestMetadata, TestSeededEncryptionMode, TestType, Testcase, ZkPkePublicParamsTest,
 };
 use tfhe_versionable::Unversionize;
 
@@ -318,6 +318,108 @@ where
         }
     }
     Ok(())
+}
+
+/// Test seeded compact ciphertext list: loads pregenerated list, rebuilds from
+/// stored values/seed, asserts they match via PartialEq.
+pub fn test_hl_seeded_compact_ciphertext_list(
+    dir: &Path,
+    test: &HlSeededCompactCiphertextListTest,
+    format: DataFormat,
+) -> Result<TestSuccess, TestFailure> {
+    #[cfg(not(feature = "zk-pok"))]
+    if test.proof_info.is_some() {
+        return Ok(test.success(format));
+    }
+
+    let key: ClientKey = load_client_key(dir, test, format)?;
+
+    let server_key = key.generate_server_key();
+    set_server_key(server_key);
+
+    let pubkey_file = dir.join(&*test.public_key_filename);
+    let pubkey = CompactPublicKey::unversionize(
+        load_versioned_auxiliary(pubkey_file).map_err(|e| test.failure(e, format))?,
+    )
+    .map_err(|e| test.failure(e, format))?;
+
+    let encryption_mode = match test.encryption_mode {
+        TestSeededEncryptionMode::Aes256 => SeededEncryptionMode::Aes256,
+    };
+    let clear_values = &test.clear_values;
+    let data_kinds = &test.data_kinds;
+    let mut builder = CompactCiphertextList::builder(&pubkey);
+    for (value, kind) in clear_values.iter().zip(data_kinds.iter()) {
+        match kind {
+            DataKind::Unsigned => {
+                builder.push(*value as u8);
+            }
+            DataKind::Signed => {
+                builder.push(*value as i8);
+            }
+            DataKind::Bool => {
+                builder.push(*value != 0);
+            }
+        }
+    }
+
+    if let Some(_proof_info) = &test.proof_info {
+        #[cfg(feature = "zk-pok")]
+        {
+            use tfhe::zk::ZkComputeLoad;
+
+            let crs_file = dir.join(&*_proof_info.params_filename);
+            let crs = CompactPkeCrs::unversionize(
+                load_versioned_auxiliary(crs_file).map_err(|e| test.failure(e, format))?,
+            )
+            .map_err(|e| test.failure(e, format))?;
+
+            let pregenerated: ProvenCompactCiphertextList =
+                load_and_unversionize(dir, test, format)?;
+
+            let rebuilt = builder
+                .build_with_proof_packed_seeded(
+                    &crs,
+                    _proof_info.metadata.as_bytes(),
+                    ZkComputeLoad::Proof,
+                    &test.seed,
+                    encryption_mode,
+                )
+                .map_err(|e| test.failure(e, format))?;
+
+            if pregenerated != rebuilt {
+                return Err(test.failure(
+                    "Seeded proven compact list rebuilt from values/seed does not match pregenerated",
+                    format,
+                ));
+            }
+
+            let expanded = pregenerated
+                .verify_and_expand(&crs, &pubkey, _proof_info.metadata.as_bytes())
+                .map_err(|e| test.failure(e, format))?;
+            verify_expanded_values(&expanded, clear_values, data_kinds, &key)
+                .map_err(|e| test.failure(e, format))?;
+        }
+    } else {
+        let pregenerated: CompactCiphertextList = load_and_unversionize(dir, test, format)?;
+
+        let rebuilt = builder
+            .build_packed_seeded(&test.seed, encryption_mode)
+            .map_err(|e| test.failure(e, format))?;
+
+        if pregenerated != rebuilt {
+            return Err(test.failure(
+                "Seeded compact list rebuilt from values/seed does not match pregenerated",
+                format,
+            ));
+        }
+
+        let expanded = pregenerated.expand().map_err(|e| test.failure(e, format))?;
+        verify_expanded_values(&expanded, clear_values, data_kinds, &key)
+            .map_err(|e| test.failure(e, format))?;
+    }
+
+    Ok(test.success(format))
 }
 
 /// Test HL client key: loads the key and checks the parameters using the values stored in
@@ -1271,6 +1373,9 @@ impl TestedModule for Hl {
             }
             TestMetadata::HlCompressedXofKeySet(test) => {
                 test_hl_compressed_xof_key_set_test(test_dir.as_ref(), test, format).into()
+            }
+            TestMetadata::HlSeededCompactCiphertextList(test) => {
+                test_hl_seeded_compact_ciphertext_list(test_dir.as_ref(), test, format).into()
             }
             TestMetadata::HlKreyviumFheKey(test) => {
                 test_hl_kreyvium_fhe_key(test_dir.as_ref(), test, format).into()

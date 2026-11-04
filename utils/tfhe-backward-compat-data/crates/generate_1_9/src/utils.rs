@@ -41,6 +41,14 @@ pub(crate) trait ConvertParams<TfheRsParams> {
     fn convert(self) -> TfheRsParams;
 }
 
+impl ConvertParams<tfhe::SeededEncryptionMode> for TestSeededEncryptionMode {
+    fn convert(self) -> tfhe::SeededEncryptionMode {
+        match self {
+            Self::Aes256 => tfhe::SeededEncryptionMode::Aes256,
+        }
+    }
+}
+
 impl<Scalar> ConvertParams<DynamicDistribution<Scalar>> for TestDistribution
 where
     Scalar: UnsignedInteger,
