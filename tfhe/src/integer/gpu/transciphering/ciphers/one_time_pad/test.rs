@@ -13,10 +13,10 @@ use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
 use crate::shortint::Ciphertext;
 use crate::transciphering::{
-    CompressedTranscipheringServerKey, KeyStreamLayout, KreyviumPlainState, MaskGenerationError,
-    OneTimePadFheSecretMask, OneTimePadFheState, OneTimePadPlainState, StreamCipher,
-    StreamCipherKind, StreamCiphertext, Transcipherer, TranscipheringOutputLayout,
-    TranscipheringPrivateKey,
+    CompressedOneTimePadFheSecretMask, CompressedTranscipheringServerKey, KeyStreamLayout,
+    KreyviumPlainState, MaskGenerationError, OneTimePadFheSecretMask, OneTimePadFheState,
+    OneTimePadPlainSecretMask, OneTimePadPlainState, StreamCipher, StreamCipherKind,
+    StreamCiphertext, Transcipherer, TranscipheringOutputLayout, TranscipheringPrivateKey,
 };
 
 create_gpu_parameterized_test!(integer_gpu_one_time_pad_new_random {
@@ -27,6 +27,16 @@ create_gpu_parameterized_test!(integer_gpu_one_time_pad_new_random {
 create_gpu_parameterized_test!(integer_gpu_one_time_pad_state_matches_cpu {
     PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+});
+
+create_gpu_parameterized_test!(integer_gpu_one_time_pad_compressed_mask {
+    TEST_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
+    TEST_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
+});
+
+create_gpu_parameterized_test!(integer_gpu_one_time_pad_squashed_noise_mask {
+    TEST_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
+    TEST_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
 });
 
 /// GPU transciphering key with the parameters of the computation key
@@ -440,5 +450,246 @@ where
                 assert_eq!(gpu.remaining_bits(), cpu.remaining_bits(), "{ctx}");
             }
         }
+    }
+}
+
+/// Both devices must refuse, with the same error
+fn assert_same_error<T, U>(cpu: crate::Result<T>, gpu: crate::Result<U>) {
+    match (cpu, gpu) {
+        (Err(cpu_err), Err(gpu_err)) => assert_eq!(gpu_err.to_string(), cpu_err.to_string()),
+        (cpu_res, gpu_res) => panic!("CPU ok: {}, GPU ok: {}", cpu_res.is_ok(), gpu_res.is_ok()),
+    }
+}
+
+/// A mask compressed on one device must decompress on both devices into the bits of the mask. A
+/// mask or a compressed mask refused on CPU must be refused on GPU with the CPU error.
+fn integer_gpu_one_time_pad_compressed_mask(meta_params: MetaParameters) {
+    let comp_params = meta_params.compression_parameters.unwrap();
+
+    let (cks, _) = KEY_CACHE.get_from_params(meta_params.compute_parameters);
+    let streams = CudaStreams::new_multi_gpu();
+    let cuda_sks = CudaServerKey::new(&cks, &streams);
+    let transciphering_key = gpu_transciphering_key(&cks, &streams);
+
+    let private_compression_key = cks.new_compression_private_key(comp_params);
+    let (compressed_compression_key, compressed_decompression_key) =
+        cks.new_compressed_compression_decompression_keys(&private_compression_key);
+    let gpu_comp_key = compressed_compression_key.decompress_to_cuda(&streams);
+    let gpu_decomp_key = compressed_decompression_key.decompress_to_cuda(
+        cks.parameters().glwe_dimension(),
+        cks.parameters().polynomial_size(),
+        cks.parameters().message_modulus(),
+        cks.parameters().carry_modulus(),
+        cks.parameters().ciphertext_modulus(),
+        &streams,
+    );
+    let cpu_comp_key = compressed_compression_key.decompress().key;
+    let cpu_decomp_key = compressed_decompression_key.decompress().key;
+
+    let seed: [u8; 32] = rand::thread_rng().gen();
+    println!("integer_gpu_one_time_pad_compressed_mask seed={seed:02x?}");
+
+    let new_random = |n_bits: u64| {
+        CudaOneTimePadFheSecretMask::new_random(
+            seed.as_slice(),
+            &transciphering_key,
+            &cuda_sks,
+            n_bits,
+            &streams,
+        )
+        .unwrap()
+    };
+    let gpu_decompress = |compressed: &CompressedOneTimePadFheSecretMask| {
+        CudaOneTimePadFheSecretMask::decompress(compressed, &gpu_decomp_key, &streams)
+    };
+
+    // 7 ciphertexts, then enough ciphertexts of 2 bits to fill a GLWE and start a second one
+    let two_glwes_bits = 2 * (comp_params.lwe_per_glwe().0 as u64 + 3);
+    for n_bits in [14, two_glwes_bits] {
+        let gpu_mask = new_random(n_bits);
+        let cpu_mask = gpu_mask.to_cpu(&streams);
+        let expected = cpu_mask.decrypt(&cks.key);
+
+        for (compressed_on, compressed) in [
+            ("CPU", cpu_mask.compress(&cpu_comp_key).unwrap()),
+            ("GPU", gpu_mask.compress(&gpu_comp_key, &streams).unwrap()),
+        ] {
+            assert_eq!(compressed.layout(), cpu_mask.layout());
+
+            let on_cpu = compressed.decompress(&cpu_decomp_key).unwrap();
+            let on_gpu = gpu_decompress(&compressed).unwrap().to_cpu(&streams);
+            for (decompressed_on, decompressed) in [("CPU", on_cpu), ("GPU", on_gpu)] {
+                assert!(
+                    decompressed.decrypt(&cks.key) == expected,
+                    "{n_bits} bits, compressed on {compressed_on}, decompressed on \
+                    {decompressed_on}, seed={seed:02x?}"
+                );
+            }
+        }
+    }
+
+    // Compression only keeps the message part, so other layouts are refused
+    for layout in [
+        KeyStreamLayout::full_space(cuda_sks.message_modulus, cuda_sks.carry_modulus).unwrap(),
+        KeyStreamLayout::single_bit(),
+    ] {
+        let gpu_mask = CudaOneTimePadFheSecretMask::new_random_with_layout(
+            seed.as_slice(),
+            &transciphering_key,
+            &cuda_sks,
+            16,
+            layout,
+            &streams,
+        )
+        .unwrap();
+        assert_same_error(
+            gpu_mask.to_cpu(&streams).compress(&cpu_comp_key),
+            gpu_mask.compress(&gpu_comp_key, &streams),
+        );
+    }
+
+    // Decompression requires equal message and carry moduli, so a mask using the message space of
+    // other parameters is refused
+    let cks_1_2 = crate::shortint::ClientKey::new(
+        TEST_PARAM_MESSAGE_1_CARRY_2_COMPACT_PK_KS_PBS_GAUSSIAN_2M128,
+    );
+    let cpu_mask = OneTimePadPlainSecretMask::new(vec![0xAB; 2], 16)
+        .encrypt(&cks_1_2)
+        .unwrap();
+    assert_same_error(
+        cpu_mask.compress(&cpu_comp_key),
+        CudaOneTimePadFheSecretMask::from_cpu(&cpu_mask, &cuda_sks, &streams)
+            .compress(&gpu_comp_key, &streams),
+    );
+
+    // A stored mask that declares 1 bit per ciphertext while its ciphertexts hold 2 bits
+    let compressed = new_random(16).compress(&gpu_comp_key, &streams).unwrap();
+    let wrong_layout = CompressedOneTimePadFheSecretMask::from_compressed_list(
+        compressed.compressed_list().clone(),
+        KeyStreamLayout::single_bit(),
+    );
+    assert_same_error(
+        wrong_layout.decompress(&cpu_decomp_key),
+        gpu_decompress(&wrong_layout),
+    );
+
+    // An empty mask goes through the whole flow
+    let compressed = new_random(0).compress(&gpu_comp_key, &streams).unwrap();
+    for decompressed in [
+        compressed.decompress(&cpu_decomp_key).unwrap(),
+        gpu_decompress(&compressed).unwrap().to_cpu(&streams),
+    ] {
+        assert!(decompressed.ciphertexts().is_empty());
+    }
+}
+
+/// A mask squashed then compressed on GPU must decrypt to the bits of the mask at both steps,
+/// whether its ciphertexts are packed by pairs or squashed one by one. So must a mask squashed
+/// on CPU and compressed on GPU. A mask refused on CPU must be refused on GPU with the CPU error.
+fn integer_gpu_one_time_pad_squashed_noise_mask(meta_params: MetaParameters) {
+    use super::CudaSquashedNoiseOneTimePadFheSecretMask;
+    use crate::integer::ciphertext::NoiseSquashingCompressionPrivateKey;
+    use crate::integer::gpu::list_compression::server_keys::CudaNoiseSquashingCompressionKey;
+    use crate::integer::noise_squashing::NoiseSquashingPrivateKey;
+
+    let ns_params = meta_params.noise_squashing_parameters.unwrap();
+
+    let (cks, sks) = KEY_CACHE.get_from_params(meta_params.compute_parameters);
+    let streams = CudaStreams::new_multi_gpu();
+    let cuda_sks = CudaServerKey::new(&cks, &streams);
+
+    let ns_private_key = NoiseSquashingPrivateKey::new(ns_params.parameters);
+    let compressed_nsk = cks.new_compressed_noise_squashing_key(&ns_private_key);
+    let cpu_nsk = compressed_nsk.decompress();
+    let gpu_nsk = compressed_nsk.decompress_to_cuda(&streams);
+
+    let comp_private_key =
+        NoiseSquashingCompressionPrivateKey::new(ns_params.compression_parameters.unwrap());
+    let gpu_comp_key = CudaNoiseSquashingCompressionKey::from_noise_squashing_compression_key(
+        &ns_private_key.new_noise_squashing_compression_key(&comp_private_key),
+        &streams,
+    );
+
+    let to_gpu = |mask: &OneTimePadFheSecretMask| {
+        CudaOneTimePadFheSecretMask::from_cpu(mask, &cuda_sks, &streams)
+    };
+    let (msg_mod, carry_mod) = (cuda_sks.message_modulus, cuda_sks.carry_modulus);
+    let full_space = KeyStreamLayout::full_space(msg_mod, carry_mod).unwrap();
+    let message_space = KeyStreamLayout::message_space(msg_mod).unwrap();
+
+    // (layout of the mask, layout of the squashed mask). Only the message space is packed by
+    // pairs, the two other layouts go through the squash of each ciphertext alone.
+    let layouts = [
+        (full_space.clone(), full_space.clone()),
+        (message_space.clone(), full_space),
+        (KeyStreamLayout::single_bit(), KeyStreamLayout::single_bit()),
+    ];
+    // Byte aligned and not. The asymmetric patterns catch a reversed bit or ciphertext order.
+    let plain_masks = [
+        (
+            OneTimePadPlainSecretMask::new(vec![0x1F, 0x3E, 0x5D, 0x7C], 32),
+            32,
+        ),
+        (OneTimePadPlainSecretMask::new(vec![0x1F, 0x0E], 12), 12),
+    ];
+
+    for (layout, squashed_layout) in layouts {
+        for (plain, n_bits) in &plain_masks {
+            let context = format!("{} bits per ct, {n_bits} bits", layout.bits_per_ct());
+            let cpu_mask = plain.encrypt_with_layout(&cks.key, layout.clone()).unwrap();
+
+            let squashed = to_gpu(&cpu_mask)
+                .squash_noise(&gpu_nsk, &cuda_sks, &streams)
+                .unwrap();
+            let squashed_on_cpu = squashed.to_cpu(&streams);
+            assert_eq!(squashed_on_cpu.layout(), &squashed_layout, "{context}");
+            assert_eq!(
+                squashed_on_cpu.ciphertexts().len(),
+                n_bits / usize::from(squashed_layout.bits_per_ct().get()),
+                "{context}"
+            );
+            assert!(
+                squashed_on_cpu.decrypt(&ns_private_key.key) == *plain,
+                "squashed, {context}"
+            );
+
+            let from_cpu = CudaSquashedNoiseOneTimePadFheSecretMask::from_cpu(
+                &cpu_mask.squash_noise(&cpu_nsk.key, &sks.key).unwrap(),
+                &streams,
+            );
+            for (squashed_on, squashed) in [("GPU", &squashed), ("CPU", &from_cpu)] {
+                let compressed = squashed.compress(&gpu_comp_key, &streams).unwrap();
+                assert!(
+                    compressed.decrypt(&comp_private_key.key).unwrap() == *plain,
+                    "squashed on {squashed_on}, compressed, {context}"
+                );
+            }
+        }
+    }
+
+    // A message space mask is squashed by pairs, so it must have an even number of ciphertexts
+    let odd_mask = OneTimePadPlainSecretMask::new(vec![0b10_0111], 6)
+        .encrypt_with_layout(&cks.key, message_space)
+        .unwrap();
+    assert_eq!(odd_mask.ciphertexts().len(), 3);
+    assert_same_error(
+        odd_mask.squash_noise(&cpu_nsk.key, &sks.key),
+        to_gpu(&odd_mask).squash_noise(&gpu_nsk, &cuda_sks, &streams),
+    );
+
+    // An empty mask goes through the whole flow
+    let empty = OneTimePadPlainSecretMask::new(vec![], 0);
+    let empty_mask = empty.encrypt(&cks.key).unwrap();
+    let from_cpu = CudaSquashedNoiseOneTimePadFheSecretMask::from_cpu(
+        &empty_mask.squash_noise(&cpu_nsk.key, &sks.key).unwrap(),
+        &streams,
+    );
+    let squashed = to_gpu(&empty_mask)
+        .squash_noise(&gpu_nsk, &cuda_sks, &streams)
+        .unwrap();
+    for squashed in [&squashed, &from_cpu] {
+        assert!(squashed.to_cpu(&streams).ciphertexts().is_empty());
+        let compressed = squashed.compress(&gpu_comp_key, &streams).unwrap();
+        assert!(compressed.decrypt(&comp_private_key.key).unwrap() == empty);
     }
 }

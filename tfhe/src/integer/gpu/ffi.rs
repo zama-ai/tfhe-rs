@@ -763,6 +763,46 @@ pub(crate) fn cuda_backend_get_compression_size_on_gpu(
     size_tracker
 }
 
+/// Same as [cuda_backend_get_compression_size_on_gpu] for squashed noise ciphertexts
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn cuda_backend_get_compression_128_size_on_gpu(
+    streams: &CudaStreams,
+    message_modulus: MessageModulus,
+    carry_modulus: CarryModulus,
+    compression_glwe_dimension: GlweDimension,
+    compression_polynomial_size: PolynomialSize,
+    lwe_dimension: LweDimension,
+    ksk_params: CudaLweKeyswitchKeyParamsFFI,
+    lwe_per_glwe: u32,
+    num_blocks: u32,
+) -> u64 {
+    let mut mem_ptr: *mut i8 = std::ptr::null_mut();
+    let size_tracker = unsafe {
+        scratch_cuda_integer_compress_radix_ciphertext_128_async(
+            streams.ffi(),
+            std::ptr::addr_of_mut!(mem_ptr),
+            u32::try_from(compression_glwe_dimension.0).unwrap(),
+            u32::try_from(compression_polynomial_size.0).unwrap(),
+            u32::try_from(lwe_dimension.0).unwrap(),
+            ksk_params.level_count,
+            ksk_params.base_log,
+            num_blocks,
+            u32::try_from(message_modulus.0).unwrap(),
+            u32::try_from(carry_modulus.0).unwrap(),
+            lwe_per_glwe,
+            false,
+        )
+    };
+
+    unsafe {
+        cleanup_cuda_integer_compress_radix_ciphertext_128(
+            streams.ffi(),
+            std::ptr::addr_of_mut!(mem_ptr),
+        );
+    }
+    size_tracker
+}
+
 #[allow(clippy::too_many_arguments)]
 /// # Safety
 ///
