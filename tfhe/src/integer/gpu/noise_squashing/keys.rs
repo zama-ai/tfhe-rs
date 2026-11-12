@@ -29,6 +29,86 @@ impl CudaNoiseSquashingKey {
         src_server_key: &CudaServerKey,
         streams: &CudaStreams,
     ) -> crate::Result<CudaSquashedNoiseRadixCiphertext> {
+        self.check_squash_input(ciphertext)?;
+
+        // The CUDA backend packs blocks by pairs before the noise squashing PBS, the checks on
+        // carries and noise must be done on the packed chunks, same as on the CPU
+        check_blocks_can_be_packed_and_squashed(
+            ciphertext
+                .info
+                .blocks
+                .iter()
+                .map(|block| (block.degree, block.noise_level)),
+            self.message_modulus,
+            self.carry_modulus,
+            src_server_key.max_noise_level,
+        )?;
+
+        Ok(self.unchecked_squash_ciphertext_noise(ciphertext, src_server_key, streams))
+    }
+
+    /// Same as [Self::checked_squash_ciphertext_noise] but each block is squashed alone, where
+    /// that one packs the blocks by pairs first. Packing needs empty carries, and the blocks of a
+    /// one time pad mask may hold data in theirs. As on CPU, each output block keeps the degree
+    /// of its input block.
+    pub(crate) fn checked_squash_ciphertext_noise_without_packing(
+        &self,
+        ciphertext: &CudaRadixCiphertext,
+        src_server_key: &CudaServerKey,
+        streams: &CudaStreams,
+    ) -> crate::Result<CudaSquashedNoiseRadixCiphertext> {
+        self.check_squash_input(ciphertext)?;
+
+        // No packing here, so the noise is checked block by block
+        for block in ciphertext.info.blocks.iter() {
+            if src_server_key
+                .max_noise_level
+                .validate(block.noise_level)
+                .is_err()
+            {
+                return Err(crate::error!(
+                    "squash_ciphertext_noise requires the input Ciphertext to have at most {:?} noise \
+                    got {:?}.",
+                    src_server_key.max_noise_level,
+                    block.noise_level
+                ));
+            }
+        }
+
+        let block_count = ciphertext.d_blocks.lwe_ciphertext_count().0;
+        let mut squashed_output = CudaSquashedNoiseRadixCiphertext::new_zero(
+            self.bootstrapping_key.output_lwe_dimension().to_lwe_size(),
+            LweCiphertextCount(block_count),
+            self.output_ciphertext_modulus,
+            self.message_modulus,
+            self.carry_modulus,
+            block_count,
+            streams,
+        );
+        src_server_key.apply_noise_squashing(
+            &mut squashed_output,
+            ciphertext,
+            self,
+            false,
+            streams,
+        );
+
+        // The backend sets the degree of its identity LUT, the largest value of the block
+        for (output, input) in squashed_output
+            .info
+            .blocks
+            .iter_mut()
+            .zip(&ciphertext.info.blocks)
+        {
+            output.degree = input.degree;
+        }
+
+        Ok(squashed_output)
+    }
+
+    /// Checks shared by the packed and the block by block squash, the noise is checked by each
+    /// of them as it depends on the packing
+    fn check_squash_input(&self, ciphertext: &CudaRadixCiphertext) -> crate::Result<()> {
         for block in ciphertext.info.blocks.iter() {
             if block.message_modulus != self.message_modulus {
                 return Err(crate::error!(
@@ -46,20 +126,7 @@ impl CudaNoiseSquashingKey {
             }
         }
 
-        // The CUDA backend packs blocks by pairs before the noise squashing PBS, the checks on
-        // carries and noise must be done on the packed chunks, same as on the CPU
-        check_blocks_can_be_packed_and_squashed(
-            ciphertext
-                .info
-                .blocks
-                .iter()
-                .map(|block| (block.degree, block.noise_level)),
-            self.message_modulus,
-            self.carry_modulus,
-            src_server_key.max_noise_level,
-        )?;
-
-        Ok(self.unchecked_squash_ciphertext_noise(ciphertext, src_server_key, streams))
+        Ok(())
     }
 
     pub(crate) fn unchecked_squash_ciphertext_noise(
@@ -80,7 +147,7 @@ impl CudaNoiseSquashingKey {
             streams,
         );
 
-        src_server_key.apply_noise_squashing(&mut squashed_output, ciphertext, self, streams);
+        src_server_key.apply_noise_squashing(&mut squashed_output, ciphertext, self, true, streams);
 
         let mut new_block_info = Vec::<CudaBlockInfo>::with_capacity(packed_size);
         for (i, block) in squashed_output.info.blocks.iter().enumerate() {
@@ -118,7 +185,27 @@ impl CudaNoiseSquashingKey {
                 .0
             * std::mem::size_of::<u128>();
         squashed_size as u64
-            + src_server_key.get_apply_noise_squashing_size_on_gpu(num_blocks, self, streams)
+            + src_server_key.get_apply_noise_squashing_size_on_gpu(num_blocks, true, self, streams)
+    }
+
+    /// Same as [Self::get_squash_ciphertext_noise_size_on_gpu] for
+    /// [Self::checked_squash_ciphertext_noise_without_packing], which gives one squashed block
+    /// per input block
+    pub(crate) fn get_squash_ciphertext_noise_without_packing_size_on_gpu(
+        &self,
+        src_server_key: &CudaServerKey,
+        num_blocks: usize,
+        streams: &CudaStreams,
+    ) -> u64 {
+        let squashed_size = num_blocks
+            * self
+                .bootstrapping_key
+                .output_lwe_dimension()
+                .to_lwe_size()
+                .0
+            * std::mem::size_of::<u128>();
+        squashed_size as u64
+            + src_server_key.get_apply_noise_squashing_size_on_gpu(num_blocks, false, self, streams)
     }
 
     pub fn squash_radix_ciphertext_noise(

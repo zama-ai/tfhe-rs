@@ -621,7 +621,7 @@ uint64_t scratch_cuda_apply_noise_squashing_async(
     CudaStreamsFFI streams, int8_t **mem_ptr,
     CudaLweBootstrapKeyParamsFFI bsk_params, uint32_t input_glwe_dimension,
     uint32_t input_polynomial_size, CudaLweKeyswitchKeyParamsFFI ksk_params,
-    uint32_t num_radix_blocks, uint32_t num_original_blocks,
+    uint32_t num_radix_blocks, uint32_t num_original_blocks, bool pack_by_pairs,
     uint32_t message_modulus, uint32_t carry_modulus, bool allocate_gpu_memory);
 
 void cuda_apply_noise_squashing_async(

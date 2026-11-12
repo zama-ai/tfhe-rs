@@ -3187,9 +3187,18 @@ void host_single_borrow_propagate(CudaStreams streams,
   mem->internal_streams.main_stream_0_wait_for_internal_streams(streams);
 }
 
-/// num_radix_blocks corresponds to the number of blocks on which to apply the
-/// LUT In scalar bitops we use a number of blocks that may be lower or equal to
-/// the input and output numbers of blocks
+/// Brings blocks to the noise squashing parameters, with a keyswitch then a
+/// 128-bit PBS per output block.
+///
+/// pack_by_pairs, given to the scratch, selects what each PBS takes. Example
+/// with 4 input blocks b0..b3 of 2 message bits and 2 carry bits:
+///
+///   pack_by_pairs | output blocks  | input of each PBS         | input needs
+///   true          | 2 (half, ceil) | b0 + 4 * b1, b2 + 4 * b3  | empty carries
+///   false         | 4 (as many)    | b0, b1, b2, b3            | nothing more
+///
+/// false is for blocks that hold data in their carry bits, which leaves no
+/// room to pack them by pairs. Any other number of output blocks is refused.
 template <typename InputTorus, typename KSTorus>
 __host__ void
 integer_radix_apply_noise_squashing(CudaStreams streams,
@@ -3205,25 +3214,31 @@ integer_radix_apply_noise_squashing(CudaStreams streams,
   auto ks_level = params.ks_level;
   auto ks_base_log = params.ks_base_log;
 
-  if (lwe_array_out->num_radix_blocks !=
-      (lwe_array_in->num_radix_blocks + 1) / 2)
-    PANIC("Cuda error: num output radix blocks should be "
-          "half ceil the number input radix blocks")
+  if (lut->pack_by_pairs) {
+    if (lwe_array_out->num_radix_blocks !=
+        (lwe_array_in->num_radix_blocks + 1) / 2)
+      PANIC("Cuda error: num output radix blocks should be "
+            "half ceil the number input radix blocks")
+  } else if (lwe_array_out->num_radix_blocks != lwe_array_in->num_radix_blocks)
+    PANIC("Cuda error: num output radix blocks should be the number input "
+          "radix blocks when they are not packed by pairs")
 
   /// For multi GPU execution we create vectors of pointers for inputs and
   /// outputs
-  auto lwe_array_pbs_in = lut->tmp_lwe_before_ks;
+  auto lwe_array_pbs_in =
+      lut->pack_by_pairs ? lut->tmp_lwe_before_ks : lwe_array_in;
   std::vector<InputTorus *> lwe_array_in_vec = lut->lwe_array_in_vec;
   std::vector<InputTorus *> lwe_after_ks_vec = lut->lwe_after_ks_vec;
   std::vector<__uint128_t *> lwe_after_pbs_vec = lut->lwe_after_pbs_vec;
   std::vector<InputTorus *> lwe_trivial_indexes_vec =
       lut->lwe_trivial_indexes_vec;
 
-  // We know carry is empty so we can pack two blocks in one
-  pack_blocks<InputTorus>(
-      streams.stream(0), streams.gpu_index(0), lwe_array_pbs_in, lwe_array_in,
-      lwe_array_in->num_radix_blocks, params.message_modulus,
-      params.message_modulus, params.carry_modulus);
+  if (lut->pack_by_pairs)
+    // We know carry is empty so we can pack two blocks in one
+    pack_blocks<InputTorus>(
+        streams.stream(0), streams.gpu_index(0), lut->tmp_lwe_before_ks,
+        lwe_array_in, lwe_array_in->num_radix_blocks, params.message_modulus,
+        params.message_modulus, params.carry_modulus);
 
   // Since the radix ciphertexts are packed, we have to use the num_radix_blocks
   // from the output ct

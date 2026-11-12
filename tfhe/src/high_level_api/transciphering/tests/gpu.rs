@@ -1,12 +1,16 @@
+use tfhe_safe_serialize::{safe_deserialize, safe_serialize};
+
 use super::{
-    classical_config, mixed_stream_ciphertext_list, test_case_empty_stream_ciphertext_list,
-    test_case_mixed_stream_ciphertext_list, test_case_one_time_pad_rejected_inputs,
+    classical_config, mixed_stream_ciphertext_list, squashed_noise_config,
+    test_case_empty_stream_ciphertext_list, test_case_mixed_stream_ciphertext_list,
+    test_case_one_time_pad_rejected_inputs, test_case_one_time_pad_squashed_noise,
     test_case_one_time_pad_using_oprf, test_case_several_stream_ciphertext_lists,
     test_case_stream_ciphertext_list, test_case_stream_ciphertext_list_past_the_pad,
-    test_case_tampered_stream_ciphertext_list,
+    test_case_tampered_stream_ciphertext_list, SIZE_LIMIT,
 };
 use crate::shortint::parameters::{OprfParameters, TranscipheringParameters};
 use crate::shortint::prelude::LweDimension;
+use crate::FheUint64;
 
 /// Sets a server key of [classical_config] on the GPU and returns its client key
 fn set_gpu_server_key() -> crate::ClientKey {
@@ -27,35 +31,97 @@ fn test_gpu_one_time_pad_using_oprf() {
     }
 }
 
-/// The pad sent to the client and the one used to transcipher may come from different
-/// devices, so a seed must give the same pad on CPU and on GPU, and a pad must follow the
-/// server key from one device to the other.
+/// The pad sent to the client, the stored one and the one used to transcipher may come from
+/// different devices. So a seed must give the same pad on CPU and on GPU, a pad stored by one
+/// device must be usable by the other, and a pad must follow the server key from one device
+/// to the other.
 fn test_gpu_one_time_pad_using_oprf_impl(params: TranscipheringParameters) {
-    use crate::high_level_api::transciphering::OneTimePadFheSecretMask;
+    use crate::conformance::ParameterSetConformant;
+    use crate::high_level_api::transciphering::{
+        CompressedOneTimePadFheSecretMask, CompressedOneTimePadFheSecretMaskConformanceParams,
+        HlStreamCipher, HlTranscipherer, OneTimePadFheSecretMask, TranscipherSession,
+    };
     use crate::prelude::*;
+    use crate::shortint::parameters::COMP_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+    use crate::transciphering::OneTimePadPlainState;
     use crate::{set_server_key, ClientKey, CompressedServerKey, Device, Seed};
     use rand::Rng;
 
-    let mut client_key = ClientKey::generate(classical_config().enable_transciphering(params));
-    client_key.tag_mut().set_u64(0x00C0_FFEE);
-    let compressed_server_key = CompressedServerKey::new(&client_key);
+    const KEY_SET: u64 = 0x00C0_FFEE;
 
-    let seed = rand::thread_rng().gen();
-    set_server_key(compressed_server_key.decompress());
+    let mut rng = rand::thread_rng();
+
+    let mut client_key = ClientKey::generate(
+        classical_config()
+            .enable_compression(COMP_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128)
+            .enable_transciphering(params),
+    );
+    client_key.tag_mut().set_u64(KEY_SET);
+    let compressed_server_key = CompressedServerKey::new(&client_key);
+    let cpu_server_key = compressed_server_key.decompress();
+    // A stored pad is checked against the CPU parameters, whichever device stored it
+    let conformance_params =
+        CompressedOneTimePadFheSecretMaskConformanceParams::try_from(&cpu_server_key).unwrap();
+
+    // Server: generate a random FHE pad and store it, on CPU, then on GPU with the same seed
+    let seed = rng.gen();
+    set_server_key(cpu_server_key);
     let mut cpu_mask = OneTimePadFheSecretMask::new_random(Seed(seed), 64).unwrap();
     assert_eq!(cpu_mask.current_device(), Device::Cpu);
     let plain_mask = cpu_mask.decrypt(&client_key);
+    let stored_by_cpu = cpu_mask.compress().unwrap();
 
     set_server_key(compressed_server_key.decompress_to_gpu());
     let mut gpu_mask = OneTimePadFheSecretMask::new_random(Seed(seed), 64).unwrap();
     assert_eq!(gpu_mask.current_device(), Device::CudaGpu);
     assert!(gpu_mask.decrypt(&client_key) == plain_mask);
+    let mut stored = vec![];
+    safe_serialize(&gpu_mask.compress().unwrap(), &mut stored, SIZE_LIMIT).unwrap();
+    // The pad generated on CPU is copied to the GPU of the server key to be stored
+    let stored_from_cpu_pad = cpu_mask.compress().unwrap();
+    assert!(
+        stored_from_cpu_pad
+            .decompress()
+            .unwrap()
+            .decrypt(&client_key)
+            == plain_mask
+    );
+
+    // The pad stored by the CPU decompresses on GPU into the same pad
+    let from_cpu_storage = stored_by_cpu.decompress().unwrap();
+    assert!(from_cpu_storage.decrypt(&client_key) == plain_mask);
+
+    // Server: load the pad stored by the GPU, decompress it and transcipher with it
+    let stored: CompressedOneTimePadFheSecretMask =
+        safe_deserialize(stored.as_slice(), SIZE_LIMIT).unwrap();
+    assert!(stored.is_conformant(&conformance_params));
+    assert_eq!(stored.tag().as_u64(), KEY_SET);
+    let from_storage = stored.decompress().unwrap();
+    assert_eq!(from_storage.tag().as_u64(), KEY_SET);
+
+    let input: u64 = rng.gen();
+    let sym_cipher = OneTimePadPlainState::new(plain_mask.clone())
+        .try_encrypt(input)
+        .unwrap();
+    let mut fhe_stream = TranscipherSession::one_time_pad(from_storage).unwrap();
+    let transciphered: FheUint64 = fhe_stream.transcipher(&sym_cipher).unwrap();
+    let recovered: u64 = transciphered.decrypt(&client_key);
+    assert_eq!(recovered, input);
 
     cpu_mask.move_to_current_device().unwrap();
     assert_eq!(cpu_mask.current_device(), Device::CudaGpu);
     assert!(cpu_mask.decrypt(&client_key) == plain_mask);
 
     set_server_key(compressed_server_key.decompress());
+    // The pad held by the GPU is copied to the CPU to be stored
+    let stored_from_gpu_pad = gpu_mask.compress().unwrap();
+    assert!(
+        stored_from_gpu_pad
+            .decompress()
+            .unwrap()
+            .decrypt(&client_key)
+            == plain_mask
+    );
     gpu_mask.move_to_current_device().unwrap();
     assert_eq!(gpu_mask.current_device(), Device::Cpu);
     assert!(gpu_mask.decrypt(&client_key) == plain_mask);
@@ -205,4 +271,40 @@ fn test_gpu_tampered_stream_ciphertext_list() {
     let client_key = set_gpu_server_key();
 
     test_case_tampered_stream_ciphertext_list(&client_key);
+}
+
+/// The KMS side of the shared case stays on CPU and must not see that the pad was squashed and
+/// compressed on GPU. A pad or a squashed pad held by the other device than the server key must
+/// give the same result.
+#[test]
+fn test_gpu_one_time_pad_squashed_noise() {
+    use crate::high_level_api::transciphering::OneTimePadFheSecretMask;
+    use crate::prelude::*;
+    use crate::transciphering::OneTimePadPlainSecretMask;
+    use crate::{set_server_key, ClientKey, CompressedServerKey, Device};
+
+    let client_key = ClientKey::generate(squashed_noise_config());
+    let compressed_server_key = CompressedServerKey::new(&client_key);
+    let cpu_server_key = compressed_server_key.decompress();
+
+    set_server_key(compressed_server_key.decompress_to_gpu());
+    test_case_one_time_pad_squashed_noise(&client_key, &cpu_server_key);
+
+    let plain_mask = OneTimePadPlainSecretMask::new(vec![0x1F, 0x3E, 0x5D, 0x7C], 32);
+    let gpu_mask = OneTimePadFheSecretMask::try_encrypt(plain_mask.clone(), &client_key).unwrap();
+    assert_eq!(gpu_mask.current_device(), Device::CudaGpu);
+    let gpu_squashed = gpu_mask.squash_noise().unwrap();
+
+    // Server key on CPU, pad and squashed pad on GPU
+    set_server_key(cpu_server_key);
+    let cpu_mask = OneTimePadFheSecretMask::try_encrypt(plain_mask.clone(), &client_key).unwrap();
+    assert_eq!(cpu_mask.current_device(), Device::Cpu);
+    let cpu_squashed = cpu_mask.squash_noise().unwrap();
+    assert!(gpu_mask.squash_noise().unwrap().decrypt(&client_key) == plain_mask);
+    assert!(gpu_squashed.compress().unwrap().decrypt(&client_key) == plain_mask);
+
+    // Server key on GPU, pad and squashed pad on CPU
+    set_server_key(compressed_server_key.decompress_to_gpu());
+    assert!(cpu_mask.squash_noise().unwrap().decrypt(&client_key) == plain_mask);
+    assert!(cpu_squashed.compress().unwrap().decrypt(&client_key) == plain_mask);
 }

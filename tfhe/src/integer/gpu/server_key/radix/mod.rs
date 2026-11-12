@@ -1025,14 +1025,17 @@ impl CudaServerKey {
         crate::integer::gpu::ciphertext::CudaRadixShape::of_gpu(ct).size_on_gpu
     }
 
-    /// Applies the lookup table on the range of ciphertexts
+    /// Squashes the noise of the input blocks into the output
     ///
-    /// The output must have exactly block_range.len() blocks
+    /// With pack_by_pairs the input blocks are packed two by two before the squashing, so they
+    /// must have empty carries and the output must have half as many blocks, rounded up. Without
+    /// it each block is squashed alone and the output must have as many blocks as the input.
     pub(crate) fn apply_noise_squashing(
         &self,
         output: &mut CudaSquashedNoiseRadixCiphertext,
         input: &CudaRadixCiphertext,
         squashing_key: &CudaNoiseSquashingKey,
+        pack_by_pairs: bool,
         streams: &CudaStreams,
     ) {
         let num_output_blocks = output.packed_d_blocks.lwe_ciphertext_count().0;
@@ -1074,6 +1077,7 @@ impl CudaServerKey {
                 computing_ks_key.params_ffi(),
                 num_output_blocks as u32,
                 input.d_blocks.lwe_ciphertext_count().0 as u32,
+                pack_by_pairs,
                 self.message_modulus,
                 self.carry_modulus,
             );
@@ -1090,11 +1094,17 @@ impl CudaServerKey {
     pub(crate) fn get_apply_noise_squashing_size_on_gpu(
         &self,
         num_blocks: usize,
+        pack_by_pairs: bool,
         squashing_key: &CudaNoiseSquashingKey,
         streams: &CudaStreams,
     ) -> u64 {
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
             panic!("Only the standard atomic pattern is supported on GPU")
+        };
+        let num_output_blocks = if pack_by_pairs {
+            num_blocks.div_ceil(2)
+        } else {
+            num_blocks
         };
 
         cuda_backend_get_noise_squashing_size_on_gpu(
@@ -1103,8 +1113,9 @@ impl CudaServerKey {
             self.bootstrapping_key.glwe_size().to_glwe_dimension(),
             self.bootstrapping_key.polynomial_size(),
             computing_ks_key.params_ffi(),
-            num_blocks.div_ceil(2) as u32,
+            num_output_blocks as u32,
             num_blocks as u32,
+            pack_by_pairs,
             self.message_modulus,
             self.carry_modulus,
         )

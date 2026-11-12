@@ -16,6 +16,84 @@ fn classical_config() -> crate::ConfigBuilder {
     )
 }
 
+/// [classical_config] with the keys to squash the noise of a pad and compress the result
+fn squashed_noise_config() -> crate::ConfigBuilder {
+    use crate::shortint::parameters::{
+        NOISE_SQUASHING_COMP_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        NOISE_SQUASHING_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+    };
+
+    classical_config()
+        .enable_noise_squashing(NOISE_SQUASHING_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128)
+        .enable_noise_squashing_compression(
+            NOISE_SQUASHING_COMP_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        )
+}
+
+/// Squash the noise of a pad and compress it on the device of the current server key, so that
+/// it can be decrypted by the KMS. The KMS runs on CPU, so it checks the compressed pad against
+/// cpu_server_key whichever device compressed it.
+fn test_case_one_time_pad_squashed_noise(
+    client_key: &crate::ClientKey,
+    cpu_server_key: &crate::ServerKey,
+) {
+    use super::{
+        CompressedSquashedNoiseOneTimePadFheSecretMask,
+        CompressedSquashedNoiseOneTimePadFheSecretMaskConformanceParams, OneTimePadFheSecretMask,
+    };
+    use crate::conformance::ParameterSetConformant;
+    use crate::prelude::*;
+    use crate::transciphering::{KeyStreamLayout, OneTimePadPlainSecretMask};
+    use crate::CompressedSquashedNoiseCiphertextListConformanceParams;
+    use rand::Rng;
+
+    let conformance_params =
+        CompressedSquashedNoiseOneTimePadFheSecretMaskConformanceParams::try_from(cpu_server_key)
+            .unwrap();
+    // The pad is generated with the full space layout, so another layout is refused
+    let single_bit_params = CompressedSquashedNoiseOneTimePadFheSecretMaskConformanceParams::new(
+        CompressedSquashedNoiseCiphertextListConformanceParams::try_from(cpu_server_key).unwrap(),
+        KeyStreamLayout::single_bit(),
+    );
+
+    let mut rng = rand::thread_rng();
+    let n_bits = 64;
+    let pad_bytes: Vec<u8> = (0..n_bits / 8).map(|_| rng.gen()).collect();
+    let plain_mask = OneTimePadPlainSecretMask::new(pad_bytes, n_bits);
+
+    let squashed = OneTimePadFheSecretMask::try_encrypt(plain_mask.clone(), client_key)
+        .unwrap()
+        .squash_noise()
+        .unwrap();
+    assert!(squashed.decrypt(client_key) == plain_mask);
+
+    let compressed = squashed.compress().unwrap();
+
+    // The compressed pad crosses the wire to the KMS
+    let mut serialized = vec![];
+    safe_serialize(&compressed, &mut serialized, SIZE_LIMIT).unwrap();
+    let compressed: CompressedSquashedNoiseOneTimePadFheSecretMask =
+        safe_deserialize(serialized.as_slice(), SIZE_LIMIT).unwrap();
+    assert!(compressed.is_conformant(&conformance_params));
+    assert!(!compressed.is_conformant(&single_bit_params));
+    assert!(compressed.decrypt(client_key) == plain_mask);
+
+    // Decompression requires no key, and the result is decrypted with the compression key
+    let decompressed = compressed.decompress().unwrap();
+    assert!(decompressed.decrypt(client_key) == plain_mask);
+
+    // A decompressed mask is under the compression key, so it cannot be compressed again
+    assert!(decompressed.compress().is_err());
+
+    // The pad ciphertexts are squashed by pairs, so the pad must hold a multiple of 4 bits
+    let odd_mask = OneTimePadFheSecretMask::try_encrypt(
+        OneTimePadPlainSecretMask::new(vec![0; 9], 66),
+        client_key,
+    )
+    .unwrap();
+    assert!(odd_mask.squash_noise().is_err());
+}
+
 /// A list of typed values, transciphered on the device of the current server key
 fn test_case_stream_ciphertext_list(client_key: &crate::ClientKey) {
     use super::{
