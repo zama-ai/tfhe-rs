@@ -12,6 +12,7 @@ use crate::integer::gpu::server_key::{
     CudaBootstrappingKey, CudaDynamicKeyswitchingKey, CudaServerKey,
 };
 use itertools::Itertools;
+use rayon::prelude::*;
 
 use crate::shortint::oprf::{
     create_random_from_seed_modulus_switched, raw_seeded_msed_to_lwe, RandomBitsRleLeBytes,
@@ -55,8 +56,16 @@ impl CudaOprfServerKey {
         expanded: &crate::integer::oprf::ExpandedOprfServerKey,
         streams: &CudaStreams,
     ) -> Self {
-        let bsk = &expanded.0 .0;
-        let bootstrapping_key = CudaBootstrappingKey::from_expanded_oprf_server_key(bsk, streams);
+        Self::from_expanded_shortint_cpu(&expanded.0, streams)
+    }
+
+    /// The transciphering key holds a shortint OPRF key
+    pub(crate) fn from_expanded_shortint_cpu(
+        expanded: &crate::shortint::oprf::ExpandedOprfServerKey,
+        streams: &CudaStreams,
+    ) -> Self {
+        let bootstrapping_key =
+            CudaBootstrappingKey::from_expanded_oprf_server_key(&expanded.0, streams);
         Self { bootstrapping_key }
     }
 }
@@ -73,10 +82,28 @@ impl<K> GenericCudaOprfServerKey<K>
 where
     K: Borrow<CudaBootstrappingKey<u64>>,
 {
+    /// For backend calls that chain other PBS after the OPRF with the parameters of this key
+    /// (custom range, rerandomization, shuffle). They need the input dimension of the compute key,
+    /// so DedicatedOprf is not supported there.
     pub(crate) fn assert_compatible_with_target_bsk(&self, target_bsk: &CudaBootstrappingKey<u64>) {
         assert_eq!(
             target_bsk.input_lwe_dimension(),
             self.bootstrapping_key.borrow().input_lwe_dimension()
+        );
+        self.assert_oprf_output_compatible_with_target_bsk(target_bsk);
+    }
+
+    /// For backend calls that only run the OPRF, the same check as on CPU. A DedicatedOprf key may
+    /// have a smaller input dimension.
+    fn assert_oprf_output_compatible_with_target_bsk(
+        &self,
+        target_bsk: &CudaBootstrappingKey<u64>,
+    ) {
+        // If the oprf has a dedicated lwe dimension, it should be smaller than the one used
+        // for the compute bsk to guarantee output noise correctness
+        assert!(
+            target_bsk.input_lwe_dimension()
+                >= self.bootstrapping_key.borrow().input_lwe_dimension()
         );
         assert_eq!(
             target_bsk.output_lwe_dimension(),
@@ -617,11 +644,6 @@ where
         target_sks: &CudaServerKey,
         streams: &CudaStreams,
     ) -> RandomBitsRleLeBytes {
-        let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &target_sks.key_switching_key
-        else {
-            panic!("Only the standard atomic pattern is supported");
-        };
-
         self.assert_compatible_with_target_bsk(&target_sks.bootstrapping_key);
 
         let bootstrapping_key = self.bootstrapping_key.borrow();
@@ -648,27 +670,113 @@ where
             })
             .collect();
 
+        self.bootstrap_seeded_lwes(
+            result,
+            &h_seeded_lwe_list,
+            num_active_blocks as u32,
+            total_random_bits,
+            message_bits_count,
+            target_sks,
+            streams,
+        );
+
+        rle_info
+    }
+
+    /// One block per index below num_blocks, each holding random_bits_per_block bits. Block i is
+    /// the one the CPU generates from block_seed(i), so the one time pad mask is the same on both
+    /// devices.
+    ///
+    /// The seeded LWEs are derived on CPU (SHA3 and XOF have no GPU version), in parallel since
+    /// the seeds are independent. A single backend call then runs all the PBS.
+    pub(crate) fn generate_oblivious_pseudo_random_blocks(
+        &self,
+        num_blocks: u32,
+        block_seed: impl Fn(u32) -> Vec<u8> + Sync,
+        random_bits_per_block: u32,
+        target_sks: &CudaServerKey,
+        streams: &CudaStreams,
+    ) -> CudaUnsignedRadixCiphertext {
+        self.assert_oprf_output_compatible_with_target_bsk(&target_sks.bootstrapping_key);
+
+        let mut result: CudaUnsignedRadixCiphertext =
+            target_sks.create_trivial_zero_radix(num_blocks as usize, streams);
+        if num_blocks == 0 {
+            return result;
+        }
+
+        let bootstrapping_key = self.bootstrapping_key.borrow();
+        let in_lwe_size = bootstrapping_key.input_lwe_dimension().to_lwe_size();
+        let polynomial_size = bootstrapping_key.polynomial_size();
+        let message_bits_count = target_sks.message_modulus.0.ilog2();
+        let carry_bits_count = target_sks.carry_modulus.0.ilog2();
+        let bits_per_block = message_bits_count + carry_bits_count + 1;
+
+        let h_seeded_lwe_list: Vec<u64> = (0..num_blocks)
+            .into_par_iter()
+            .flat_map_iter(|block_index| {
+                let (seeded, _rle_info) = create_random_from_seed_modulus_switched(
+                    block_seed(block_index),
+                    in_lwe_size,
+                    polynomial_size,
+                    &[u64::from(random_bits_per_block)],
+                    u64::from(random_bits_per_block),
+                    bits_per_block.into(),
+                );
+                seeded.into_iter().flat_map(|(seeded, _bits)| {
+                    raw_seeded_msed_to_lwe(&seeded, target_sks.ciphertext_modulus).into_container()
+                })
+            })
+            .collect();
+
+        self.bootstrap_seeded_lwes(
+            result.as_mut(),
+            &h_seeded_lwe_list,
+            num_blocks,
+            u64::from(num_blocks) * u64::from(random_bits_per_block),
+            random_bits_per_block,
+            target_sks,
+            streams,
+        );
+
+        result
+    }
+
+    /// Copies the seeded LWEs to the GPU, then a single backend call runs the PBS that turn them
+    /// into the blocks of result.
+    #[allow(clippy::too_many_arguments)]
+    fn bootstrap_seeded_lwes(
+        &self,
+        result: &mut CudaRadixCiphertext,
+        h_seeded_lwe_list: &[u64],
+        num_blocks: u32,
+        total_random_bits: u64,
+        random_bits_per_block: u32,
+        target_sks: &CudaServerKey,
+        streams: &CudaStreams,
+    ) {
+        let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &target_sks.key_switching_key
+        else {
+            panic!("Only the standard atomic pattern is supported");
+        };
+
         let mut d_seeded_lwe_input =
             unsafe { CudaVec::<u64>::new_async(h_seeded_lwe_list.len(), streams, 0) };
         unsafe {
-            d_seeded_lwe_input.copy_from_cpu_async(&h_seeded_lwe_list, streams, 0);
-        }
-
-        unsafe {
+            d_seeded_lwe_input.copy_from_cpu_async(h_seeded_lwe_list, streams, 0);
             cuda_backend_grouped_oprf(
                 streams,
                 result,
                 &d_seeded_lwe_input,
-                num_active_blocks as u32,
-                bootstrapping_key,
+                num_blocks,
+                self.bootstrapping_key.borrow(),
                 computing_ks_key.params_ffi(),
                 target_sks.message_modulus,
                 target_sks.carry_modulus,
-                total_random_bits as u32,
+                total_random_bits,
+                random_bits_per_block,
             );
         }
-
-        rle_info
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1003,12 +1111,14 @@ where
     }
 
     /// GPU memory of the generation of `random_bits_count` random bits into a radix of
-    /// `num_blocks` blocks: the output radix, the seeded LWEs copied to the GPU (one per active
-    /// block) and the grouped OPRF scratch for the active blocks.
-    fn get_oprf_size_on_gpu(
+    /// `num_blocks` blocks, `random_bits_per_block` in each active block: the output radix, the
+    /// seeded LWEs copied to the GPU (one per active block) and the grouped OPRF scratch for the
+    /// active blocks.
+    pub(crate) fn get_oprf_size_on_gpu(
         &self,
         num_blocks: u64,
         random_bits_count: u64,
+        random_bits_per_block: u32,
         target_sks: &CudaServerKey,
         streams: &CudaStreams,
     ) -> u64 {
@@ -1018,8 +1128,7 @@ where
         };
         let output = target_sks.get_radix_size_on_gpu(num_blocks as usize);
 
-        let message_bits_count = u64::from(target_sks.message_modulus.0.ilog2());
-        let num_active_blocks = random_bits_count.div_ceil(message_bits_count);
+        let num_active_blocks = random_bits_count.div_ceil(u64::from(random_bits_per_block));
         if num_active_blocks == 0 {
             return output;
         }
@@ -1035,7 +1144,8 @@ where
             computing_ks_key.params_ffi(),
             target_sks.message_modulus,
             target_sks.carry_modulus,
-            random_bits_count as u32,
+            random_bits_count,
+            random_bits_per_block,
         );
         output + seeded_lwes + oprf_mem
     }
@@ -1051,6 +1161,7 @@ where
         self.get_oprf_size_on_gpu(
             num_blocks,
             num_blocks * message_bits_count,
+            message_bits_count as u32,
             target_sks,
             streams,
         )
@@ -1072,6 +1183,7 @@ where
                 self.get_oprf_size_on_gpu(
                     num_blocks,
                     active_blocks * message_bits_count,
+                    message_bits_count as u32,
                     target_sks,
                     streams,
                 )

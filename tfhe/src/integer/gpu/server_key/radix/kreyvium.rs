@@ -335,6 +335,18 @@ impl CudaKreyviumStream {
     }
 }
 
+/// The GPU backend runs the Kreyvium rounds by batches of [BATCH_SIZE]
+fn check_bit_count(n_bits: usize) -> Result<(), FheKeyStreamError> {
+    if n_bits.is_multiple_of(BATCH_SIZE) {
+        Ok(())
+    } else {
+        Err(FheKeyStreamError::UnsupportedBitCount {
+            n_bits: n_bits as u64,
+            required_multiple: BATCH_SIZE as u64,
+        })
+    }
+}
+
 impl CudaIntegerTranscipherer for CudaKreyviumStream {
     fn kind(&self) -> StreamCipherKind {
         StreamCipherKind::Kreyvium
@@ -346,22 +358,35 @@ impl CudaIntegerTranscipherer for CudaKreyviumStream {
         n_bits: usize,
         streams: &CudaStreams,
     ) -> Result<CudaFheKeyStream, FheKeyStreamError> {
-        assert!(
-            n_bits.is_multiple_of(BATCH_SIZE),
-            "GPU Kreyvium requires n_bits to be a multiple of {BATCH_SIZE} (got {n_bits})"
-        );
+        check_bit_count(n_bits)?;
         let keystream = sks.kreyvium_next(&mut self.state, n_bits, streams).unwrap();
         self.counter += n_bits as u64;
         CudaFheKeyStream::try_new(keystream, KeyStreamLayout::single_bit())
     }
 
-    fn skip(&mut self, sks: &CudaServerKey, n_bits: usize, streams: &CudaStreams) {
-        assert!(
-            n_bits.is_multiple_of(BATCH_SIZE),
-            "GPU Kreyvium requires n_bits to be a multiple of {BATCH_SIZE} (got {n_bits})"
-        );
+    fn skip(
+        &mut self,
+        sks: &CudaServerKey,
+        n_bits: usize,
+        streams: &CudaStreams,
+    ) -> Result<(), FheKeyStreamError> {
+        check_bit_count(n_bits)?;
         let _ = sks.kreyvium_next(&mut self.state, n_bits, streams).unwrap();
         self.counter += n_bits as u64;
+        Ok(())
+    }
+
+    /// Forward only, the GPU backend has no backward round
+    fn seek(
+        &mut self,
+        sks: &CudaServerKey,
+        target_counter: u64,
+        streams: &CudaStreams,
+    ) -> Result<(), FheKeyStreamError> {
+        let n_bits = target_counter
+            .checked_sub(self.counter)
+            .ok_or(FheKeyStreamError::UnsupportedBackwardSeek)?;
+        self.skip(sks, usize::try_from(n_bits).unwrap(), streams)
     }
 
     fn current_counter(&self) -> u64 {

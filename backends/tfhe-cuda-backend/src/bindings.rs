@@ -1743,7 +1743,8 @@ unsafe extern "C" {
         message_modulus: u32,
         carry_modulus: u32,
         allocate_gpu_memory: bool,
-        total_random_bits: u32,
+        total_random_bits: u64,
+        random_bits_per_block: u32,
     ) -> u64;
 }
 unsafe extern "C" {
