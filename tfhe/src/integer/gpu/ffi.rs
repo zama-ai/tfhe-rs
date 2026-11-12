@@ -2612,7 +2612,8 @@ pub(crate) unsafe fn cuda_backend_grouped_oprf(
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
     message_modulus: MessageModulus,
     carry_modulus: CarryModulus,
-    total_random_bits: u32,
+    total_random_bits: u64,
+    random_bits_per_block: u32,
 ) {
     let bsk_params = bsk.params_ffi();
     assert_eq!(
@@ -2649,6 +2650,7 @@ pub(crate) unsafe fn cuda_backend_grouped_oprf(
         u32::try_from(carry_modulus.0).unwrap(),
         true,
         total_random_bits,
+        random_bits_per_block,
     );
 
     cuda_integer_grouped_oprf_64_async(
@@ -2819,7 +2821,8 @@ pub(crate) fn cuda_backend_get_grouped_oprf_size_on_gpu(
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
     message_modulus: MessageModulus,
     carry_modulus: CarryModulus,
-    total_random_bits: u32,
+    total_random_bits: u64,
+    random_bits_per_block: u32,
 ) -> u64 {
     let bsk_params = bsk.params_ffi();
 
@@ -2836,6 +2839,7 @@ pub(crate) fn cuda_backend_get_grouped_oprf_size_on_gpu(
             u32::try_from(carry_modulus.0).unwrap(),
             false,
             total_random_bits,
+            random_bits_per_block,
         )
     };
 
