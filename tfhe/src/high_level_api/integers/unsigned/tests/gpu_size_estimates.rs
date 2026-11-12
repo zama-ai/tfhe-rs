@@ -17,7 +17,11 @@ use crate::integer::gpu::CudaServerKey;
 use crate::integer::U256;
 use crate::prelude::*;
 use crate::shortint::parameters::{
+    COMP_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     COMP_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+    NOISE_SQUASHING_COMP_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+    NOISE_SQUASHING_COMP_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+    NOISE_SQUASHING_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     NOISE_SQUASHING_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
@@ -1103,7 +1107,8 @@ fn test_gpu_squash_noise_and_compression_size_estimates_cover_peak() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// One time pad: the generation of the mask for each layout, then a transciphering with it
+/// One time pad: the generation of the mask for each layout, its noise squashing and its
+/// compressions, then a transciphering with it
 #[test]
 fn test_gpu_one_time_pad_size_estimates_cover_peak() {
     use crate::integer::gpu::transciphering::ciphers::one_time_pad::{
@@ -1121,12 +1126,28 @@ fn test_gpu_one_time_pad_size_estimates_cover_peak() {
     for (params, config_builder) in [
         (
             "classic",
-            ConfigBuilder::with_custom_parameters(PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128),
+            ConfigBuilder::with_custom_parameters(PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128)
+                .enable_compression(COMP_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128)
+                .enable_noise_squashing(
+                    NOISE_SQUASHING_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+                )
+                .enable_noise_squashing_compression(
+                    NOISE_SQUASHING_COMP_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+                ),
         ),
         (
             "multi bit",
             ConfigBuilder::with_custom_parameters(
                 PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+            )
+            .enable_compression(
+                COMP_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+            )
+            .enable_noise_squashing(
+                NOISE_SQUASHING_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+            )
+            .enable_noise_squashing_compression(
+                NOISE_SQUASHING_COMP_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
             ),
         ),
     ] {
@@ -1141,11 +1162,20 @@ fn test_gpu_one_time_pad_size_estimates_cover_peak() {
             };
             let (sks, streams) = (cuda_key.pbs_key(), &cuda_key.streams);
             let transciphering_key = cuda_key.transciphering_key().unwrap();
+            let comp_key = cuda_key.key.compression_key.as_ref().unwrap();
+            let decomp_key = cuda_key.key.decompression_key.as_ref().unwrap();
+            let nsk = cuda_key.key.noise_squashing_key.as_ref().unwrap();
+            let squashed_comp_key = cuda_key
+                .key
+                .noise_squashing_compression_key
+                .as_ref()
+                .unwrap();
             let (msg_mod, carry_mod) = (sks.message_modulus, sks.carry_modulus);
+            let message_space = KeyStreamLayout::message_space(msg_mod).unwrap();
 
             for layout in [
                 KeyStreamLayout::single_bit(),
-                KeyStreamLayout::message_space(msg_mod).unwrap(),
+                message_space.clone(),
                 KeyStreamLayout::full_space(msg_mod, carry_mod).unwrap(),
             ] {
                 let label = format!(
@@ -1180,6 +1210,41 @@ fn test_gpu_one_time_pad_size_estimates_cover_peak() {
                 );
 
                 let mask = new_mask();
+
+                check(
+                    &format!("one time pad squash_noise ({label})"),
+                    || mask.get_squash_noise_size_on_gpu(nsk, sks, streams),
+                    || mask.squash_noise(nsk, sks, streams).unwrap(),
+                );
+                let squashed = mask.squash_noise(nsk, sks, streams).unwrap();
+                check(
+                    &format!("one time pad squashed mask compress ({label})"),
+                    || squashed.get_compress_size_on_gpu(squashed_comp_key, streams),
+                    || squashed.compress(squashed_comp_key, streams).unwrap(),
+                );
+
+                // Only a mask that uses the message space can be compressed for storage
+                if layout == message_space {
+                    check(
+                        &format!("one time pad compress ({label})"),
+                        || mask.get_compress_size_on_gpu(comp_key, streams),
+                        || mask.compress(comp_key, streams).unwrap(),
+                    );
+                    let stored = mask.compress(comp_key, streams).unwrap();
+                    check(
+                        &format!("one time pad decompress ({label})"),
+                        || {
+                            CudaOneTimePadFheSecretMask::get_decompress_size_on_gpu(
+                                &stored, decomp_key, streams,
+                            )
+                        },
+                        || {
+                            CudaOneTimePadFheSecretMask::decompress(&stored, decomp_key, streams)
+                                .unwrap()
+                        },
+                    );
+                }
+
                 let plain_mask = mask.to_cpu(streams).decrypt(&ck.key.key.key);
                 let input = OneTimePadPlainState::new(plain_mask)
                     .encrypt_bits(&[0xa5; (MASK_BITS / 8) as usize], MASK_BITS as usize)

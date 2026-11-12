@@ -1086,10 +1086,12 @@ impl CudaServerKey {
     }
 
     /// Returns the size of the scratch buffer allocated by [`Self::apply_noise_squashing`] for an
-    /// input of `num_blocks` blocks (nothing is allocated on the GPU)
+    /// input of num_blocks blocks squashed into num_output_blocks blocks (nothing is
+    /// allocated on the GPU)
     pub(crate) fn get_apply_noise_squashing_size_on_gpu(
         &self,
         num_blocks: usize,
+        num_output_blocks: usize,
         squashing_key: &CudaNoiseSquashingKey,
         streams: &CudaStreams,
     ) -> u64 {
@@ -1103,7 +1105,7 @@ impl CudaServerKey {
             self.bootstrapping_key.glwe_size().to_glwe_dimension(),
             self.bootstrapping_key.polynomial_size(),
             computing_ks_key.params_ffi(),
-            num_blocks.div_ceil(2) as u32,
+            num_output_blocks as u32,
             num_blocks as u32,
             self.message_modulus,
             self.carry_modulus,

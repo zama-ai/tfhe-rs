@@ -18,8 +18,9 @@ use crate::integer::gpu::ciphertext::squashed_noise::CudaSquashedNoiseRadixCiphe
 use crate::integer::gpu::ciphertext::CudaRadixCiphertext;
 use crate::integer::gpu::server_key::CudaBootstrappingKey;
 use crate::integer::gpu::{
-    cuda_backend_compress, cuda_backend_decompress, cuda_backend_get_compression_size_on_gpu,
-    cuda_backend_get_decompression_size_on_gpu, extract_glwe,
+    cuda_backend_compress, cuda_backend_decompress, cuda_backend_get_compression_128_size_on_gpu,
+    cuda_backend_get_compression_size_on_gpu, cuda_backend_get_decompression_size_on_gpu,
+    extract_glwe,
 };
 use crate::prelude::CastInto;
 use crate::shortint::ciphertext::{
@@ -413,6 +414,55 @@ where
     }
 
     CudaLweCiphertextList::from_cuda_vec(d_vec, lwe_ciphertext_count, ciphertext_modulus)
+}
+
+impl CudaPackedGlweCiphertextList<u64> {
+    /// Copies a list compressed on CPU to the GPU. The GLWEs keep the CPU sizes, the last one is
+    /// not padded.
+    pub(crate) fn from_compressed_ciphertext_list(
+        list: &CompressedCiphertextList,
+        streams: &CudaStreams,
+    ) -> Self {
+        let modulus_switched_glwe_ciphertext_list = &list.modulus_switched_glwe_ciphertext_list;
+
+        let flat_cpu_data = modulus_switched_glwe_ciphertext_list
+            .iter()
+            .flat_map(|ct| ct.packed_integers().packed_coeffs().to_vec())
+            .collect_vec();
+
+        let flat_gpu_data = unsafe {
+            let v = CudaVec::from_cpu_async(flat_cpu_data.as_slice(), streams, 0);
+            streams.synchronize();
+            v
+        };
+
+        let initial_len = list.len();
+
+        let meta = list.meta.as_ref().and_then(|cpu_meta| {
+            let lwe_per_glwe = cpu_meta.lwe_per_glwe;
+            let message_modulus = cpu_meta.message_modulus;
+            let carry_modulus = cpu_meta.carry_modulus;
+
+            modulus_switched_glwe_ciphertext_list
+                .first()
+                .map(|first_ct| CudaPackedGlweCiphertextListMeta {
+                    glwe_dimension: first_ct.glwe_dimension(),
+                    polynomial_size: first_ct.polynomial_size(),
+                    message_modulus,
+                    carry_modulus,
+                    ciphertext_modulus: cpu_meta.ciphertext_modulus,
+                    storage_log_modulus: first_ct.packed_integers().log_modulus(),
+                    lwe_per_glwe,
+                    total_lwe_bodies_count: list.len(),
+                    initial_len,
+                })
+        });
+
+        Self {
+            data: flat_gpu_data,
+            meta,
+        }
+    }
 }
 
 impl CudaCompressionKey {
@@ -951,5 +1001,44 @@ impl CudaNoiseSquashingCompressionKey {
         };
 
         glwe_array_out
+    }
+
+    /// Returns the GPU memory (in bytes) that
+    /// [Self::compress_noise_squashed_ciphertexts_into_list] allocates for num_lwes squashed
+    /// blocks: the packed list, the flattened inputs and the scratch buffer
+    pub fn get_compression_size_on_gpu(
+        &self,
+        num_lwes: u32,
+        ciphertext_modulus: CiphertextModulus<u128>,
+        message_modulus: MessageModulus,
+        carry_modulus: CarryModulus,
+        streams: &CudaStreams,
+    ) -> u64 {
+        let lwe_pksk = &self.packing_key_switching_key;
+        let compressed_polynomial_size = lwe_pksk.output_polynomial_size();
+        let compressed_glwe_size = lwe_pksk.output_glwe_size();
+        let lwe_dimension = lwe_pksk.input_key_lwe_dimension();
+
+        let per_glwe_uncompressed = glwe_mask_size(
+            compressed_glwe_size.to_glwe_dimension(),
+            compressed_polynomial_size,
+        ) + self.lwe_per_glwe.0;
+        let per_glwe_packed = (per_glwe_uncompressed * ciphertext_modulus.into_modulus_log().0)
+            .div_ceil(u128::BITS as usize);
+        let packed_len = (num_lwes as usize).div_ceil(self.lwe_per_glwe.0) * per_glwe_packed;
+        let flattened_len = num_lwes as usize * lwe_dimension.to_lwe_size().0;
+
+        ((packed_len + flattened_len) * std::mem::size_of::<u128>()) as u64
+            + cuda_backend_get_compression_128_size_on_gpu(
+                streams,
+                message_modulus,
+                carry_modulus,
+                compressed_glwe_size.to_glwe_dimension(),
+                compressed_polynomial_size,
+                lwe_dimension,
+                lwe_pksk.params_ffi(),
+                self.lwe_per_glwe.0 as u32,
+                num_lwes,
+            )
     }
 }
