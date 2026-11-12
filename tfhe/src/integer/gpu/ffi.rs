@@ -725,7 +725,7 @@ pub(crate) unsafe fn cuda_backend_compress<
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn cuda_backend_get_compression_size_on_gpu(
+pub(crate) fn cuda_backend_get_compression_size_on_gpu<OutputTorus: UnsignedInteger>(
     streams: &CudaStreams,
     message_modulus: MessageModulus,
     carry_modulus: CarryModulus,
@@ -736,31 +736,64 @@ pub(crate) fn cuda_backend_get_compression_size_on_gpu(
     lwe_per_glwe: u32,
     num_blocks: u32,
 ) -> u64 {
-    let mut mem_ptr: *mut i8 = std::ptr::null_mut();
-    let size_tracker = unsafe {
-        scratch_cuda_integer_compress_radix_ciphertext_64_async(
-            streams.ffi(),
-            std::ptr::addr_of_mut!(mem_ptr),
-            u32::try_from(compression_glwe_dimension.0).unwrap(),
-            u32::try_from(compression_polynomial_size.0).unwrap(),
-            u32::try_from(lwe_dimension.0).unwrap(),
-            ksk_params.level_count,
-            ksk_params.base_log,
-            num_blocks,
-            u32::try_from(message_modulus.0).unwrap(),
-            u32::try_from(carry_modulus.0).unwrap(),
-            lwe_per_glwe,
-            false,
-        )
-    };
+    let compression_glwe_dimension = u32::try_from(compression_glwe_dimension.0).unwrap();
+    let compression_polynomial_size = u32::try_from(compression_polynomial_size.0).unwrap();
+    let lwe_dimension = u32::try_from(lwe_dimension.0).unwrap();
+    let message_modulus = u32::try_from(message_modulus.0).unwrap();
+    let carry_modulus = u32::try_from(carry_modulus.0).unwrap();
 
-    unsafe {
-        cleanup_cuda_integer_compress_radix_ciphertext_64(
-            streams.ffi(),
-            std::ptr::addr_of_mut!(mem_ptr),
-        );
+    let mut mem_ptr: *mut i8 = std::ptr::null_mut();
+    if TypeId::of::<OutputTorus>() == TypeId::of::<u64>() {
+        let size_tracker = unsafe {
+            scratch_cuda_integer_compress_radix_ciphertext_64_async(
+                streams.ffi(),
+                std::ptr::addr_of_mut!(mem_ptr),
+                compression_glwe_dimension,
+                compression_polynomial_size,
+                lwe_dimension,
+                ksk_params.level_count,
+                ksk_params.base_log,
+                num_blocks,
+                message_modulus,
+                carry_modulus,
+                lwe_per_glwe,
+                false,
+            )
+        };
+        unsafe {
+            cleanup_cuda_integer_compress_radix_ciphertext_64(
+                streams.ffi(),
+                std::ptr::addr_of_mut!(mem_ptr),
+            );
+        }
+        size_tracker
+    } else if TypeId::of::<OutputTorus>() == TypeId::of::<u128>() {
+        let size_tracker = unsafe {
+            scratch_cuda_integer_compress_radix_ciphertext_128_async(
+                streams.ffi(),
+                std::ptr::addr_of_mut!(mem_ptr),
+                compression_glwe_dimension,
+                compression_polynomial_size,
+                lwe_dimension,
+                ksk_params.level_count,
+                ksk_params.base_log,
+                num_blocks,
+                message_modulus,
+                carry_modulus,
+                lwe_per_glwe,
+                false,
+            )
+        };
+        unsafe {
+            cleanup_cuda_integer_compress_radix_ciphertext_128(
+                streams.ffi(),
+                std::ptr::addr_of_mut!(mem_ptr),
+            );
+        }
+        size_tracker
+    } else {
+        panic!("The packed list of a compression holds u64 or u128 scalars")
     }
-    size_tracker
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -6634,6 +6667,7 @@ pub(crate) unsafe fn cuda_backend_noise_squashing<T: UnsignedInteger, KST: Unsig
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
     num_blocks: u32,
     original_num_blocks: u32,
+    pack_by_pairs: bool,
     message_modulus: MessageModulus,
     carry_modulus: CarryModulus,
 ) {
@@ -6697,6 +6731,7 @@ pub(crate) unsafe fn cuda_backend_noise_squashing<T: UnsignedInteger, KST: Unsig
         ksk_params,
         num_blocks,
         original_num_blocks,
+        pack_by_pairs,
         u32::try_from(message_modulus.0).unwrap(),
         u32::try_from(carry_modulus.0).unwrap(),
         true,
@@ -6725,6 +6760,7 @@ pub(crate) fn cuda_backend_get_noise_squashing_size_on_gpu(
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
     num_blocks: u32,
     original_num_blocks: u32,
+    pack_by_pairs: bool,
     message_modulus: MessageModulus,
     carry_modulus: CarryModulus,
 ) -> u64 {
@@ -6741,6 +6777,7 @@ pub(crate) fn cuda_backend_get_noise_squashing_size_on_gpu(
             ksk_params,
             num_blocks,
             original_num_blocks,
+            pack_by_pairs,
             u32::try_from(message_modulus.0).unwrap(),
             u32::try_from(carry_modulus.0).unwrap(),
             false,

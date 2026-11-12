@@ -67,7 +67,7 @@ EXPECTED_CHECK3_ASYNC_CUDA_CALLS = 110
 
 # Number of instances of Rust calls to the scratch/cuda/cleanup in a
 # triplet sequence.
-EXPECTED_CHECK3_SCRATCH_CUDA_CLEANUP_TRIPLET_CALLS = 136
+EXPECTED_CHECK3_SCRATCH_CUDA_CLEANUP_TRIPLET_CALLS = 137
 
 # Check 5: Rust async-caller scanning
 EXPECTED_CHECK5_ASYNC_CALLERS = 148

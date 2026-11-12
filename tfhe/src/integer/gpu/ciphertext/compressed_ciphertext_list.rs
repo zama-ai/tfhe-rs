@@ -302,6 +302,90 @@ impl CudaCompressedCiphertextList {
     }
 }
 
+impl CudaPackedGlweCiphertextList<u64> {
+    /// Copies a list compressed on CPU to the GPU. The GLWEs keep the CPU sizes, the last one is
+    /// not padded.
+    pub(crate) fn from_compressed_ciphertext_list(
+        list: &ShortintCompressedCiphertextList,
+        streams: &CudaStreams,
+    ) -> Self {
+        let flat_cpu_data = list
+            .modulus_switched_glwe_ciphertext_list
+            .iter()
+            .flat_map(|ct| ct.packed_integers().packed_coeffs().to_vec())
+            .collect_vec();
+
+        let flat_gpu_data = unsafe {
+            let v = CudaVec::from_cpu_async(flat_cpu_data.as_slice(), streams, 0);
+            streams.synchronize();
+            v
+        };
+
+        Self {
+            data: flat_gpu_data,
+            meta: Self::meta_of(list),
+        }
+    }
+
+    /// Same as [Self::from_compressed_ciphertext_list], but returns an error when a GLWE of the
+    /// list does not have the sizes its metadata describe
+    pub(crate) fn try_from_compressed_ciphertext_list(
+        list: &ShortintCompressedCiphertextList,
+        streams: &CudaStreams,
+    ) -> crate::Result<Self> {
+        if let Some(meta) = Self::meta_of(list) {
+            // The backend locates each GLWE from the metadata alone: every GLWE has the sizes of
+            // the first one and holds lwe_per_glwe bodies, the last one may hold fewer
+            let glwe_list = &list.modulus_switched_glwe_ciphertext_list;
+            let lwe_per_glwe = meta.lwe_per_glwe.get();
+            let last_glwe_index = glwe_list.len() - 1;
+            let has_uniform_layout = (1..=u64::BITS as usize).contains(&meta.storage_log_modulus.0)
+                && glwe_list.iter().enumerate().all(|(glwe_index, ct)| {
+                    let bodies_count = ct.bodies_count().0;
+                    let is_full = bodies_count == lwe_per_glwe;
+                    let is_partial_last =
+                        glwe_index == last_glwe_index && (1..lwe_per_glwe).contains(&bodies_count);
+
+                    ct.glwe_dimension() == meta.glwe_dimension
+                        && ct.polynomial_size() == meta.polynomial_size
+                        && ct.packed_integers().log_modulus() == meta.storage_log_modulus
+                        && (is_full || is_partial_last)
+                        && meta.packed_glwe_len(bodies_count)
+                            == Some(ct.packed_integers().packed_coeffs().len())
+                });
+            if !has_uniform_layout {
+                return Err(crate::error!(
+                    "Invalid CompressedCiphertextList: its GLWEs do not share the same layout, it \
+                    cannot be copied to the GPU"
+                ));
+            }
+        }
+
+        Ok(Self::from_compressed_ciphertext_list(list, streams))
+    }
+
+    /// Metadata of the GPU list, None for a list without metadata or without GLWE, which stores
+    /// no ciphertext
+    fn meta_of(
+        list: &ShortintCompressedCiphertextList,
+    ) -> Option<CudaPackedGlweCiphertextListMeta<u64>> {
+        let cpu_meta = list.meta.as_ref()?;
+        let first_ct = list.modulus_switched_glwe_ciphertext_list.first()?;
+
+        Some(CudaPackedGlweCiphertextListMeta {
+            glwe_dimension: first_ct.glwe_dimension(),
+            polynomial_size: first_ct.polynomial_size(),
+            message_modulus: cpu_meta.message_modulus,
+            carry_modulus: cpu_meta.carry_modulus,
+            ciphertext_modulus: cpu_meta.ciphertext_modulus,
+            storage_log_modulus: first_ct.packed_integers().log_modulus(),
+            lwe_per_glwe: cpu_meta.lwe_per_glwe,
+            total_lwe_bodies_count: list.len(),
+            initial_len: list.len(),
+        })
+    }
+}
+
 impl CompressedCiphertextList {
     ///```rust
     /// use tfhe::core_crypto::gpu::CudaStreams;
@@ -384,47 +468,11 @@ impl CompressedCiphertextList {
         &self,
         streams: &CudaStreams,
     ) -> CudaCompressedCiphertextList {
-        let modulus_switched_glwe_ciphertext_list =
-            &self.packed_list.modulus_switched_glwe_ciphertext_list;
-
-        let flat_cpu_data = modulus_switched_glwe_ciphertext_list
-            .iter()
-            .flat_map(|ct| ct.packed_integers().packed_coeffs().to_vec())
-            .collect_vec();
-
-        let flat_gpu_data = unsafe {
-            let v = CudaVec::from_cpu_async(flat_cpu_data.as_slice(), streams, 0);
-            streams.synchronize();
-            v
-        };
-
-        let initial_len = self.packed_list.len();
-
-        let meta = self.packed_list.meta.as_ref().and_then(|cpu_meta| {
-            let lwe_per_glwe = cpu_meta.lwe_per_glwe;
-            let message_modulus = cpu_meta.message_modulus;
-            let carry_modulus = cpu_meta.carry_modulus;
-
-            modulus_switched_glwe_ciphertext_list
-                .first()
-                .map(|first_ct| CudaPackedGlweCiphertextListMeta {
-                    glwe_dimension: first_ct.glwe_dimension(),
-                    polynomial_size: first_ct.polynomial_size(),
-                    message_modulus,
-                    carry_modulus,
-                    ciphertext_modulus: cpu_meta.ciphertext_modulus,
-                    storage_log_modulus: first_ct.packed_integers().log_modulus(),
-                    lwe_per_glwe,
-                    total_lwe_bodies_count: self.packed_list.len(),
-                    initial_len,
-                })
-        });
-
         CudaCompressedCiphertextList {
-            packed_list: CudaPackedGlweCiphertextList {
-                data: flat_gpu_data,
-                meta,
-            },
+            packed_list: CudaPackedGlweCiphertextList::from_compressed_ciphertext_list(
+                &self.packed_list,
+                streams,
+            ),
             info: self.info.clone(),
         }
     }
@@ -532,6 +580,7 @@ impl CudaCompressedCiphertextListBuilder {
 mod tests {
     use super::*;
     use crate::conformance::ParameterSetConformant;
+    use crate::core_crypto::commons::parameters::NonZeroLweCiphertextCount;
     use crate::integer::ciphertext::CompressedCiphertextListBuilder;
     use crate::integer::gpu::gen_keys_radix_gpu;
     use crate::integer::{ClientKey, RadixCiphertext, RadixClientKey};
@@ -705,6 +754,29 @@ mod tests {
                     "Invalid decompression for cpu list that originated from Gpu"
                 );
             }
+        }
+
+        // The checked copy accepts the list, and refuses it once its GLWEs do not have the sizes
+        // of its metadata
+        {
+            let mut packed_list = cpu_compressed_list.packed_list;
+            assert!(
+                CudaPackedGlweCiphertextList::try_from_compressed_ciphertext_list(
+                    &packed_list,
+                    &streams
+                )
+                .is_ok()
+            );
+
+            packed_list.meta.as_mut().unwrap().lwe_per_glwe =
+                NonZeroLweCiphertextCount::new(1).unwrap();
+            assert!(
+                CudaPackedGlweCiphertextList::try_from_compressed_ciphertext_list(
+                    &packed_list,
+                    &streams
+                )
+                .is_err()
+            );
         }
     }
 

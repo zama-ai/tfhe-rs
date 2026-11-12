@@ -75,7 +75,7 @@ pub struct CudaPackedGlweCiphertextListMeta<T: UnsignedInteger> {
 impl<T: UnsignedInteger> CudaPackedGlweCiphertextListMeta<T> {
     /// Number of elements of a GLWE of this list holding `bodies_count` bodies, without padding,
     /// or None if it overflows
-    fn packed_glwe_len(&self, bodies_count: usize) -> Option<usize> {
+    pub(in crate::integer::gpu) fn packed_glwe_len(&self, bodies_count: usize) -> Option<usize> {
         self.glwe_dimension
             .0
             .checked_mul(self.polynomial_size.0)
@@ -569,7 +569,7 @@ impl CudaCompressionKey {
         let flattened_len = num_lwes as usize * lwe_dimension.to_lwe_size().0;
 
         ((packed_len + flattened_len) * std::mem::size_of::<u64>()) as u64
-            + cuda_backend_get_compression_size_on_gpu(
+            + cuda_backend_get_compression_size_on_gpu::<u64>(
                 streams,
                 message_modulus,
                 carry_modulus,
@@ -951,5 +951,44 @@ impl CudaNoiseSquashingCompressionKey {
         };
 
         glwe_array_out
+    }
+
+    /// Returns the GPU memory (in bytes) that
+    /// [Self::compress_noise_squashed_ciphertexts_into_list] allocates for num_lwes squashed
+    /// blocks: the packed list, the flattened inputs and the scratch buffer
+    pub fn get_compression_size_on_gpu(
+        &self,
+        num_lwes: u32,
+        ciphertext_modulus: CiphertextModulus<u128>,
+        message_modulus: MessageModulus,
+        carry_modulus: CarryModulus,
+        streams: &CudaStreams,
+    ) -> u64 {
+        let lwe_pksk = &self.packing_key_switching_key;
+        let compressed_polynomial_size = lwe_pksk.output_polynomial_size();
+        let compressed_glwe_size = lwe_pksk.output_glwe_size();
+        let lwe_dimension = lwe_pksk.input_key_lwe_dimension();
+
+        let per_glwe_uncompressed = glwe_mask_size(
+            compressed_glwe_size.to_glwe_dimension(),
+            compressed_polynomial_size,
+        ) + self.lwe_per_glwe.0;
+        let per_glwe_packed = (per_glwe_uncompressed * ciphertext_modulus.into_modulus_log().0)
+            .div_ceil(u128::BITS as usize);
+        let packed_len = (num_lwes as usize).div_ceil(self.lwe_per_glwe.0) * per_glwe_packed;
+        let flattened_len = num_lwes as usize * lwe_dimension.to_lwe_size().0;
+
+        ((packed_len + flattened_len) * std::mem::size_of::<u128>()) as u64
+            + cuda_backend_get_compression_size_on_gpu::<u128>(
+                streams,
+                message_modulus,
+                carry_modulus,
+                compressed_glwe_size.to_glwe_dimension(),
+                compressed_polynomial_size,
+                lwe_dimension,
+                lwe_pksk.params_ffi(),
+                self.lwe_per_glwe.0 as u32,
+                num_lwes,
+            )
     }
 }
