@@ -11,7 +11,7 @@ use crate::integer::gpu::ciphertext::{CudaIntegerRadixCiphertext, CudaUnsignedRa
 use crate::integer::gpu::server_key::radix::CudaKreyviumStream;
 use crate::integer::gpu::server_key::tests_unsigned::create_gpu_parameterized_test;
 use crate::integer::gpu::transciphering::{
-    apply_keystream, get_apply_keystream_size_on_gpu, CudaFheKeyStream,
+    apply_keystream, get_apply_keystream_size_on_gpu, CudaFheKeyStream, CudaIntegerTranscipherer,
 };
 use crate::integer::gpu::{gen_keys_radix_gpu, CudaServerKey};
 use crate::integer::{RadixCiphertext, RadixClientKey, ServerKey};
@@ -612,4 +612,41 @@ where
         .err()
         .unwrap();
     assert!(error.to_string().contains("single key"), "{error}");
+
+    // A Kreyvium session handles bits by multiples of 64 and only goes forward. A refused call
+    // leaves the counter where it was.
+    let key: CudaUnsignedRadixCiphertext = sks.create_trivial_zero_radix(128, &streams);
+    let mut kreyvium = CudaKreyviumStream::new(&key, &key, &sks, &streams).unwrap();
+    let unsupported_bit_count = Some(FheKeyStreamError::UnsupportedBitCount {
+        n_bits: 8,
+        required_multiple: 64,
+    });
+    assert_eq!(
+        kreyvium.next_keystream_bits(&sks, 8, &streams).err(),
+        unsupported_bit_count
+    );
+    assert_eq!(
+        kreyvium.skip(&sks, 8, &streams).err(),
+        unsupported_bit_count
+    );
+    assert_eq!(
+        kreyvium.seek(&sks, 8, &streams).err(),
+        unsupported_bit_count
+    );
+    assert_eq!(kreyvium.current_counter(), 0);
+
+    kreyvium.seek(&sks, 64, &streams).unwrap();
+    assert_eq!(
+        kreyvium
+            .next_keystream_bits(&sks, 64, &streams)
+            .unwrap()
+            .len(),
+        64
+    );
+    assert_eq!(kreyvium.current_counter(), 128);
+    assert_eq!(
+        kreyvium.seek(&sks, 64, &streams).err(),
+        Some(FheKeyStreamError::UnsupportedBackwardSeek)
+    );
+    assert_eq!(kreyvium.current_counter(), 128);
 }

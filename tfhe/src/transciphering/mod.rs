@@ -84,9 +84,10 @@ pub(crate) use ciphers::one_time_pad::packed_squashed_layout;
 pub use ciphers::one_time_pad::{
     CompressedOneTimePadFheSecretMask, CompressedOneTimePadFheSecretMaskConformanceParams,
     CompressedSquashedNoiseOneTimePadFheSecretMask,
-    CompressedSquashedNoiseOneTimePadFheSecretMaskConformanceParams, OneTimePadFheSecretMask,
-    OneTimePadFheState, OneTimePadPlainSecretMask, OneTimePadPlainSecretMaskConformanceParams,
-    OneTimePadPlainState, SquashedNoiseOneTimePadFheSecretMask,
+    CompressedSquashedNoiseOneTimePadFheSecretMaskConformanceParams, MaskGenerationError,
+    OneTimePadFheSecretMask, OneTimePadFheState, OneTimePadPlainSecretMask,
+    OneTimePadPlainSecretMaskConformanceParams, OneTimePadPlainState,
+    SquashedNoiseOneTimePadFheSecretMask,
 };
 
 use serde::{Deserialize, Serialize};
@@ -299,6 +300,13 @@ pub enum FheKeyStreamError {
         noise_level: NoiseLevel,
     },
     UnalignedCounter,
+    /// The transcipherer only produces or skips bits by multiples of required_multiple
+    UnsupportedBitCount {
+        n_bits: u64,
+        required_multiple: u64,
+    },
+    /// The transcipherer cannot move its counter backward
+    UnsupportedBackwardSeek,
 }
 
 impl std::fmt::Display for FheKeyStreamError {
@@ -319,6 +327,18 @@ impl std::fmt::Display for FheKeyStreamError {
                 f,
                 "the counter of the transcipherer session is unaligned, please `seek` to an \
                 aligned position or start again with a new state"
+            ),
+            Self::UnsupportedBitCount {
+                n_bits,
+                required_multiple,
+            } => write!(
+                f,
+                "the transcipherer session only handles bit counts that are multiples of \
+                {required_multiple}, got {n_bits}"
+            ),
+            Self::UnsupportedBackwardSeek => write!(
+                f,
+                "the transcipherer session cannot seek backward, start again with a new state"
             ),
         }
     }

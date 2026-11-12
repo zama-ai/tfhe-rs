@@ -14,7 +14,7 @@ use crate::integer::gpu::ciphertext::compressed_ciphertext_list::CudaExpandable;
 #[cfg(feature = "gpu")]
 use crate::integer::gpu::server_key::radix::CudaKreyviumStream;
 #[cfg(feature = "gpu")]
-use crate::integer::gpu::transciphering::CudaIntegerTranscipherer;
+use crate::integer::gpu::transciphering::{CudaIntegerTranscipherer, CudaTranscipherSession};
 use crate::integer::transciphering::{
     IntegerStreamCipher, IntegerStreamCiphertext, IntegerStreamCiphertextKind,
     IntegerStreamCiphertextList, IntegerTranscipherer,
@@ -297,13 +297,20 @@ pub struct TranscipherSession {
 enum InnerTranscipherSession {
     Cpu(crate::transciphering::TranscipherSession),
     #[cfg(feature = "gpu")]
-    Gpu(Box<CudaKreyviumStream>),
+    Gpu(CudaTranscipherSession),
 }
 
 impl TranscipherSession {
     fn new_cpu(inner: crate::transciphering::TranscipherSession) -> Self {
         Self {
             inner: InnerTranscipherSession::Cpu(inner),
+        }
+    }
+
+    #[cfg(feature = "gpu")]
+    fn new_gpu(inner: CudaTranscipherSession) -> Self {
+        Self {
+            inner: InnerTranscipherSession::Gpu(inner),
         }
     }
 }
@@ -315,11 +322,16 @@ impl From<crate::transciphering::TranscipherSession> for TranscipherSession {
 }
 
 #[cfg(feature = "gpu")]
+impl From<CudaTranscipherSession> for TranscipherSession {
+    fn from(inner: CudaTranscipherSession) -> Self {
+        Self::new_gpu(inner)
+    }
+}
+
+#[cfg(feature = "gpu")]
 impl From<CudaKreyviumStream> for TranscipherSession {
     fn from(inner: CudaKreyviumStream) -> Self {
-        Self {
-            inner: InnerTranscipherSession::Gpu(Box::new(inner)),
-        }
+        Self::new_gpu(CudaTranscipherSession::Kreyvium(Box::new(inner)))
     }
 }
 
@@ -334,7 +346,7 @@ impl HlTranscipherer for TranscipherSession {
             }
             #[cfg(feature = "gpu")]
             (InnerTranscipherSession::Gpu(inner), Some(InternalServerKey::Cuda(cuda_key))) => {
-                gpu_transcipher::<T>(inner, input.integer(), cuda_key)
+                gpu_transcipher(inner, input.integer(), cuda_key)
             }
             #[cfg(feature = "hpu")]
             (_, Some(InternalServerKey::Hpu(_))) => {
@@ -357,10 +369,8 @@ impl HlTranscipherer for TranscipherSession {
                 cpu_transcipher_list(inner, input.integer(), cpu_key)
             }
             #[cfg(feature = "gpu")]
-            (InnerTranscipherSession::Gpu(_), Some(InternalServerKey::Cuda(_))) => {
-                Err(crate::Error::new(
-                    "Transciphering a StreamCiphertextList is not yet supported on GPU".to_owned(),
-                ))
+            (InnerTranscipherSession::Gpu(inner), Some(InternalServerKey::Cuda(cuda_key))) => {
+                gpu_transcipher_list(inner, input.integer(), cuda_key)
             }
             #[cfg(feature = "hpu")]
             (_, Some(InternalServerKey::Hpu(_))) => {
@@ -413,12 +423,13 @@ where
 }
 
 #[cfg(feature = "gpu")]
-fn gpu_transcipher<T>(
-    session: &mut CudaKreyviumStream,
+fn gpu_transcipher<X, T>(
+    session: &mut X,
     input: &IntegerStreamCiphertext,
     cuda_key: &crate::high_level_api::CudaServerKey,
 ) -> crate::Result<T>
 where
+    X: CudaIntegerTranscipherer + ?Sized,
     T: CudaExpandable + Tagged,
 {
     let layout = input
@@ -439,6 +450,24 @@ where
     Ok(out)
 }
 
+#[cfg(feature = "gpu")]
+fn gpu_transcipher_list<X>(
+    session: &mut X,
+    input: &IntegerStreamCiphertextList,
+    cuda_key: &crate::high_level_api::CudaServerKey,
+) -> crate::Result<CompactCiphertextListExpander>
+where
+    X: CudaIntegerTranscipherer,
+{
+    let expander = session
+        .transcipher_list(cuda_key.pbs_key(), input, &cuda_key.streams)
+        .map_err(|e| crate::error!("{e}"))?;
+    Ok(CompactCiphertextListExpander {
+        inner: InnerCompactCiphertextListExpander::Cuda(expander),
+        tag: cuda_key.tag.clone(),
+    })
+}
+
 #[cfg(test)]
 mod test {
     use tfhe_safe_serialize::{safe_deserialize, safe_serialize};
@@ -448,6 +477,13 @@ mod test {
     use crate::{FheUint64, HlStreamCipher};
 
     const SIZE_LIMIT: u64 = 1024 * 1024 * 1024;
+
+    #[cfg(feature = "gpu")]
+    fn gpu_config() -> crate::ConfigBuilder {
+        crate::ConfigBuilder::with_custom_parameters(
+            crate::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        )
+    }
 
     #[test]
     fn test_kreyvium() {
@@ -622,6 +658,17 @@ mod test {
 
     #[test]
     fn test_stream_ciphertext_list() {
+        use crate::{generate_keys, set_server_key, ConfigBuilder};
+
+        let (client_key, server_key) = generate_keys(ConfigBuilder::default());
+        set_server_key(server_key);
+
+        test_case_stream_ciphertext_list(&client_key);
+    }
+
+    /// A list of typed values then an empty list, transciphered by the same session on the
+    /// device of the current server key
+    fn test_case_stream_ciphertext_list(client_key: &crate::ClientKey) {
         use super::{
             HlTranscipherer, OneTimePadFheSecretMask, StreamCiphertextList, TranscipherSession,
         };
@@ -629,11 +676,8 @@ mod test {
         use crate::transciphering::{
             OneTimePadPlainSecretMask, OneTimePadPlainState, StreamCipherKind,
         };
-        use crate::{generate_keys, set_server_key, ConfigBuilder, FheBool, FheInt8, FheUint4};
+        use crate::{FheBool, FheInt8, FheUint4};
         use rand::Rng;
-
-        let (client_key, server_key) = generate_keys(ConfigBuilder::default());
-        set_server_key(server_key);
 
         let mut rng = rand::thread_rng();
         let input_a: u64 = rng.gen();
@@ -654,10 +698,10 @@ mod test {
         let pad_bytes: Vec<u8> = (0..n_bits / 8).map(|_| rng.gen()).collect();
         let pad = OneTimePadPlainSecretMask::new(pad_bytes, n_bits);
 
-        // Client: encrypt the values with the pad
-        let list = builder
-            .build(&mut OneTimePadPlainState::new(pad.clone()))
-            .unwrap();
+        // Client: encrypt the values with the pad, then an empty list with what remains of it
+        let mut sym = OneTimePadPlainState::new(pad.clone());
+        let list = builder.build(&mut sym).unwrap();
+        let empty_list = StreamCiphertextList::builder().build(&mut sym).unwrap();
 
         let mut serialized = vec![];
         safe_serialize(&list, &mut serialized, SIZE_LIMIT).unwrap();
@@ -668,8 +712,8 @@ mod test {
         assert_eq!(list.encryption_counter(), 0);
         assert_eq!(list.cipher_kind(), StreamCipherKind::OneTimePad);
 
-        // Server: transcipher the whole list with the FHE pad
-        let fhe_mask = OneTimePadFheSecretMask::try_encrypt(pad, &client_key).unwrap();
+        // Server: transcipher both lists with the FHE pad
+        let fhe_mask = OneTimePadFheSecretMask::try_encrypt(pad, client_key).unwrap();
         let mut fhe_stream = TranscipherSession::one_time_pad(fhe_mask).unwrap();
         let expander = fhe_stream.transcipher_list(&list).unwrap();
         assert_eq!(expander.len(), 4);
@@ -679,11 +723,16 @@ mod test {
         let c: FheInt8 = expander.get(2).unwrap().unwrap();
         let d: FheUint4 = expander.get(3).unwrap().unwrap();
 
-        let a: u64 = a.decrypt(&client_key);
-        let b: bool = b.decrypt(&client_key);
-        let c: i8 = c.decrypt(&client_key);
-        let d: u8 = d.decrypt(&client_key);
+        let a: u64 = a.decrypt(client_key);
+        let b: bool = b.decrypt(client_key);
+        let c: i8 = c.decrypt(client_key);
+        let d: u8 = d.decrypt(client_key);
         assert_eq!((a, b, c, d), (input_a, input_b, input_c, input_d));
+
+        // The GPU backend cannot take an empty list, it must still give an empty expander as on
+        // CPU
+        let empty_expander = fhe_stream.transcipher_list(&empty_list).unwrap();
+        assert_eq!(empty_expander.len(), 0);
     }
 
     #[test]
@@ -1084,5 +1133,215 @@ mod test {
 
         let recovered: u64 = transciphered.decrypt(&client_key);
         assert_eq!(recovered, input);
+
+        test_case_one_time_pad_using_oprf(&client_key);
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn test_gpu_one_time_pad_using_oprf() {
+        for params in [
+            TranscipheringParameters::SameAsCompute,
+            TranscipheringParameters::DedicatedOprf(OprfParameters {
+                lwe_dimension: LweDimension(600),
+            }),
+        ] {
+            test_gpu_one_time_pad_using_oprf_impl(params)
+        }
+    }
+
+    /// The pad sent to the client and the one used to transcipher may come from different
+    /// devices, so a seed must give the same pad on CPU and on GPU, and a pad must follow the
+    /// server key from one device to the other.
+    #[cfg(feature = "gpu")]
+    fn test_gpu_one_time_pad_using_oprf_impl(params: TranscipheringParameters) {
+        use super::OneTimePadFheSecretMask;
+        use crate::prelude::*;
+        use crate::{set_server_key, ClientKey, CompressedServerKey, Device, Seed};
+        use rand::Rng;
+
+        let mut client_key = ClientKey::generate(gpu_config().enable_transciphering(params));
+        client_key.tag_mut().set_u64(0x00C0_FFEE);
+        let compressed_server_key = CompressedServerKey::new(&client_key);
+
+        let seed = rand::thread_rng().gen();
+        set_server_key(compressed_server_key.decompress());
+        let mut cpu_mask = OneTimePadFheSecretMask::new_random(Seed(seed), 64).unwrap();
+        assert_eq!(cpu_mask.current_device(), Device::Cpu);
+        let plain_mask = cpu_mask.decrypt(&client_key);
+
+        set_server_key(compressed_server_key.decompress_to_gpu());
+        let mut gpu_mask = OneTimePadFheSecretMask::new_random(Seed(seed), 64).unwrap();
+        assert_eq!(gpu_mask.current_device(), Device::CudaGpu);
+        assert!(gpu_mask.decrypt(&client_key) == plain_mask);
+
+        cpu_mask.move_to_current_device().unwrap();
+        assert_eq!(cpu_mask.current_device(), Device::CudaGpu);
+        assert!(cpu_mask.decrypt(&client_key) == plain_mask);
+
+        set_server_key(compressed_server_key.decompress());
+        gpu_mask.move_to_current_device().unwrap();
+        assert_eq!(gpu_mask.current_device(), Device::Cpu);
+        assert!(gpu_mask.decrypt(&client_key) == plain_mask);
+
+        set_server_key(compressed_server_key.decompress_to_gpu());
+        test_case_one_time_pad_using_oprf(&client_key);
+    }
+
+    /// A pad generated by the OPRF of the current server key, through each of its conversions:
+    /// decryption, serialization, encryption, then transciphering.
+    fn test_case_one_time_pad_using_oprf(client_key: &crate::ClientKey) {
+        use super::{HlStreamCipher, HlTranscipherer, OneTimePadFheSecretMask, TranscipherSession};
+        use crate::prelude::*;
+        use crate::transciphering::{OneTimePadPlainSecretMask, OneTimePadPlainState};
+        use crate::Seed;
+        use rand::Rng;
+
+        let mut rng = rand::thread_rng();
+
+        // Server: generate a random FHE pad
+        let seed = rng.gen();
+        let fhe_mask = OneTimePadFheSecretMask::new_random(Seed(seed), 64).unwrap();
+        assert_eq!(fhe_mask.tag(), client_key.tag());
+
+        let plain_mask: OneTimePadPlainSecretMask = fhe_mask.decrypt(client_key);
+
+        // Serialization brings the pad back to the CPU
+        let mut serialized = vec![];
+        safe_serialize(&fhe_mask, &mut serialized, SIZE_LIMIT).unwrap();
+        let deserialized: OneTimePadFheSecretMask =
+            safe_deserialize(serialized.as_slice(), SIZE_LIMIT).unwrap();
+        assert!(deserialized.decrypt(client_key) == plain_mask);
+        assert_eq!(deserialized.tag(), client_key.tag());
+
+        // An encrypted pad goes to the device of the server key
+        let encrypted =
+            OneTimePadFheSecretMask::try_encrypt(plain_mask.clone(), client_key).unwrap();
+        assert!(encrypted.decrypt(client_key) == plain_mask);
+
+        // An empty pad has no ciphertext to copy to this device
+        let empty_mask = OneTimePadPlainSecretMask::new(vec![], 0);
+        let encrypted =
+            OneTimePadFheSecretMask::try_encrypt(empty_mask.clone(), client_key).unwrap();
+        assert!(encrypted.decrypt(client_key) == empty_mask);
+
+        // Client: encrypt with the pad
+        let mut sym = OneTimePadPlainState::new(plain_mask);
+        let input: u64 = rng.gen();
+        let sym_cipher = sym.try_encrypt(input).unwrap();
+
+        // Server: transcipher with the pad re-generated from the same seed, then with the
+        // deserialized pad, which the session moves to the device of the server key
+        let regenerated = OneTimePadFheSecretMask::new_random(Seed(seed), 64).unwrap();
+        for fhe_mask in [regenerated, deserialized] {
+            let mut fhe_stream = TranscipherSession::one_time_pad(fhe_mask).unwrap();
+            let transciphered: FheUint64 = fhe_stream.transcipher(&sym_cipher).unwrap();
+            assert_eq!(transciphered.tag(), client_key.tag());
+
+            let recovered: u64 = transciphered.decrypt(client_key);
+            assert_eq!(recovered, input);
+        }
+    }
+
+    #[test]
+    fn test_one_time_pad_rejected_inputs() {
+        use crate::{generate_keys, set_server_key, ConfigBuilder};
+
+        let (client_key, server_key) = generate_keys(ConfigBuilder::default());
+        set_server_key(server_key);
+
+        test_case_one_time_pad_rejected_inputs(&client_key);
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn test_gpu_one_time_pad_rejected_inputs() {
+        use crate::{set_server_key, ClientKey, CompressedServerKey};
+
+        let client_key = ClientKey::generate(gpu_config());
+        set_server_key(CompressedServerKey::new(&client_key).decompress_to_gpu());
+
+        test_case_one_time_pad_rejected_inputs(&client_key);
+    }
+
+    /// Each input is rejected before drawing any pad bit, so the honest input at the end still
+    /// gets the start of the pad.
+    fn test_case_one_time_pad_rejected_inputs(client_key: &crate::ClientKey) {
+        use super::{
+            HlStreamCipher, HlTranscipherer, OneTimePadFheSecretMask, StreamCiphertext,
+            TranscipherSession,
+        };
+        use crate::integer::transciphering::{
+            IntegerStreamCiphertext, IntegerStreamCiphertextKind,
+        };
+        use crate::prelude::*;
+        use crate::transciphering::{
+            KreyviumPlainKey, KreyviumPlainState, OneTimePadPlainSecretMask, OneTimePadPlainState,
+            StreamCipher,
+        };
+        use crate::{FheBool, FheInt14, FheUint16, FheUint32, FheUint8};
+        use rand::Rng;
+
+        let mut rng = rand::thread_rng();
+        let pad_bytes: Vec<u8> = (0..2).map(|_| rng.gen()).collect();
+        let new_pad = || OneTimePadPlainSecretMask::new(pad_bytes.clone(), 16);
+
+        let fhe_mask = OneTimePadFheSecretMask::try_encrypt(new_pad(), client_key).unwrap();
+        let mut fhe_stream = TranscipherSession::one_time_pad(fhe_mask).unwrap();
+
+        // 2 bits tagged as a Boolean
+        let forged = OneTimePadPlainState::new(new_pad())
+            .encrypt_bits(&[0b11], 2)
+            .unwrap();
+        let forged = StreamCiphertext::from_raw_parts(IntegerStreamCiphertext::from_raw_parts(
+            forged,
+            IntegerStreamCiphertextKind::Boolean,
+        ));
+        assert!(fhe_stream.transcipher::<FheBool>(&forged).is_err());
+
+        // 13 bits do not fill whole 2 bit blocks
+        let partial = OneTimePadPlainState::new(new_pad())
+            .try_encrypt_with_num_bits(-1i16, 13)
+            .unwrap();
+        assert!(fhe_stream.transcipher::<FheInt14>(&partial).is_err());
+
+        // Encrypted by another cipher
+        let kreyvium = KreyviumPlainState::new(KreyviumPlainKey::from([7u8; 16]), [3u8; 16])
+            .try_encrypt(42u16)
+            .unwrap();
+        assert!(fhe_stream.transcipher::<FheUint16>(&kreyvium).is_err());
+
+        // Encrypted after the counter of the session
+        let mut sym = OneTimePadPlainState::new(new_pad());
+        sym.try_encrypt(0u8).unwrap();
+        let ahead = sym.try_encrypt(1u8).unwrap();
+        assert!(fhe_stream.transcipher::<FheUint8>(&ahead).is_err());
+
+        // Longer than the pad of the session
+        let mut longer_pad_bytes = pad_bytes.clone();
+        longer_pad_bytes.extend([rng.gen::<u8>(), rng.gen()]);
+        let long = OneTimePadPlainState::new(OneTimePadPlainSecretMask::new(longer_pad_bytes, 32))
+            .try_encrypt(rng.gen::<u32>())
+            .unwrap();
+        assert!(fhe_stream.transcipher::<FheUint32>(&long).is_err());
+
+        let input: u16 = rng.gen();
+        let honest = OneTimePadPlainState::new(new_pad())
+            .try_encrypt(input)
+            .unwrap();
+        let transciphered: FheUint16 = fhe_stream.transcipher(&honest).unwrap();
+        let recovered: u16 = transciphered.decrypt(client_key);
+        assert_eq!(recovered, input);
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn test_gpu_stream_ciphertext_list() {
+        use crate::{set_server_key, ClientKey, CompressedServerKey};
+
+        let client_key = ClientKey::generate(gpu_config());
+        set_server_key(CompressedServerKey::new(&client_key).decompress_to_gpu());
+
+        test_case_stream_ciphertext_list(&client_key);
     }
 }

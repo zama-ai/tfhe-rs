@@ -133,28 +133,15 @@ impl OneTimePadFheSecretMask {
         layout: KeyStreamLayout,
     ) -> Result<Self, MaskGenerationError> {
         let bits_per_ct = u64::from(layout.bits_per_ct.get());
-
-        if !layout.can_fit(sks.message_modulus, sks.carry_modulus) {
-            return Err(MaskGenerationError::IncompatibleParameters);
-        }
-
-        if !n_bits.is_multiple_of(bits_per_ct) {
-            return Err(MaskGenerationError::InvalidMaskSize);
-        }
-
+        let ct_count =
+            Self::ciphertext_count(n_bits, &layout, sks.message_modulus, sks.carry_modulus)?;
         let seed = seed.into_vec();
         let oprf_key = transciphering_key.oprf_key();
 
-        // Generate mask bits following RFC030:
-        // Each call to the prf generates only 1 ciphertext, and the seed is suffixed
-        // by the ciphertext index stored on 32bits.
-        let n_blocks = u32::try_from(n_bits / bits_per_ct)
-            .map_err(|_| MaskGenerationError::InvalidMaskSize)?;
-        let secret_mask = (0..n_blocks)
+        let secret_mask = (0..ct_count)
             .into_par_iter()
-            .map(|i| {
-                let mut block_seed = seed.clone();
-                block_seed.extend_from_slice(&(i).to_le_bytes());
+            .map(|ct_index| {
+                let block_seed = Self::block_seed(&seed, ct_index);
                 oprf_key
                     .inner
                     .generate_pseudo_random_bits_chunks(
@@ -171,6 +158,33 @@ impl OneTimePadFheSecretMask {
             .collect();
 
         Ok(Self::new(secret_mask, layout))
+    }
+
+    /// Number of ciphertexts of a mask of n_bits bits, after the checks of the mask generation.
+    /// Shared with the GPU, so that both devices refuse the same masks.
+    pub(crate) fn ciphertext_count(
+        n_bits: u64,
+        layout: &KeyStreamLayout,
+        message_modulus: MessageModulus,
+        carry_modulus: CarryModulus,
+    ) -> Result<u32, MaskGenerationError> {
+        let bits_per_ct = u64::from(layout.bits_per_ct.get());
+
+        if !layout.can_fit(message_modulus, carry_modulus) {
+            return Err(MaskGenerationError::IncompatibleParameters);
+        }
+
+        if !n_bits.is_multiple_of(bits_per_ct) {
+            return Err(MaskGenerationError::InvalidMaskSize);
+        }
+
+        u32::try_from(n_bits / bits_per_ct).map_err(|_| MaskGenerationError::InvalidMaskSize)
+    }
+
+    /// Seed of a mask ciphertext: seed || ct_index, with the index as a little endian u32
+    /// (RFC030). Shared with the GPU, so that both devices draw the same mask.
+    pub(crate) fn block_seed(seed: &[u8], ct_index: u32) -> Vec<u8> {
+        [seed, &ct_index.to_le_bytes()].concat()
     }
 
     /// Number of input bits this mask can encrypt
