@@ -85,6 +85,9 @@ pub mod prime;
 mod roots;
 mod u256_impl;
 
+/// Shared routines e.g. to initialize an NTT plan.
+mod common;
+
 /// Fast division by a constant divisor.
 pub mod fastdiv;
 /// 32bit negacyclic NTT for a prime modulus.

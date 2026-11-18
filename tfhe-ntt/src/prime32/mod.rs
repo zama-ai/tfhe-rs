@@ -1,7 +1,7 @@
 use crate::{
     bit_rev,
+    common::ntt_exists,
     fastdiv::{Div32, Div64},
-    prime::is_prime64,
     roots::find_primitive_root64,
 };
 use aligned_vec::{avec, ABox};
@@ -16,6 +16,8 @@ mod shoup;
 
 mod less_than_30bit;
 mod less_than_31bit;
+
+use generic::Plan32Generic;
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
 impl crate::V3 {
@@ -597,6 +599,45 @@ fn mul_accumulate_scalar(
     }
 }
 
+pub trait Ntt32Bits {
+    fn p_div(&self) -> Div32;
+
+    /// Returns the polynomial size of the negacyclic NTT plan.
+    fn ntt_size(&self) -> usize;
+
+    /// Returns the modulus of the negacyclic NTT plan.
+    fn modulus(&self) -> u32;
+
+    /// Applies a forward negacyclic NTT transform in place to the given buffer.
+    ///
+    /// # Note
+    /// On entry, the buffer holds the polynomial coefficients in standard order. On exit, the
+    /// buffer holds the negacyclic NTT transform coefficients in bit reversed order.
+    fn fwd(&self, buf: &mut [u32]);
+
+    /// Applies an inverse negacyclic NTT transform in place to the given buffer.
+    ///
+    /// # Note
+    /// On entry, the buffer holds the negacyclic NTT transform coefficients in bit reversed order.
+    /// On exit, the buffer holds the polynomial coefficients in standard order.
+    fn inv(&self, buf: &mut [u32]);
+
+    /// Computes the elementwise product of `lhs` and `rhs`, multiplied by the inverse of the
+    /// polynomial modulo the NTT modulus, and stores the result in `lhs`.
+    fn mul_assign_normalize(&self, lhs: &mut [u32], rhs: &[u32]);
+
+    /// Multiplies the values by the inverse of the polynomial modulo the NTT modulus, and stores
+    /// the result in `values`.
+    fn normalize(&self, values: &mut [u32]);
+
+    /// Computes the elementwise product of `lhs` and `rhs` and accumulates the result to `acc`.
+    fn mul_accumulate(&self, acc: &mut [u32], lhs: &[u32], rhs: &[u32]);
+}
+
+pub enum Plan32 {
+    Generic { plan: Plan32Generic },
+}
+
 /// Negacyclic NTT plan for 32bit primes.
 #[derive(Clone)]
 pub struct Plan {
@@ -628,61 +669,58 @@ impl Plan {
     /// Returns a negacyclic NTT plan for the given polynomial size and modulus, or `None` if no
     /// suitable roots of unity can be found for the wanted parameters.
     pub fn try_new(polynomial_size: usize, modulus: u32) -> Option<Self> {
-        let p_div = Div32::new(modulus);
         // 32 = 16x2 = max_register_size * ntt_radix,
         // as SIMD registers can contain at most 16*u32
         // and the implementation assumes that SIMD registers are full
-        if polynomial_size < 32
-            || !polynomial_size.is_power_of_two()
-            || !is_prime64(modulus as u64)
-            || find_primitive_root64(Div64::new(modulus as u64), 2 * polynomial_size as u64)
-                .is_none()
-        {
-            None
-        } else {
-            let mut twid = avec![0u32; polynomial_size].into_boxed_slice();
-            let mut inv_twid = avec![0u32; polynomial_size].into_boxed_slice();
-            let (mut twid_shoup, mut inv_twid_shoup) = if modulus < (1u32 << 31) {
-                (
-                    avec![0u32; polynomial_size].into_boxed_slice(),
-                    avec![0u32; polynomial_size].into_boxed_slice(),
-                )
-            } else {
-                (avec![].into_boxed_slice(), avec![].into_boxed_slice())
-            };
+        let can_build_ntt = polynomial_size >= 32 && ntt_exists(polynomial_size, modulus.into());
 
-            if modulus < (1u32 << 31) {
-                init_negacyclic_twiddles_shoup(
-                    modulus,
-                    polynomial_size,
-                    &mut twid,
-                    &mut twid_shoup,
-                    &mut inv_twid,
-                    &mut inv_twid_shoup,
-                );
-            } else {
-                init_negacyclic_twiddles(modulus, polynomial_size, &mut twid, &mut inv_twid);
-            }
-
-            let n_inv_mod_p = crate::prime::exp_mod32(p_div, polynomial_size as u32, modulus - 2);
-            let n_inv_mod_p_shoup = (((n_inv_mod_p as u64) << 32) / modulus as u64) as u32;
-            let big_q = modulus.ilog2() + 1;
-            let big_l = big_q + 31;
-            let p_barrett = ((1u64 << big_l) / modulus as u64) as u32;
-
-            Some(Self {
-                twid,
-                twid_shoup,
-                inv_twid_shoup,
-                inv_twid,
-                p: modulus,
-                p_div,
-                n_inv_mod_p,
-                n_inv_mod_p_shoup,
-                p_barrett,
-                big_q,
-            })
+        if !can_build_ntt {
+            return None;
         }
+
+        let mut twid = avec![0u32; polynomial_size].into_boxed_slice();
+        let mut inv_twid = avec![0u32; polynomial_size].into_boxed_slice();
+        let (mut twid_shoup, mut inv_twid_shoup) = if modulus < (1u32 << 31) {
+            (
+                avec![0u32; polynomial_size].into_boxed_slice(),
+                avec![0u32; polynomial_size].into_boxed_slice(),
+            )
+        } else {
+            (avec![].into_boxed_slice(), avec![].into_boxed_slice())
+        };
+
+        if modulus < (1u32 << 31) {
+            init_negacyclic_twiddles_shoup(
+                modulus,
+                polynomial_size,
+                &mut twid,
+                &mut twid_shoup,
+                &mut inv_twid,
+                &mut inv_twid_shoup,
+            );
+        } else {
+            init_negacyclic_twiddles(modulus, polynomial_size, &mut twid, &mut inv_twid);
+        }
+
+        let p_div = Div32::new(modulus);
+        let n_inv_mod_p = crate::prime::exp_mod32(p_div, polynomial_size as u32, modulus - 2);
+        let n_inv_mod_p_shoup = (((n_inv_mod_p as u64) << 32) / modulus as u64) as u32;
+        let big_q = modulus.ilog2() + 1;
+        let big_l = big_q + 31;
+        let p_barrett = ((1u64 << big_l) / modulus as u64) as u32;
+
+        Some(Self {
+            twid,
+            twid_shoup,
+            inv_twid_shoup,
+            inv_twid,
+            p: modulus,
+            p_div,
+            n_inv_mod_p,
+            n_inv_mod_p_shoup,
+            p_barrett,
+            big_q,
+        })
     }
 
     pub(crate) fn p_div(&self) -> Div32 {

@@ -1,9 +1,131 @@
-use super::RECURSION_THRESHOLD;
-use crate::fastdiv::Div32;
+use super::{init_negacyclic_twiddles, RECURSION_THRESHOLD};
+use crate::{common::ntt_exists, fastdiv::Div32};
+use aligned_vec::{avec, ABox};
 use core::iter::zip;
 
 #[allow(unused_imports)]
 use pulp::*;
+
+pub struct Plan32Generic {
+    twid: ABox<[u32]>,
+    inv_twid: ABox<[u32]>,
+    p: u32,
+    p_div: Div32,
+    n_inv_mod_p: u32,
+}
+
+impl Plan32Generic {
+    pub fn try_new(polynomial_size: usize, modulus: u32) -> Option<Self> {
+        // 32 = 16x2 = max_register_size * ntt_radix,
+        // as SIMD registers can contain at most 16*u32
+        // and the implementation assumes that SIMD registers are full
+        let can_build_ntt = polynomial_size >= 32 && ntt_exists(polynomial_size, modulus.into());
+
+        if !can_build_ntt {
+            return None;
+        }
+
+        let p_div = Div32::new(modulus);
+        let mut twid = avec![0u32; polynomial_size].into_boxed_slice();
+        let mut inv_twid = avec![0u32; polynomial_size].into_boxed_slice();
+
+        init_negacyclic_twiddles(modulus, polynomial_size, &mut twid, &mut inv_twid);
+
+        let n_inv_mod_p = crate::prime::exp_mod32(p_div, polynomial_size as u32, modulus - 2);
+
+        Some(Self {
+            twid,
+            inv_twid,
+            p: modulus,
+            p_div,
+            n_inv_mod_p,
+        })
+    }
+}
+
+impl super::Ntt32Bits for Plan32Generic {
+    fn p_div(&self) -> Div32 {
+        self.p_div
+    }
+
+    #[inline]
+    fn ntt_size(&self) -> usize {
+        self.twid.len()
+    }
+
+    #[inline]
+    fn modulus(&self) -> u32 {
+        self.p
+    }
+
+    fn fwd(&self, buf: &mut [u32]) {
+        assert_eq!(buf.len(), self.ntt_size());
+
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        #[cfg(feature = "avx512")]
+        {
+            if let Some(simd) = crate::V4::try_new() {
+                return fwd_avx512(simd, buf, self.p, self.p_div, self.twid);
+            }
+        }
+
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        {
+            if let Some(simd) = crate::V3::try_new() {
+                return fwd_avx2(simd, buf, self.p, self.p_div, self.twid);
+            }
+        }
+
+        fwd_scalar(buf, self.p, self.p_div, &self.twid);
+    }
+
+    fn inv(&self, buf: &mut [u32]) {
+        assert_eq!(buf.len(), self.ntt_size());
+
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        #[cfg(feature = "avx512")]
+        {
+            if let Some(simd) = crate::V4::try_new() {
+                return inv_avx512(simd, buf, self.p, self.p_div, &self.inv_twid);
+            }
+        }
+
+        #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+        {
+            if let Some(simd) = crate::V3::try_new() {
+                return inv_avx2(simd, buf, self.p, self.p_div, &self.inv_twid);
+            }
+        }
+
+        inv_scalar(buf, self.p, self.p_div, &self.inv_twid);
+    }
+
+    fn mul_assign_normalize(&self, lhs: &mut [u32], rhs: &[u32]) {
+        let n_inv_mod_p: u64 = self.n_inv_mod_p.into();
+        for (lhs_, rhs) in crate::izip!(lhs, rhs) {
+            let lhs: u64 = (*lhs_).into();
+            let rhs: u64 = (*rhs).into();
+            let prod: u64 = Div32::rem_u64(lhs * rhs, self.p_div).into();
+            let prod = Div32::rem_u64(prod * n_inv_mod_p, self.p_div);
+            *lhs_ = prod;
+        }
+    }
+
+    fn normalize(&self, values: &mut [u32]) {
+        let n_inv_mod_p: u64 = self.n_inv_mod_p.into();
+        for values in values {
+            let prod = Div32::rem_u64(u64::from(*values) * n_inv_mod_p, self.p_div);
+            *values = prod;
+        }
+    }
+
+    fn mul_accumulate(&self, acc: &mut [u32], lhs: &[u32], rhs: &[u32]) {
+        for (acc, lhs, rhs) in crate::izip!(acc, lhs, rhs) {
+            let prod = mul(self.p_div, *lhs, *rhs);
+            *acc = add(self.p, *acc, prod);
+        }
+    }
+}
 
 #[inline(always)]
 pub(crate) fn add(p: u32, a: u32, b: u32) -> u32 {
@@ -27,7 +149,7 @@ pub(crate) fn sub(p: u32, a: u32, b: u32) -> u32 {
 
 #[inline(always)]
 pub(crate) fn mul(p: Div32, a: u32, b: u32) -> u32 {
-    Div32::rem_u64(a as u64 * b as u64, p)
+    Div32::rem_u64(u64::from(a) * u64::from(b), p)
 }
 
 #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
