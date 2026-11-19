@@ -501,6 +501,7 @@ fn test_regression_classical_pbs_golden() {
     );
 }
 
+#[cfg(feature = "gpu-experimental-pbs")]
 #[test]
 fn test_regression_multi_bit_group_4_pbs_golden() {
     if !ampere_or_newer_is_supported() {
@@ -796,6 +797,7 @@ fn run_classical_pbs_parallel_stress(
 }
 
 /// Same as [`run_classical_pbs_parallel_stress`] but for the multi-bit GPU PBS.
+#[cfg(feature = "gpu-experimental-pbs")]
 fn run_multi_bit_pbs_parallel_stress(
     params: MultiBitPBSParameters,
 ) -> (Vec<Vec<Vec<u64>>>, Vec<ThreadSpec>) {
@@ -911,6 +913,7 @@ fn test_parallel_streams_classical_pbs_golden() {
     );
 }
 
+#[cfg(feature = "gpu-experimental-pbs")]
 #[test]
 fn test_parallel_streams_multi_bit_group_4_pbs_golden() {
     if !ampere_or_newer_is_supported() {

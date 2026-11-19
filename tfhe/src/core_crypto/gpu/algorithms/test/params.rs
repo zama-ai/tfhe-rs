@@ -1,11 +1,15 @@
+#[cfg(feature = "gpu-experimental-pbs")]
 use crate::core_crypto::prelude::{
     CiphertextModulus, DecompositionBaseLog, DecompositionLevelCount, DynamicDistribution,
     GlweDimension, LweBskGroupingFactor, LweDimension, MessageModulusLog, PolynomialSize,
     UnsignedInteger,
 };
+#[cfg(feature = "gpu-experimental-pbs")]
 use crate::shortint::EncryptionKeyChoice;
+#[cfg(feature = "gpu-experimental-pbs")]
 use serde::{Deserialize, Serialize};
 
+#[cfg(feature = "gpu-experimental-pbs")]
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 pub struct MultiBitTestKS32Params<Scalar: UnsignedInteger> {
     pub lwe_dimension: LweDimension,
