@@ -440,17 +440,29 @@ check_fmt_toml: install_taplo
 check_typos: install_typos_checker
 	@git ls-files ":!*.png" ":!*.cbor" ":!*.bcode" ":!*.ico" ":!*/twiddles.cu" ":!*/fft16x16x4_twiddles.cuh" ":!*.hpu" ":!*/pbs128_golden_data/*.rs" ":!ci/csv_to_ods.py" | typos --file-list - && echo "No typos found"
 
-.PHONY: clippy_gpu # Run clippy lints on tfhe with "gpu" enabled
+.PHONY: clippy_gpu # Run clippy lints on tfhe with "gpu" enabled, once with production-only features and once with experimental features
 clippy_gpu: install_rs_check_toolchain
+	@printf '\n\nRunning clippy_gpu with production-only features (gpu)\n\n\n'
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
 		--features=boolean,shortint,integer,internal-keycache,gpu,gpu-zk,pbs-stats,extended-types,zk-pok \
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
+	@printf '\n\nRunning clippy_gpu with production and experimental features (gpu + gpu-experimental-pbs)\n\n\n'
+	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
+		--features=boolean,shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,pbs-stats,extended-types,zk-pok \
+		--all-targets \
+		-p tfhe -- --no-deps -D warnings
 
-.PHONY: check_gpu # Run check on tfhe with "gpu" enabled
+.PHONY: check_gpu # Run check on tfhe with "gpu" enabled, once with production-only features and once with experimental features
 check_gpu: install_rs_check_toolchain
+	@printf '\n\nRunning check_gpu with production-only features (gpu)\n\n\n'
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" check \
 		--features=boolean,shortint,integer,internal-keycache,gpu,gpu-zk,pbs-stats \
+		--all-targets \
+		-p tfhe
+	@printf '\n\nRunning check_gpu with production and experimental features (gpu + gpu-experimental-pbs)\n\n\n'
+	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" check \
+		--features=boolean,shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,pbs-stats \
 		--all-targets \
 		-p tfhe
 
@@ -461,10 +473,16 @@ clippy_hpu: install_rs_check_toolchain
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
 
-.PHONY: clippy_gpu_hpu # Run clippy lints on tfhe with "gpu" and "hpu" enabled
+.PHONY: clippy_gpu_hpu # Run clippy lints on tfhe with "gpu" and "hpu" enabled, once with production-only features and once with experimental features
 clippy_gpu_hpu: install_rs_check_toolchain
+	@printf '\n\nRunning clippy_gpu_hpu with production-only features (gpu + hpu)\n\n\n'
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
 		--features=boolean,shortint,integer,internal-keycache,gpu,gpu-zk,hpu,pbs-stats,extended-types,zk-pok \
+		--all-targets \
+		-p tfhe -- --no-deps -D warnings
+	@printf '\n\nRunning clippy_gpu_hpu with production and experimental features (gpu + hpu + gpu-experimental-pbs)\n\n\n'
+	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
+		--features=boolean,shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,hpu,pbs-stats,extended-types,zk-pok \
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
 
@@ -593,15 +611,21 @@ clippy_rustdoc: install_rs_check_toolchain
 		--features=boolean,shortint,integer,zk-pok,pbs-stats,strings,experimental,experimental-graph \
 		-p tfhe -- --nocapture
 
-.PHONY: clippy_rustdoc_gpu # Run clippy lints on doctests enabling the boolean, shortint, integer and zk-pok
+.PHONY: clippy_rustdoc_gpu # Run clippy lints on doctests enabling the boolean, shortint, integer and zk-pok, once with production-only features and once with experimental features
 clippy_rustdoc_gpu: install_rs_check_toolchain
 	if [[ "$(OS)" != "Linux" ]]; then \
 		echo "WARNING: skipped clippy_rustdoc_gpu, unsupported OS $(OS)"; \
 		exit 0; \
 	fi && \
+	printf '\n\nRunning clippy_rustdoc_gpu with production-only features (gpu)\n\n\n' && \
 	CARGO_TERM_QUIET=true CLIPPYFLAGS="-D warnings" RUSTDOCFLAGS="--no-run --test-builder ./scripts/clippy_driver.sh -Z unstable-options" \
 		cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" test --doc \
 		--features=boolean,shortint,integer,zk-pok,pbs-stats,strings,experimental,experimental-graph,gpu,gpu-zk \
+		-p tfhe -- --nocapture && \
+	printf '\n\nRunning clippy_rustdoc_gpu with production and experimental features (gpu + gpu-experimental-pbs)\n\n\n' && \
+	CARGO_TERM_QUIET=true CLIPPYFLAGS="-D warnings" RUSTDOCFLAGS="--no-run --test-builder ./scripts/clippy_driver.sh -Z unstable-options" \
+		cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" test --doc \
+		--features=boolean,shortint,integer,zk-pok,pbs-stats,strings,experimental,experimental-graph,gpu,gpu-zk,gpu-experimental-pbs \
 		-p tfhe -- --nocapture
 
 .PHONY: clippy_c_api # Run clippy lints enabling the boolean, shortint and the C API
@@ -988,6 +1012,15 @@ test_cuda_backend:
 		"$(MAKE)" -j "$(CPU_COUNT)" && \
 		"$(MAKE)" test
 
+.PHONY: test_cuda_backend_multibit # Build the CUDA backend with experimental PBS and run only the multi-bit gtests
+test_cuda_backend_multibit:
+	mkdir -p "$(TFHECUDA_BUILD)" && \
+		cd "$(TFHECUDA_BUILD)" && \
+		cmake .. -DCMAKE_BUILD_TYPE=Release -DTFHE_CUDA_BACKEND_BUILD_TESTS=ON \
+			-DTFHE_CUDA_EXPERIMENTAL_PBS=ON && \
+		"$(MAKE)" -j "$(CPU_COUNT)" && \
+		./tests_and_benchmarks/tests/test_tfhe_cuda_backend --gtest_filter='MultiBit*'
+
 .PHONY: test_zk_cuda_backend # Run the internal tests of the CUDA ZK backend
 test_zk_cuda_backend:
 	mkdir -p "$(ZKCUDA_BUILD)" && \
@@ -1032,6 +1065,12 @@ test_core_crypto_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --doc --profile $(CARGO_PROFILE) \
 		--features=gpu -p tfhe -- core_crypto::gpu::
 
+.PHONY: test_core_crypto_gpu_multibit # Run only the multi-bit core_crypto tests on the gpu backend
+test_core_crypto_gpu_multibit: install_cargo_nextest
+	RUSTFLAGS="$(RUSTFLAGS)" cargo nextest run --cargo-profile $(CARGO_PROFILE) \
+		--features=gpu,gpu-experimental-pbs -p tfhe \
+		-E 'test(/core_crypto::gpu::.*multi_bit/)'
+
 .PHONY: test_integer_gpu # Run the tests of the integer module including experimental on the gpu backend
 test_integer_gpu: install_cargo_nextest
 	TEST_THREADS=2 \
@@ -1063,7 +1102,8 @@ test_high_level_api_gpu_memcheck: install_cargo_nextest
 build_gpu_sanitizer_gtest:
 	mkdir -p "$(TFHECUDA_BUILD)" && \
 		cd "$(TFHECUDA_BUILD)" && \
-		cmake .. -DCMAKE_BUILD_TYPE=Release -DTFHE_CUDA_BACKEND_BUILD_TESTS=ON && \
+		cmake .. -DCMAKE_BUILD_TYPE=Release -DTFHE_CUDA_BACKEND_BUILD_TESTS=ON \
+			-DTFHE_CUDA_EXPERIMENTAL_PBS=ON && \
 		"$(MAKE)" -j "$(CPU_COUNT)" test_tfhe_cuda_backend
 
 .PHONY: test_gpu_racecheck # Run compute-sanitizer racecheck on GPU tests (Rust u128 PBS + CUDA backend GTest PBS/KS)
@@ -1140,10 +1180,19 @@ test_zk_pok_gpu_valgrind: install_cargo_nextest
 	export TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE && \
 		"$(GPU_CHECK_MEMORY_SCRIPT)" --cpu
 
-.PHONY: test_integer_hl_test_gpu_check_warnings
+.PHONY: test_integer_hl_test_gpu_check_warnings # Build the integer HL GPU tests, once with production-only features and once with experimental features, failing on any CUDA compilation warning
 test_integer_hl_test_gpu_check_warnings:
+	@printf '\n\nRunning test_integer_hl_test_gpu_check_warnings with production-only features (gpu-debug)\n\n\n'
 	RUSTFLAGS="$(RUSTFLAGS)" cargo build \
 		--features=integer,internal-keycache,gpu-debug,zk-pok -vv -p tfhe &> /tmp/gpu_compile_output
+	WARNINGS=$$(cat /tmp/gpu_compile_output | grep ": warning #" | grep "\[tfhe-cuda-backend" | grep -v "inline qualifier" || true) && \
+	if [[ "$${WARNINGS}" != "" ]]; then \
+		echo "FAILING BECAUSE CUDA COMPILATION WARNINGS WERE DETECTED: " && \
+		echo "$${WARNINGS}" && exit 1; \
+	fi
+	@printf '\n\nRunning test_integer_hl_test_gpu_check_warnings with production and experimental features (gpu-debug + gpu-experimental-pbs)\n\n\n'
+	RUSTFLAGS="$(RUSTFLAGS)" cargo build \
+		--features=integer,internal-keycache,gpu-debug,zk-pok,gpu-experimental-pbs -vv -p tfhe &> /tmp/gpu_compile_output
 	WARNINGS=$$(cat /tmp/gpu_compile_output | grep ": warning #" | grep "\[tfhe-cuda-backend" | grep -v "inline qualifier" || true) && \
 	if [[ "$${WARNINGS}" != "" ]]; then \
 		echo "FAILING BECAUSE CUDA COMPILATION WARNINGS WERE DETECTED: " && \
@@ -1395,14 +1444,25 @@ test_noise_check:
 		--features=boolean,shortint,integer,experimental -p tfhe -- noise_check \
 		--test-threads=1 --nocapture
 
-.PHONY: test_noise_check_gpu # Run dedicated noise and pfail check tests on gpu backend
-test_noise_check_gpu:
+.PHONY: test_noise_check_gpu # Run dedicated noise and pfail check tests on gpu backend (non-multi-bit params only)
+test_noise_check_gpu: install_cargo_nextest
 	@# First run the sanity checks to make sure the atomic patterns are correct
-	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=boolean,shortint,integer,gpu -p tfhe -- gpu_sanity_check
-	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=boolean,shortint,integer,gpu -p tfhe -- gpu_noise_check \
-		--test-threads=1 --nocapture
+	RUSTFLAGS="$(RUSTFLAGS)" cargo nextest run --cargo-profile $(CARGO_PROFILE) \
+		--features=boolean,shortint,integer,gpu -p tfhe \
+		-E 'test(gpu_sanity_check) and not test(multi_bit)'
+	RUSTFLAGS="$(RUSTFLAGS)" cargo nextest run --cargo-profile $(CARGO_PROFILE) \
+		--features=boolean,shortint,integer,gpu -p tfhe --test-threads=1 --no-capture \
+		-E 'test(gpu_noise_check) and not test(multi_bit)'
+
+.PHONY: test_noise_check_gpu_multibit # Run only the multi-bit noise and pfail check tests on gpu backend
+test_noise_check_gpu_multibit: install_cargo_nextest
+	@# First run the sanity checks to make sure the atomic patterns are correct
+	RUSTFLAGS="$(RUSTFLAGS)" cargo nextest run --cargo-profile $(CARGO_PROFILE) \
+		--features=boolean,shortint,integer,gpu,gpu-experimental-pbs -p tfhe \
+		-E 'test(gpu_sanity_check) and test(multi_bit)'
+	RUSTFLAGS="$(RUSTFLAGS)" cargo nextest run --cargo-profile $(CARGO_PROFILE) \
+		--features=boolean,shortint,integer,gpu,gpu-experimental-pbs -p tfhe --test-threads=1 --no-capture \
+		-E 'test(gpu_noise_check) and test(multi_bit)'
 
 .PHONY: test_safe_serialization # Run the tests for safe serialization
 test_safe_serialization: install_cargo_nextest
@@ -1442,10 +1502,16 @@ test_high_level_api_gpu: install_cargo_nextest # Run all the GPU tests for high_
 		--test-threads=4 --features=integer,internal-keycache,gpu,zk-pok,experimental -p tfhe \
 		-E "test(/high_level_api::.*gpu.*/) and not test(/long_run/)"
 
+.PHONY: test_high_level_api_gpu_multibit # Run only the multi-bit subset of the GPU HLAPI tests
+test_high_level_api_gpu_multibit: install_cargo_nextest
+	RUSTFLAGS="$(RUSTFLAGS)" cargo nextest run --cargo-profile $(CARGO_PROFILE) \
+		--test-threads=4 --features=integer,internal-keycache,gpu-experimental-pbs,zk-pok,experimental -p tfhe \
+		-E "test(/high_level_api::.*gpu.*/) and test(/multi_?bit/) and not test(/long_run/)"
+
 .PHONY: test_high_level_api_noise_squash_relaxed_pbs128_gpu # Run the GPU noise squashing tests of high_level_api with the experimental relaxed 128-bit PBS
 test_high_level_api_noise_squash_relaxed_pbs128_gpu: install_cargo_nextest
 	TFHE_RS_GPU_PBS128_RELAXED=1 RUSTFLAGS="$(RUSTFLAGS)" cargo nextest run --cargo-profile $(CARGO_PROFILE) \
-		--test-threads=4 --features=integer,internal-keycache,gpu,zk-pok -p tfhe \
+		--test-threads=4 --features=integer,internal-keycache,gpu,gpu-experimental-pbs,zk-pok -p tfhe \
 		-E "test(/high_level_api::tests::noise_squashing::.*gpu.*/)"
 
 .PHONY: test_high_level_api_fake_multi_gpu # Run the classical (non-multi-bit) subset of the GPU HLAPI tests with fake multi-gpu emulation
@@ -1472,6 +1538,16 @@ test_protocol_short_run_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		--features=integer,gpu -p tfhe -- \
 		high_level_api::tests::gpu_protocol_long_run --test-threads=1 --nocapture
+
+.PHONY: test_protocol_multi_bit_short_run_gpu # Run the multi-bit protocol workflow and random operations tests on the gpu backend, fewer iterations
+test_protocol_multi_bit_short_run_gpu:
+	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
+	TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE \
+	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
+		--features=integer,gpu-experimental-pbs -p tfhe -- \
+		high_level_api::tests::gpu_protocol_long_run::test_gpu_protocol_erc7984_transfer_workflow_multi_bit \
+		high_level_api::tests::gpu_protocol_random_ops_long_run::test_gpu_protocol_random_ops_multi_bit \
+		--test-threads=1 --nocapture
 
 # Transaction count of the protocol stress run, tuned for about 30 minutes on an H100
 PROTOCOL_STRESS_TRANSACTIONS?=10000
@@ -1858,14 +1934,27 @@ check_compile_tests_c_api:
 		./scripts/c_api_tests.sh --build-only --cargo-profile "$(CARGO_PROFILE)"; \
 	fi
 
-.PHONY: check_compile_tests_benches_gpu # Build tests in debug without running them
+.PHONY: check_compile_tests_benches_gpu # Build tests in debug without running them, once with production-only features and once with experimental features
 check_compile_tests_benches_gpu:
+	@printf '\n\nRunning check_compile_tests_benches_gpu with production-only features (gpu)\n\n\n'
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --no-run \
 		--features=experimental,boolean,shortint,integer,internal-keycache,gpu,zk-pok \
 		-p tfhe
+	@printf '\n\nRunning check_compile_tests_benches_gpu with production and experimental features (gpu + gpu-experimental-pbs)\n\n\n'
+	RUSTFLAGS="$(RUSTFLAGS)" cargo test --no-run \
+		--features=experimental,boolean,shortint,integer,internal-keycache,gpu,zk-pok,gpu-experimental-pbs \
+		-p tfhe
+	@printf '\n\nBuilding the CUDA backend tests and benchmarks with production-only features\n\n\n'
 	mkdir -p "$(TFHECUDA_BUILD)" && \
 		cd "$(TFHECUDA_BUILD)" && \
-		cmake .. -DCMAKE_BUILD_TYPE=Debug -DTFHE_CUDA_BACKEND_BUILD_TESTS=ON -DTFHE_CUDA_BACKEND_BUILD_BENCHMARKS=ON && \
+		cmake .. -DCMAKE_BUILD_TYPE=Debug -DTFHE_CUDA_BACKEND_BUILD_TESTS=ON -DTFHE_CUDA_BACKEND_BUILD_BENCHMARKS=ON \
+			-DTFHE_CUDA_EXPERIMENTAL_PBS=OFF && \
+		"$(MAKE)" -j "$(CPU_COUNT)"
+	@printf '\n\nBuilding the CUDA backend tests and benchmarks with production and experimental features\n\n\n'
+	mkdir -p "$(TFHECUDA_BUILD)" && \
+		cd "$(TFHECUDA_BUILD)" && \
+		cmake .. -DCMAKE_BUILD_TYPE=Debug -DTFHE_CUDA_BACKEND_BUILD_TESTS=ON -DTFHE_CUDA_BACKEND_BUILD_BENCHMARKS=ON \
+			-DTFHE_CUDA_EXPERIMENTAL_PBS=ON && \
 		"$(MAKE)" -j "$(CPU_COUNT)"
 
 .PHONY: test_rust_wasm_api # Run the Rust unit tests of the js on wasm API
@@ -1957,7 +2046,7 @@ clippy_bench: install_rs_check_toolchain
 		-p tfhe-benchmark -- --no-deps -D warnings
 
 
-.PHONY: clippy_bench_gpu # Run clippy lints on tfhe-benchmark
+.PHONY: clippy_bench_gpu # Run clippy lints on tfhe-benchmark (the "gpu" feature of tfhe-benchmark always implies tfhe's "gpu-experimental-pbs")
 clippy_bench_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
 		--features=gpu,boolean,shortint,integer,internal-keycache,pbs-stats,zk-pok \

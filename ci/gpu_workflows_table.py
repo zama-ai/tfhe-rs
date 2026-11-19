@@ -18,7 +18,7 @@ WORKFLOWS = [
     "gpu_signed_integer_tests",
     "gpu_unsigned_integer_tests",
     "gpu_integer_long_run_tests",
-    "gpu_integer_multibit_tests_h100_2gpu_par",
+    "gpu_multi_bit_tests_h100_2gpu_par",
     "gpu_integer_classic_tests_h100_2gpu_par",
     "gpu_core_hlapi_h100_2gpu_par",
     "gpu_h100_long_run_tests",
