@@ -51,8 +51,8 @@ fi
 
 # Parameters (overridable via env vars)
 SANITIZER_CARGO_PACKAGE="${SANITIZER_CARGO_PACKAGE:-tfhe}"
-SANITIZER_CARGO_FEATURES_GPU_DEBUG="${SANITIZER_CARGO_FEATURES_GPU_DEBUG:-integer,internal-keycache,gpu-debug-fake-multi-gpu,zk-pok}"
-SANITIZER_CARGO_FEATURES_GPU="${SANITIZER_CARGO_FEATURES_GPU:-integer,internal-keycache,gpu,zk-pok}"
+SANITIZER_CARGO_FEATURES_GPU_DEBUG="${SANITIZER_CARGO_FEATURES_GPU_DEBUG:-integer,internal-keycache,gpu-debug-fake-multi-gpu,gpu-experimental-pbs,zk-pok}"
+SANITIZER_CARGO_FEATURES_GPU="${SANITIZER_CARGO_FEATURES_GPU:-integer,internal-keycache,gpu,gpu-experimental-pbs,zk-pok}"
 SANITIZER_TEST_FILTER_CPU="${SANITIZER_TEST_FILTER_CPU:-high_level_api::.*gpu.*}"
 SANITIZER_TEST_EXCLUDES_CPU="${SANITIZER_TEST_EXCLUDES_CPU:-test_uniformity|array|flip|long_run}"
 SANITIZER_TEST_FILTER_GPU="${SANITIZER_TEST_FILTER_GPU:-high_level_api::.*gpu.*|core_crypto::.*gpu.*}"
