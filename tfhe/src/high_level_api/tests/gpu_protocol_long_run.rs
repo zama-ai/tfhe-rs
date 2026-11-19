@@ -41,8 +41,11 @@ use crate::core_crypto::commons::math::random::RandomGenerator;
 use crate::high_level_api::prelude::*;
 use crate::shortint::parameters::test_params::{
     TEST_LEGACY_RERAND_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
-    TEST_LEGACY_RERAND_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_BIG_ZKV2_TUNIFORM_2M128,
     TEST_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
+};
+#[cfg(feature = "gpu-experimental-pbs")]
+use crate::shortint::parameters::test_params::{
+    TEST_LEGACY_RERAND_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_BIG_ZKV2_TUNIFORM_2M128,
     TEST_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_BIG_ZKV2_TUNIFORM_2M128,
 };
 use crate::shortint::parameters::MetaParameters;
@@ -535,6 +538,7 @@ fn protocol_concurrent_transfer_workflow_test(meta_params: MetaParameters) {
 
 /// Multi bit compute parameters, re-randomization with a CPK derived from the compute key.
 #[test]
+#[cfg(feature = "gpu-experimental-pbs")]
 fn test_gpu_protocol_erc7984_transfer_workflow_multi_bit() {
     protocol_transfer_workflow_test(
         TEST_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_BIG_ZKV2_TUNIFORM_2M128,
@@ -544,6 +548,7 @@ fn test_gpu_protocol_erc7984_transfer_workflow_multi_bit() {
 /// Multi bit compute parameters, re-randomization through the legacy dedicated CPK and its
 /// keyswitching key.
 #[test]
+#[cfg(feature = "gpu-experimental-pbs")]
 fn test_gpu_protocol_erc7984_transfer_workflow_multi_bit_legacy_rerand() {
     protocol_transfer_workflow_test(
         TEST_LEGACY_RERAND_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_BIG_ZKV2_TUNIFORM_2M128,

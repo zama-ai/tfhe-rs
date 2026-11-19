@@ -1,5 +1,7 @@
-# Run signed and unsigned integer GPU multi-bit tests in parallel on a 2xH100 machine
-name: gpu_integer_multibit_tests_h100_2gpu_par
+# Run every GPU test on multi-bit parameters, which need the gpu-experimental-pbs feature, on a
+# 2xH100 machine: signed and unsigned integer tests in parallel, then core_crypto, high-level API,
+# protocol, noise check and CUDA backend tests
+name: gpu_multi_bit_tests_h100_2gpu_par
 
 env:
   CARGO_TERM_COLOR: always
@@ -24,7 +26,7 @@ permissions:
 
 jobs:
   should-run:
-    name: gpu_integer_multibit_tests_h100_2gpu_par/should-run
+    name: gpu_multi_bit_tests_h100_2gpu_par/should-run
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read # Needed to check for file change
@@ -51,17 +53,19 @@ jobs:
               - tfhe/src/integer/server_key/radix_parallel/tests_unsigned/**
               - tfhe/src/integer/server_key/radix_parallel/tests_signed/**
               - tfhe/src/integer/server_key/radix_parallel/tests_cases_unsigned.rs
+              - tfhe/src/core_crypto/algorithms/test/**
               - tfhe/src/integer/gpu/**
               - tfhe/src/shortint/parameters/**
               - tfhe/src/high_level_api/**
               - tfhe/src/c_api/**
-              - '.github/workflows/gpu_integer_multibit_tests_h100_2gpu_par.yml'
+              - '.github/workflows/gpu_multi_bit_tests_h100_2gpu_par.yml'
               - scripts/integer-tests.sh
+              - Makefile
               - '.github/actions/gpu_setup/action.yml'
               - ci/slab.toml
 
   setup-instance:
-    name: gpu_integer_multibit_tests_h100_2gpu_par/setup-instance
+    name: gpu_multi_bit_tests_h100_2gpu_par/setup-instance
     needs: should-run
     if: github.event_name != 'pull_request' ||
       (github.event.action == 'labeled' && (github.event.label.name == 'gpu_int_mb' ||
@@ -82,7 +86,7 @@ jobs:
       TS_SLAB_OAUTH_AUDIENCE: ${{ secrets.TS_SLAB_OAUTH_AUDIENCE }}
 
   cuda-tests-linux:
-    name: gpu_integer_multibit_tests_h100_2gpu_par/cuda-tests-linux
+    name: gpu_multi_bit_tests_h100_2gpu_par/cuda-tests-linux
     needs: [should-run, setup-instance]
     if: github.event_name != 'pull_request' ||
       (github.event_name == 'pull_request' && needs.setup-instance.result != 'skipped')
@@ -166,8 +170,33 @@ jobs:
           done
           exit "${STATUS}"
 
+      - name: Run core_crypto multi-bit tests
+        if: ${{ !cancelled() }}
+        run: |
+          make test_core_crypto_gpu_multibit
+
+      - name: Run high-level API multi-bit tests
+        if: ${{ !cancelled() }}
+        run: |
+          make test_high_level_api_gpu_multibit
+
+      - name: Run multi-bit protocol tests
+        if: ${{ !cancelled() }}
+        run: |
+          make test_protocol_multi_bit_short_run_gpu
+
+      - name: Run multi-bit noise check tests
+        if: ${{ !cancelled() }}
+        run: |
+          make test_noise_check_gpu_multibit
+
+      - name: Run CUDA backend multi-bit tests
+        if: ${{ !cancelled() }}
+        run: |
+          make test_cuda_backend_multibit
+
   slack-notify:
-    name: gpu_integer_multibit_tests_h100_2gpu_par/slack-notify
+    name: gpu_multi_bit_tests_h100_2gpu_par/slack-notify
     needs: [setup-instance, cuda-tests-linux]
     runs-on: ubuntu-latest
     if: ${{ always() && needs.cuda-tests-linux.result != 'skipped' && failure() }}
@@ -186,20 +215,20 @@ jobs:
         uses: ./.github/actions/slack_notify
         with:
           status: ${{ needs.cuda-tests-linux.result }}
-          message: "Integer GPU H100 2-GPU parallel multi-bit tests finished with status: ${{ needs.cuda-tests-linux.result }}."
+          message: "GPU H100 2-GPU multi-bit tests finished with status: ${{ needs.cuda-tests-linux.result }}."
           slack-webhook: ${{ secrets.SLACK_WEBHOOK }}
           slack-channel: ${{ secrets.SLACK_CHANNEL }}
           slack-username: ${{ secrets.BOT_USERNAME }}
           pull-request-base-url: ${{ vars.PR_BASE_URL }}
 
   teardown-instance:
-    name: gpu_integer_multibit_tests_h100_2gpu_par/teardown-instance
+    name: gpu_multi_bit_tests_h100_2gpu_par/teardown-instance
     if: ${{ always() && needs.setup-instance.outputs.runner-name != '' }}
     needs: [setup-instance, cuda-tests-linux]
     uses: ./.github/workflows/slab_teardown.yml
     with:
       runner-name: ${{ needs.setup-instance.outputs.runner-name }}
-      notification-context: gpu_integer_multibit_tests_h100_2gpu_par
+      notification-context: gpu_multi_bit_tests_h100_2gpu_par
     permissions:
       contents: read
       id-token: write # Needed to join the Slab tailnet via OIDC

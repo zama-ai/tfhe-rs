@@ -6159,6 +6159,7 @@ pub const CLASSICAL_EXPECTED: &[&[u64]] = &[
     ],
 ];
 
+#[cfg(feature = "gpu-experimental-pbs")]
 pub const MULTI_BIT_GROUP_4_EXPECTED: &[&[u64]] = &[
     // msg = 1
     &[
