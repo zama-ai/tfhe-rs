@@ -3,7 +3,6 @@
 ### Start here
 
 * [Homomorphic parity bit](parity-bit.md)
-* [Homomorphic case changing on Ascii string](ascii-fhe-string.md)
 
 ### Go further
 

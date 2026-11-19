@@ -52,7 +52,7 @@ A verified valid compact ciphertext must be expanded before it can be used in FH
 
 ## Supported types
 
-Encrypted messages can be integers (such as `FheUint64`) or booleans (`FheBool`). The GPU backend does not currently support encrypted strings.
+Encrypted messages can be integers (such as `FheUint64`) or booleans (`FheBool`).
 
 ## Example
 

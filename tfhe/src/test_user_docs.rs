@@ -128,10 +128,6 @@ mod test_cpu_doc {
         operations_ternary_conditional_operations
     );
     doctest!(
-        "../docs/fhe-computation/operations/string-operations.md",
-        operations_string_operations
-    );
-    doctest!(
         "../docs/fhe-computation/operations/dot-product.md",
         operations_dot_product
     );
@@ -148,7 +144,6 @@ mod test_cpu_doc {
     );
 
     // TYPES
-    doctest!("../docs/fhe-computation/types/strings.md", types_strings);
     doctest!("../docs/fhe-computation/types/kv-store.md", types_kv_store);
 
     // GETTING STARTED
@@ -208,10 +203,6 @@ mod test_cpu_doc {
     );
 
     // Tutorials
-    doctest!(
-        "../docs/tutorials/ascii-fhe-string.md",
-        tutorials_ascii_fhe_string
-    );
     doctest!("../docs/tutorials/parity-bit.md", tutorials_parity_bit);
 }
 

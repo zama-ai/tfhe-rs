@@ -175,7 +175,6 @@ A document containing scientific and technical details about algorithms implemen
 ### Tutorials
 - [Video tutorial: Implement signed integers using TFHE-rs](https://www.zama.org/post/video-tutorial-implement-signed-integers-sing-tfhe-rs)
 - [Homomorphic parity bit](https://docs.zama.org/tfhe-rs/tutorials/parity-bit)
-- [Homomorphic case changing on Ascii string](https://docs.zama.org/tfhe-rs/tutorials/ascii-fhe-string)
 - [Boolean SHA256 with TFHE-rs](https://www.zama.org/post/boolean-sha256-tfhe-rs)
 - [Dark market with TFHE-rs](https://www.zama.org/post/dark-market-tfhe-rs)
 - [Regular expression engine with TFHE-rs](https://www.zama.org/post/regex-engine-tfhe-rs)
