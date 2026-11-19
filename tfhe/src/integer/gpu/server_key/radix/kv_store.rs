@@ -766,10 +766,16 @@ mod tests {
     use super::*;
     use crate::integer::gpu::ciphertext::{CudaSignedRadixCiphertext, CudaUnsignedRadixCiphertext};
     use crate::integer::{gen_keys, ClientKey, RadixCiphertext, SignedRadixCiphertext};
-    use crate::shortint::parameters::test_params::{
-        TEST_COMP_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-        TEST_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-    };
+    // Fall back to classic PBS when multi-bit is gated out so kv-store coverage
+    // survives the `gpu-experimental-pbs`-off matrix build.
+    #[cfg(feature = "gpu-experimental-pbs")]
+    use crate::shortint::parameters::test_params::KV_SERVER_KEY_COMP_PARAMS;
+    #[cfg(feature = "gpu-experimental-pbs")]
+    use crate::shortint::parameters::test_params::KV_SERVER_KEY_PARAMS;
+    #[cfg(not(feature = "gpu-experimental-pbs"))]
+    use crate::shortint::parameters::test_params::TEST_COMP_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128 as KV_SERVER_KEY_COMP_PARAMS;
+    #[cfg(not(feature = "gpu-experimental-pbs"))]
+    use crate::shortint::parameters::test_params::TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128 as KV_SERVER_KEY_PARAMS;
     use crate::shortint::AtomicPatternParameters;
     use std::collections::BTreeMap;
 
@@ -806,14 +812,11 @@ mod tests {
 
     #[test]
     fn test_compression_serialization_unsigned() {
-        let params =
-            TEST_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128.into();
+        let params = KV_SERVER_KEY_PARAMS.into();
 
         let (cks, _) = gen_keys::<AtomicPatternParameters>(params);
 
-        let private_compression_key = cks.new_compression_private_key(
-            TEST_COMP_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-        );
+        let private_compression_key = cks.new_compression_private_key(KV_SERVER_KEY_COMP_PARAMS);
 
         let (compression_key, decompression_key) =
             cks.new_compression_decompression_keys(&private_compression_key);
@@ -887,14 +890,11 @@ mod tests {
 
     #[test]
     fn test_compression_serialization_signed() {
-        let params =
-            TEST_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128.into();
+        let params = KV_SERVER_KEY_PARAMS.into();
 
         let (cks, _) = gen_keys::<AtomicPatternParameters>(params);
 
-        let private_compression_key = cks.new_compression_private_key(
-            TEST_COMP_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-        );
+        let private_compression_key = cks.new_compression_private_key(KV_SERVER_KEY_COMP_PARAMS);
 
         let (compression_key, decompression_key) =
             cks.new_compression_decompression_keys(&private_compression_key);
@@ -940,8 +940,7 @@ mod tests {
 
     #[test]
     fn test_kv_store_get() {
-        let params =
-            TEST_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128.into();
+        let params = KV_SERVER_KEY_PARAMS.into();
         let (cks, _) = gen_keys::<AtomicPatternParameters>(params);
 
         let streams = CudaStreams::new_multi_gpu();
@@ -1015,8 +1014,7 @@ mod tests {
 
     #[test]
     fn test_kv_store_contains_key() {
-        let params =
-            TEST_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128.into();
+        let params = KV_SERVER_KEY_PARAMS.into();
         let (cks, _) = gen_keys::<AtomicPatternParameters>(params);
 
         let streams = CudaStreams::new_multi_gpu();
@@ -1069,8 +1067,7 @@ mod tests {
 
     #[test]
     fn test_kv_store_contains_value() {
-        let params =
-            TEST_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128.into();
+        let params = KV_SERVER_KEY_PARAMS.into();
         let (cks, _) = gen_keys::<AtomicPatternParameters>(params);
 
         let streams = CudaStreams::new_multi_gpu();
@@ -1116,8 +1113,7 @@ mod tests {
 
     #[test]
     fn test_kv_store_contains_clear_value() {
-        let params =
-            TEST_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128.into();
+        let params = KV_SERVER_KEY_PARAMS.into();
         let (cks, _) = gen_keys::<AtomicPatternParameters>(params);
 
         let streams = CudaStreams::new_multi_gpu();
@@ -1155,8 +1151,7 @@ mod tests {
     #[test]
     fn test_kv_store_map() {
         // kv_store_map cannot use the generic test templates, hence this dedicated test.
-        let params =
-            TEST_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128.into();
+        let params = KV_SERVER_KEY_PARAMS.into();
         let (cks, _) = gen_keys::<AtomicPatternParameters>(params);
 
         let streams = CudaStreams::new_multi_gpu();
