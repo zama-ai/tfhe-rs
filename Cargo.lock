@@ -3782,6 +3782,7 @@ name = "tfhe-experimental"
 version = "0.1.0"
 dependencies = [
  "bincode",
+ "itertools 0.15.0",
  "paste",
  "rand 0.8.6",
  "rayon",

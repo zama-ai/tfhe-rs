@@ -12,7 +12,7 @@ Guidance for coding agents working in TFHE-rs. The root `Makefile` is the source
 | `tfhe-fft/`, `tfhe-ntt/` | FFT and NTT primitives used by `core_crypto` |
 | `tfhe-csprng/` | AES-CTR random generators and seeders |
 | `tfhe-zk-pok/` | Zero-knowledge proofs of correct encryption (`zk-pok` feature) |
-| `tfhe-experimental/` | Experimental and legacy features built on the public API of `tfhe`; not for production. Holds the legacy `boolean` module (`boolean` feature; add no new features to it) and integers in CRT decomposition (`crt` feature) |
+| `tfhe-experimental/` | Experimental and legacy features built on the public API of `tfhe`; not for production. Holds the legacy `boolean` module (`boolean` feature; add no new features to it), integers in CRT decomposition (`crt` feature) and strings (`strings` feature) |
 | `backends/` | CUDA backends (C++/CUDA with generated Rust bindings) and the HPU (FPGA) backend |
 | `utils/tfhe-versionable*`, `utils/tfhe-safe-serialize/` | Versioned serialization and safe (size-limited, optionally conformance-checked) deserialization |
 | `utils/tfhe-backward-compat-data/`, `tests/` | Data from past releases and the tests that load it. `tests/` is its own package, distinct from `tfhe/tests` |
@@ -33,7 +33,7 @@ Each layer is a module in `tfhe/src/`, built only on the layers below it. `core_
 | `integer` | Vectors of shortint blocks (radix) | Arbitrary-size integer arithmetic, carry propagation, parallel algorithms; `gpu/` and `hpu/` hold the backend variants |
 | `high_level_api` | `FheUint*`, `FheInt*`, `FheBool`, … (re-exported at the crate root) | Typed user API with operator overloading, key management and backend dispatch |
 
-Alongside the layers: `strings/` (on `integer`), `zk/`, `transciphering/`, and the bindings `c_api/` and `js_on_wasm_api/`, which wrap the other layers.
+Alongside the layers: `zk/`, `transciphering/`, and the bindings `c_api/` and `js_on_wasm_api/`, which wrap the other layers.
 
 Things each layer expects that are easy to miss:
 

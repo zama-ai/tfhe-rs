@@ -21,8 +21,6 @@ pub use tfhe_safe_serialize::ParameterSetConformant;
 
 #[cfg(feature = "gpu")]
 pub use crate::high_level_api::gpu_utils::*;
-#[cfg(feature = "strings")]
-pub use crate::high_level_api::strings::traits::*;
 #[cfg(feature = "gpu")]
 pub use crate::high_level_api::traits::{
     AddSizeOnGpu, BitAndSizeOnGpu, BitNotSizeOnGpu, BitOrSizeOnGpu, BitXorSizeOnGpu,

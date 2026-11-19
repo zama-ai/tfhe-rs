@@ -113,9 +113,14 @@ jobs:
               - tfhe/src/transciphering/**
             strings:
               - tfhe/src/core_crypto/**
+              - tfhe/src/keycache/**
               - tfhe/src/shortint/**
               - tfhe/src/integer/**
-              - tfhe/src/strings/**
+              - tfhe/src/high_level_api/**
+              - tfhe-experimental/Cargo.toml
+              - tfhe-experimental/src/lib.rs
+              - tfhe-experimental/src/strings/**
+              - tfhe-experimental/src/high_level_api/**
             high_level_api:
               - tfhe/src/**
               - '!tfhe/src/c_api/**'
