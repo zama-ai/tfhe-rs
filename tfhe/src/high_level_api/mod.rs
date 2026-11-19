@@ -40,7 +40,9 @@ pub use global_state::clear_gpu_thread_locals;
 pub use global_state::CudaGpuChoice;
 #[cfg(feature = "gpu")]
 pub use global_state::CustomMultiGpuIndexes;
-pub use global_state::{set_server_key, unset_server_key, with_server_key_as_context};
+pub use global_state::{
+    set_server_key, try_with_cpu_server_key, unset_server_key, with_server_key_as_context,
+};
 
 pub use integers::{
     CompressedFheInt, CompressedFheUint, FheInt, FheIntId, FheIntegerType, FheUint, FheUintId,

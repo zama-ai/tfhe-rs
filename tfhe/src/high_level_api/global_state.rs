@@ -124,6 +124,37 @@ where
     })
 }
 
+/// Calls `func` with the CPU server key set for the current thread
+///
+/// This is meant for types built on top of the high level API outside of this crate, which need
+/// the CPU server key to compute.
+///
+/// # Errors
+///
+/// Returns an error if no server key is set, or if the server key set is not a CPU one.
+///
+/// # Panics
+///
+/// Panics if `func` sets or unsets the server key of the current thread (e.g. with
+/// [`set_server_key`], [`unset_server_key`] or [`with_server_key_as_context`]).
+#[allow(
+    clippy::match_wildcard_for_single_variants,
+    reason = "The variants other than CPU depend on hardware features"
+)]
+pub fn try_with_cpu_server_key<T, F>(func: F) -> crate::Result<T>
+where
+    F: FnOnce(&ServerKey) -> T,
+{
+    try_with_internal_keys(|maybe_key| match maybe_key.ok_or(UninitializedServerKey)? {
+        InternalServerKey::Cpu(cpu_key) => Ok(func(cpu_key)),
+        #[allow(unreachable_patterns, reason = "It depends on hardware features")]
+        key => Err(crate::error!(
+            "A CPU server key is required, but the server key set is for {:?}",
+            key.device()
+        )),
+    })
+}
+
 #[inline]
 pub(in crate::high_level_api) fn device_of_internal_keys() -> Option<crate::Device> {
     // Should use `with_borrow` when its stabilized
