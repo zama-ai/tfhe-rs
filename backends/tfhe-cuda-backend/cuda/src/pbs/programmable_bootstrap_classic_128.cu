@@ -1,6 +1,10 @@
 #include "polynomial/dispatch.cuh"
 #include "programmable_bootstrap_classic_128.cuh"
 
+#ifdef TFHE_CUDA_EXPERIMENTAL_PBS
+#include "pbs/programmable_bootstrap_host_driven_tbc_128.h"
+#endif
+
 bool has_support_to_cuda_programmable_bootstrap_128_cg(
     const CudaLweBootstrapKeyParamsFFI &bsk_params, uint32_t num_samples,
     uint32_t max_shared_memory) {
@@ -100,28 +104,6 @@ void executor_cuda_programmable_bootstrap_tbc_lwe_ciphertext_vector_128(
   }
 }
 
-// The host-driven TBC flavor is specialized for the noise-squashing shape
-// only.
-template <typename InputTorus>
-void executor_cuda_programmable_bootstrap_host_driven_tbc_lwe_ciphertext_vector_128(
-    void *stream, uint32_t gpu_index, __uint128_t *lwe_array_out,
-    __uint128_t const *lut_vector, InputTorus const *lwe_array_in,
-    double const *bootstrapping_key,
-    pbs_buffer<__uint128_t, PBS_TYPE::CLASSICAL> *buffer,
-    const CudaLweBootstrapKeyParamsFFI &bsk_params, uint32_t num_samples) {
-
-  switch (bsk_params.polynomial_size) {
-  case 2048:
-    host_programmable_bootstrap_host_driven_tbc_128<InputTorus, Degree<2048>>(
-        static_cast<cudaStream_t>(stream), gpu_index, lwe_array_out, lut_vector,
-        lwe_array_in, bootstrapping_key, buffer, bsk_params, num_samples);
-    break;
-  default:
-    PANIC("Cuda error (classical PBS128 host-driven TBC): unsupported "
-          "polynomial "
-          "size. Supported N for the host-driven TBC flavor is only 2048.")
-  }
-}
 #endif
 template <typename InputTorus>
 void host_programmable_bootstrap_lwe_ciphertext_vector_128(
@@ -159,13 +141,25 @@ void host_programmable_bootstrap_lwe_ciphertext_vector_128(
                     bsk_params, num_samples);
     break;
   case TBC_HOST_DRIVEN:
-    executor_cuda_programmable_bootstrap_host_driven_tbc_lwe_ciphertext_vector_128<
-        InputTorus>(stream, gpu_index,
-                    static_cast<__uint128_t *>(lwe_array_out), lut_vector,
-                    static_cast<InputTorus const *>(lwe_array_in),
-                    static_cast<const double *>(bootstrapping_key), buffer,
-                    bsk_params, num_samples);
+#ifdef TFHE_CUDA_EXPERIMENTAL_PBS
+    // The host-driven TBC flavor is uint64_t-only; the if constexpr keeps
+    // the branch well-typed under the template.
+    if constexpr (std::is_same_v<InputTorus, uint64_t>) {
+      host_programmable_bootstrap_host_driven_tbc_128_vector_64(
+          stream, gpu_index, static_cast<__uint128_t *>(lwe_array_out),
+          lut_vector, static_cast<uint64_t const *>(lwe_array_in),
+          static_cast<const double *>(bootstrapping_key), buffer, bsk_params,
+          num_samples);
+    } else {
+      PANIC("Cuda error (classical PBS128 host-driven TBC): only uint64_t "
+            "input torus is supported.")
+    }
     break;
+#else
+    PANIC("Cuda error (classical PBS128): the relaxed arithmetic flavor of the "
+          "128-bit programmable bootstrap is disabled. Rebuild with the "
+          "gpu-experimental-pbs feature.")
+#endif
 #endif
   default:
     PANIC("Cuda error (PBS): unknown pbs variant.")

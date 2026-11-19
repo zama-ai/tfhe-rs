@@ -541,7 +541,7 @@ impl UpgradeKeyChain {
 mod tests {
     use super::*;
     use crate::prelude::*;
-    #[cfg(feature = "gpu")]
+    #[cfg(feature = "gpu-experimental-pbs")]
     use crate::shortint::parameters::test_params::{
         TEST_COMP_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
         TEST_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
@@ -807,7 +807,7 @@ mod tests {
             assert_eq!(dc, clear_a.wrapping_mul(clear_b));
         }
 
-        #[cfg(feature = "gpu")]
+        #[cfg(feature = "gpu-experimental-pbs")]
         {
             // Create Compressed ServerKey that is special for GPU/CPU compression inter ops
             let gpu_compression_params =
