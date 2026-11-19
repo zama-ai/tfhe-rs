@@ -501,6 +501,7 @@ fn test_regression_classical_pbs_golden() {
     );
 }
 
+#[cfg(feature = "gpu-experimental-pbs")]
 #[test]
 fn test_regression_multi_bit_group_4_pbs_golden() {
     if !ampere_or_newer_is_supported() {
@@ -911,6 +912,7 @@ fn test_parallel_streams_classical_pbs_golden() {
     );
 }
 
+#[cfg(feature = "gpu-experimental-pbs")]
 #[test]
 fn test_parallel_streams_multi_bit_group_4_pbs_golden() {
     if !ampere_or_newer_is_supported() {
