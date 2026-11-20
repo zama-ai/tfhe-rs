@@ -138,6 +138,19 @@ impl FheBool {
         }
     }
 
+    /// Constructs a [`FheBool`] on the CPU from its constituents
+    pub fn from_raw_parts(
+        ciphertext: BooleanBlock,
+        tag: Tag,
+        re_randomization_metadata: ReRandomizationMetadata,
+    ) -> Self {
+        Self {
+            ciphertext: InnerBoolean::Cpu(ciphertext),
+            tag,
+            re_randomization_metadata,
+        }
+    }
+
     pub fn current_device(&self) -> Device {
         self.ciphertext.current_device()
     }
@@ -165,15 +178,15 @@ impl FheBool {
         self.ciphertext.move_to_device_of_server_key_if_set();
     }
 
-    pub fn into_raw_parts(mut self) -> crate::shortint::Ciphertext {
-        self.ciphertext.move_to_device(Device::Cpu);
-        match self.ciphertext {
-            InnerBoolean::Cpu(ct) => ct.into_raw_parts(),
-            #[cfg(feature = "gpu")]
-            InnerBoolean::Cuda(_) => unreachable!(),
-            #[cfg(feature = "hpu")]
-            InnerBoolean::Hpu(_) => unreachable!(),
-        }
+    /// Deconstructs a [`FheBool`] into its constituents, moving the ciphertext to the CPU
+    pub fn into_raw_parts(self) -> (BooleanBlock, Tag, ReRandomizationMetadata) {
+        let Self {
+            ciphertext,
+            tag,
+            re_randomization_metadata,
+        } = self;
+
+        (ciphertext.into_cpu(), tag, re_randomization_metadata)
     }
 
     /// Tries to decrypt a trivial ciphertext

@@ -663,8 +663,8 @@ where
 
 impl From<FheBool> for RuntimeValue {
     fn from(value: FheBool) -> Self {
-        let ct = value.into_raw_parts();
-        Self::FheBool(BooleanBlock::new_unchecked(ct))
+        let (ct, _tag, _re_randomization_metadata) = value.into_raw_parts();
+        Self::FheBool(ct)
     }
 }
 

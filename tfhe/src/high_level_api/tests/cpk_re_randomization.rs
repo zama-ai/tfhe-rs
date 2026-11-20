@@ -305,14 +305,14 @@ fn execute_re_rand_test(cks: &ClientKey, cpk: &CompactPublicKey) {
 
                 crate::shortint::ciphertext::test::assert_re_randomization_properties(
                     &cks.key.key.key,
-                    &a_before.into_raw_parts(),
-                    &a.clone().into_raw_parts(),
+                    &a_before.into_raw_parts().0.into_raw_parts(),
+                    &a.clone().into_raw_parts().0.into_raw_parts(),
                     u64::from(clear_a),
                 );
                 crate::shortint::ciphertext::test::assert_re_randomization_properties(
                     &cks.key.key.key,
-                    &b_before.into_raw_parts(),
-                    &b.clone().into_raw_parts(),
+                    &b_before.into_raw_parts().0.into_raw_parts(),
+                    &b.clone().into_raw_parts().0.into_raw_parts(),
                     u64::from(clear_b),
                 );
 

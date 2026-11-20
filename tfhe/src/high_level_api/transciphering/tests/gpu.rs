@@ -277,6 +277,8 @@ fn transciphered_items(
                     .get::<FheBool>(index)
                     .unwrap()
                     .unwrap()
+                    .into_raw_parts()
+                    .0
                     .into_raw_parts()],
                 FheTypes::Uint4 => radix_blocks!(FheUint4),
                 FheTypes::Uint8 => radix_blocks!(FheUint8),
