@@ -124,6 +124,113 @@ pub(crate) fn prepare_default_scalar_divisor() -> CudaScalarDivisorFFI {
     }
 }
 
+/// Reciprocal of an unsigned scalar divisor in the form the backend takes, with the buffers `ffi`
+/// points to
+pub(crate) struct UnsignedScalarDivisor {
+    pub(crate) ffi: CudaScalarDivisorFFI,
+    _decomposed_multiplier: Vec<u64>,
+    _multiplier_has_at_least_one_set: Vec<u64>,
+}
+
+impl UnsignedScalarDivisor {
+    /// `num_blocks` is the number of blocks of the numerator
+    pub(crate) fn new<Scalar: Reciprocable>(
+        divisor: Scalar,
+        num_blocks: u32,
+        message_modulus: MessageModulus,
+    ) -> Self {
+        let numerator_bits = message_modulus.0.ilog2() * num_blocks;
+        let msg_bits = message_modulus.0.ilog2() as usize;
+
+        let mut scalar_divisor_ffi = prepare_default_scalar_divisor();
+
+        let is_divisor_power_of_two = MiniUnsignedInteger::is_power_of_two(divisor);
+        scalar_divisor_ffi.is_divisor_pow2 = is_divisor_power_of_two;
+        scalar_divisor_ffi.is_abs_divisor_one = divisor == Scalar::ONE;
+        scalar_divisor_ffi.ilog2_divisor = MiniUnsignedInteger::ilog2(divisor);
+        scalar_divisor_ffi.divisor_has_more_bits_than_numerator =
+            MiniUnsignedInteger::ceil_ilog2(divisor) > numerator_bits;
+
+        let mut chosen_multiplier = choose_multiplier(divisor, numerator_bits, numerator_bits);
+
+        let shift_pre = if chosen_multiplier.multiplier
+            >= (Scalar::DoublePrecision::ONE << numerator_bits as usize)
+            && crate::integer::server_key::radix_parallel::scalar_div_mod::is_even(divisor)
+            && !is_divisor_power_of_two
+            && !scalar_divisor_ffi.divisor_has_more_bits_than_numerator
+        {
+            let divisor_dp = Scalar::DoublePrecision::cast_from(divisor);
+            let two_pow_e = divisor_dp
+                & ((Scalar::DoublePrecision::ONE << numerator_bits as usize) - divisor_dp);
+            let e = MiniUnsignedInteger::ilog2(two_pow_e);
+            let divisor_odd_dp = divisor_dp / two_pow_e;
+
+            assert!(numerator_bits > e && e <= u32::try_from(Scalar::BITS).unwrap());
+            let divisor_odd: Scalar = divisor_odd_dp.cast_into();
+            chosen_multiplier = choose_multiplier(divisor_odd, numerator_bits - e, numerator_bits);
+            e as u64
+        } else {
+            0
+        };
+
+        scalar_divisor_ffi.shift_pre = shift_pre;
+        scalar_divisor_ffi.shift_post = chosen_multiplier.shift_post;
+        scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator = chosen_multiplier
+            .multiplier
+            >= (Scalar::DoublePrecision::ONE << numerator_bits as usize);
+        scalar_divisor_ffi.chosen_multiplier_num_bits = chosen_multiplier.l;
+
+        let rhs = if scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator {
+            chosen_multiplier.multiplier - (Scalar::DoublePrecision::ONE << numerator_bits as usize)
+        } else {
+            chosen_multiplier.multiplier
+        };
+
+        let decomposed_multiplier = BlockDecomposer::with_early_stop_at_zero(rhs, 1)
+            .iter_as::<u64>()
+            .collect::<Vec<_>>();
+
+        let decomposer = BlockDecomposer::with_early_stop_at_zero(rhs, 1).iter_as::<u8>();
+
+        let mut multiplier_has_at_least_one_set = vec![0u64; msg_bits];
+        for (i, bit) in decomposer.collect_vec().iter().copied().enumerate() {
+            if bit == 1 {
+                multiplier_has_at_least_one_set[i % msg_bits] = 1;
+            }
+        }
+        scalar_divisor_ffi.chosen_multiplier_has_at_least_one_set =
+            multiplier_has_at_least_one_set.as_ptr();
+        scalar_divisor_ffi.decomposed_chosen_multiplier = decomposed_multiplier.as_ptr();
+        scalar_divisor_ffi.num_scalars = u32::try_from(decomposed_multiplier.len()).unwrap();
+        scalar_divisor_ffi.active_bits = u32::try_from(
+            decomposed_multiplier
+                .iter()
+                .take(2 * msg_bits * num_blocks as usize)
+                .filter(|&&rhs_bit| rhs_bit == 1u64)
+                .count(),
+        )
+        .unwrap();
+
+        scalar_divisor_ffi.is_chosen_multiplier_pow2 = MiniUnsignedInteger::is_power_of_two(rhs);
+        scalar_divisor_ffi.is_abs_chosen_multiplier_one = rhs == Scalar::DoublePrecision::ONE;
+        scalar_divisor_ffi.is_chosen_multiplier_zero = rhs == Scalar::DoublePrecision::ZERO;
+
+        scalar_divisor_ffi.ilog2_chosen_multiplier = if scalar_divisor_ffi.is_chosen_multiplier_pow2
+            && !scalar_divisor_ffi.is_abs_chosen_multiplier_one
+        {
+            MiniUnsignedInteger::ilog2(rhs)
+        } else {
+            0u32
+        };
+
+        Self {
+            ffi: scalar_divisor_ffi,
+            _decomposed_multiplier: decomposed_multiplier,
+            _multiplier_has_at_least_one_set: multiplier_has_at_least_one_set,
+        }
+    }
+}
+
 fn prepare_cuda_lwe_ct_ffi<T: UnsignedInteger>(
     input: &CudaLweCiphertextList<T>,
 ) -> CudaLweCiphertextListFFI {
@@ -465,56 +572,7 @@ where
     Scalar: Reciprocable + ScalarMultiplier + DecomposableInto<u8> + CastInto<u64>,
 {
     let bsk_params = bsk.params_ffi();
-    let numerator_bits = message_modulus.0.ilog2() * num_blocks;
-    let msg_bits = message_modulus.0.ilog2() as usize;
-
-    let mut scalar_divisor_ffi = prepare_default_scalar_divisor();
-
-    let is_divisor_power_of_two = MiniUnsignedInteger::is_power_of_two(divisor);
-    scalar_divisor_ffi.is_divisor_pow2 = is_divisor_power_of_two;
-    scalar_divisor_ffi.is_abs_divisor_one = divisor == Scalar::ONE;
-    scalar_divisor_ffi.divisor_has_more_bits_than_numerator =
-        MiniUnsignedInteger::ceil_ilog2(divisor) > numerator_bits;
-
-    let mut chosen_multiplier = choose_multiplier(divisor, numerator_bits, numerator_bits);
-
-    if chosen_multiplier.multiplier >= (Scalar::DoublePrecision::ONE << numerator_bits as usize)
-        && crate::integer::server_key::radix_parallel::scalar_div_mod::is_even(divisor)
-        && !scalar_divisor_ffi.is_divisor_pow2
-        && !scalar_divisor_ffi.divisor_has_more_bits_than_numerator
-    {
-        let divisor_dp = Scalar::DoublePrecision::cast_from(divisor);
-        let two_pow_e =
-            divisor_dp & ((Scalar::DoublePrecision::ONE << numerator_bits as usize) - divisor_dp);
-        let e = MiniUnsignedInteger::ilog2(two_pow_e);
-        let divisor_odd_dp = divisor_dp / two_pow_e;
-
-        assert!(numerator_bits > e && e <= u32::try_from(Scalar::BITS).unwrap());
-        let divisor_odd: Scalar = divisor_odd_dp.cast_into();
-        chosen_multiplier = choose_multiplier(divisor_odd, numerator_bits - e, numerator_bits);
-    }
-
-    scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator =
-        chosen_multiplier.multiplier >= (Scalar::DoublePrecision::ONE << numerator_bits as usize);
-
-    let rhs = if scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator {
-        chosen_multiplier.multiplier - (Scalar::DoublePrecision::ONE << numerator_bits as usize)
-    } else {
-        chosen_multiplier.multiplier
-    };
-
-    let decomposed_rhs = BlockDecomposer::with_early_stop_at_zero(rhs, 1)
-        .iter_as::<u64>()
-        .collect::<Vec<_>>();
-
-    scalar_divisor_ffi.active_bits = u32::try_from(
-        decomposed_rhs
-            .iter()
-            .take(2 * msg_bits * num_blocks as usize)
-            .filter(|&&rhs_bit| rhs_bit == 1u64)
-            .count(),
-    )
-    .unwrap();
+    let scalar_divisor = UnsignedScalarDivisor::new(divisor, num_blocks, message_modulus);
 
     let mut mem_ptr: *mut i8 = std::ptr::null_mut();
 
@@ -527,7 +585,7 @@ where
             num_blocks,
             u32::try_from(message_modulus.0).unwrap(),
             u32::try_from(carry_modulus.0).unwrap(),
-            &raw const scalar_divisor_ffi,
+            &raw const scalar_divisor.ffi,
             false,
         )
     };
@@ -2907,77 +2965,8 @@ pub(crate) unsafe fn cuda_backend_unchecked_unsigned_scalar_div_rem<T: UnsignedI
     let bsk_params = bsk.params_ffi();
     let num_blocks = u32::try_from(quotient.d_blocks.lwe_ciphertext_count().0).unwrap();
     let msg_bits = message_modulus.0.ilog2() as usize;
-    let numerator_bits = u32::try_from(msg_bits).unwrap() * num_blocks;
 
-    let mut scalar_divisor_ffi = prepare_default_scalar_divisor();
-
-    let is_divisor_power_of_two = MiniUnsignedInteger::is_power_of_two(divisor);
-    let log2_divisor_exceeds_threshold = MiniUnsignedInteger::ceil_ilog2(divisor) > numerator_bits;
-    let mut chosen_multiplier = choose_multiplier(divisor, numerator_bits, numerator_bits);
-
-    let shift_pre = if chosen_multiplier.multiplier
-        >= (Scalar::DoublePrecision::ONE << numerator_bits as usize)
-        && crate::integer::server_key::radix_parallel::scalar_div_mod::is_even(divisor)
-        && !is_divisor_power_of_two
-        && !log2_divisor_exceeds_threshold
-    {
-        let divisor_dp = Scalar::DoublePrecision::cast_from(divisor);
-        let two_pow_e =
-            divisor_dp & ((Scalar::DoublePrecision::ONE << numerator_bits as usize) - divisor_dp);
-        let e = MiniUnsignedInteger::ilog2(two_pow_e);
-        let divisor_odd_dp = divisor_dp / two_pow_e;
-
-        assert!(numerator_bits > e && e <= u32::try_from(Scalar::BITS).unwrap());
-        let divisor_odd: Scalar = divisor_odd_dp.cast_into();
-        chosen_multiplier = choose_multiplier(divisor_odd, numerator_bits - e, numerator_bits);
-        e as u64
-    } else {
-        0
-    };
-
-    scalar_divisor_ffi.shift_pre = shift_pre;
-    scalar_divisor_ffi.shift_post = chosen_multiplier.shift_post;
-    scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator =
-        chosen_multiplier.multiplier >= (Scalar::DoublePrecision::ONE << numerator_bits as usize);
-    scalar_divisor_ffi.chosen_multiplier_num_bits = chosen_multiplier.l;
-
-    let rhs = if scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator {
-        chosen_multiplier.multiplier - (Scalar::DoublePrecision::ONE << numerator_bits as usize)
-    } else {
-        chosen_multiplier.multiplier
-    };
-
-    let decomposed_multiplier = BlockDecomposer::with_early_stop_at_zero(rhs, 1)
-        .iter_as::<u64>()
-        .collect::<Vec<_>>();
-    let decomposer_rhs = BlockDecomposer::with_early_stop_at_zero(rhs, 1).iter_as::<u8>();
-    let mut multiplier_has_at_least_one_set = vec![0u64; msg_bits];
-    for (i, bit) in decomposer_rhs.collect_vec().iter().copied().enumerate() {
-        if bit == 1 {
-            multiplier_has_at_least_one_set[i % msg_bits] = 1;
-        }
-    }
-
-    scalar_divisor_ffi.decomposed_chosen_multiplier = decomposed_multiplier.as_ptr();
-    scalar_divisor_ffi.chosen_multiplier_has_at_least_one_set =
-        multiplier_has_at_least_one_set.as_ptr();
-    scalar_divisor_ffi.num_scalars = u32::try_from(decomposed_multiplier.len()).unwrap();
-    scalar_divisor_ffi.active_bits = u32::try_from(
-        decomposed_multiplier
-            .iter()
-            .take(2 * msg_bits * num_blocks as usize)
-            .filter(|&&bit| bit == 1u64)
-            .count(),
-    )
-    .unwrap();
-    scalar_divisor_ffi.is_chosen_multiplier_pow2 = MiniUnsignedInteger::is_power_of_two(rhs);
-    scalar_divisor_ffi.is_abs_chosen_multiplier_one = rhs == Scalar::DoublePrecision::ONE;
-    scalar_divisor_ffi.is_chosen_multiplier_zero = rhs == Scalar::DoublePrecision::ZERO;
-    scalar_divisor_ffi.ilog2_chosen_multiplier = if scalar_divisor_ffi.is_chosen_multiplier_pow2 {
-        MiniUnsignedInteger::ilog2(rhs)
-    } else {
-        0
-    };
+    let scalar_divisor = UnsignedScalarDivisor::new(divisor, num_blocks, message_modulus);
 
     let decomposed_divisor = BlockDecomposer::with_early_stop_at_zero(divisor, 1)
         .iter_as::<u64>()
@@ -2989,11 +2978,6 @@ pub(crate) unsafe fn cuda_backend_unchecked_unsigned_scalar_div_rem<T: UnsignedI
             divisor_has_at_least_one_set[i % msg_bits] = 1;
         }
     }
-
-    scalar_divisor_ffi.is_divisor_pow2 = is_divisor_power_of_two;
-    scalar_divisor_ffi.is_abs_divisor_one = divisor == Scalar::ONE;
-    scalar_divisor_ffi.ilog2_divisor = MiniUnsignedInteger::ilog2(divisor);
-    scalar_divisor_ffi.divisor_has_more_bits_than_numerator = log2_divisor_exceeds_threshold;
 
     let h_clear_blocks =
         BlockDecomposer::with_early_stop_at_zero(divisor - Scalar::ONE, message_modulus.0.ilog2())
@@ -3043,7 +3027,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_unsigned_scalar_div_rem<T: UnsignedI
         num_blocks,
         u32::try_from(message_modulus.0).unwrap(),
         u32::try_from(carry_modulus.0).unwrap(),
-        &raw const scalar_divisor_ffi,
+        &raw const scalar_divisor.ffi,
         active_bits_divisor,
         true,
     );
@@ -3055,7 +3039,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_unsigned_scalar_div_rem<T: UnsignedI
         mem_ptr,
         bsk.ptrs().as_ptr(),
         ksks.ptr.as_ptr(),
-        &raw const scalar_divisor_ffi,
+        &raw const scalar_divisor.ffi,
         divisor_has_at_least_one_set.as_ptr(),
         decomposed_divisor.as_ptr(),
         num_scalars_divisor,
@@ -3262,16 +3246,9 @@ where
     Scalar: Reciprocable + ScalarMultiplier + DecomposableInto<u8> + CastInto<u64>,
 {
     let bsk_params = bsk.params_ffi();
-    let numerator_bits = message_modulus.0.ilog2() * num_blocks;
     let msg_bits = message_modulus.0.ilog2() as usize;
 
-    let mut scalar_divisor_ffi = prepare_default_scalar_divisor();
-
-    let is_divisor_power_of_two = MiniUnsignedInteger::is_power_of_two(divisor);
-    scalar_divisor_ffi.is_divisor_pow2 = is_divisor_power_of_two;
-    scalar_divisor_ffi.is_abs_divisor_one = divisor == Scalar::ONE;
-    scalar_divisor_ffi.divisor_has_more_bits_than_numerator =
-        MiniUnsignedInteger::ceil_ilog2(divisor) > numerator_bits;
+    let scalar_divisor = UnsignedScalarDivisor::new(divisor, num_blocks, message_modulus);
 
     let decomposed_divisor = BlockDecomposer::with_early_stop_at_zero(divisor, 1)
         .iter_as::<u64>()
@@ -3281,45 +3258,6 @@ where
             .iter()
             .take(msg_bits * num_blocks as usize)
             .filter(|&&bit| bit == 1u64)
-            .count(),
-    )
-    .unwrap();
-
-    let mut chosen_multiplier = choose_multiplier(divisor, numerator_bits, numerator_bits);
-
-    if chosen_multiplier.multiplier >= (Scalar::DoublePrecision::ONE << numerator_bits as usize)
-        && crate::integer::server_key::radix_parallel::scalar_div_mod::is_even(divisor)
-        && !scalar_divisor_ffi.is_divisor_pow2
-        && !scalar_divisor_ffi.divisor_has_more_bits_than_numerator
-    {
-        let divisor_dp = Scalar::DoublePrecision::cast_from(divisor);
-        let two_pow_e =
-            divisor_dp & ((Scalar::DoublePrecision::ONE << numerator_bits as usize) - divisor_dp);
-        let e = MiniUnsignedInteger::ilog2(two_pow_e);
-        let divisor_odd_dp = divisor_dp / two_pow_e;
-
-        assert!(numerator_bits > e && e <= u32::try_from(Scalar::BITS).unwrap());
-        let divisor_odd: Scalar = divisor_odd_dp.cast_into();
-        chosen_multiplier = choose_multiplier(divisor_odd, numerator_bits - e, numerator_bits);
-    }
-
-    scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator =
-        chosen_multiplier.multiplier >= (Scalar::DoublePrecision::ONE << numerator_bits as usize);
-
-    let rhs = if scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator {
-        chosen_multiplier.multiplier - (Scalar::DoublePrecision::ONE << numerator_bits as usize)
-    } else {
-        chosen_multiplier.multiplier
-    };
-
-    let decomposed_rhs = BlockDecomposer::with_early_stop_at_zero(rhs, 1)
-        .iter_as::<u64>()
-        .collect::<Vec<_>>();
-    scalar_divisor_ffi.active_bits = u32::try_from(
-        decomposed_rhs
-            .iter()
-            .take(2 * msg_bits * num_blocks as usize)
-            .filter(|&&rhs_bit| rhs_bit == 1u64)
             .count(),
     )
     .unwrap();
@@ -3335,7 +3273,7 @@ where
             num_blocks,
             u32::try_from(message_modulus.0).unwrap(),
             u32::try_from(carry_modulus.0).unwrap(),
-            &raw const scalar_divisor_ffi,
+            &raw const scalar_divisor.ffi,
             active_bits_divisor,
             false,
         )
@@ -3469,88 +3407,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_unsigned_scalar_div_assign<T: Unsign
 
     let num_blocks = u32::try_from(numerator.d_blocks.lwe_ciphertext_count().0).unwrap();
 
-    let numerator_bits = message_modulus.0.ilog2() * num_blocks;
-    let msg_bits = message_modulus.0.ilog2() as usize;
-
-    let mut scalar_divisor_ffi = prepare_default_scalar_divisor();
-
-    let is_divisor_power_of_two = MiniUnsignedInteger::is_power_of_two(divisor);
-    scalar_divisor_ffi.is_divisor_pow2 = is_divisor_power_of_two;
-    scalar_divisor_ffi.is_abs_divisor_one = divisor == Scalar::ONE;
-    scalar_divisor_ffi.ilog2_divisor = MiniUnsignedInteger::ilog2(divisor);
-    scalar_divisor_ffi.divisor_has_more_bits_than_numerator =
-        MiniUnsignedInteger::ceil_ilog2(divisor) > numerator_bits;
-
-    let mut chosen_multiplier = choose_multiplier(divisor, numerator_bits, numerator_bits);
-
-    let shift_pre = if chosen_multiplier.multiplier
-        >= (Scalar::DoublePrecision::ONE << numerator_bits as usize)
-        && crate::integer::server_key::radix_parallel::scalar_div_mod::is_even(divisor)
-        && !is_divisor_power_of_two
-        && !scalar_divisor_ffi.divisor_has_more_bits_than_numerator
-    {
-        let divisor_dp = Scalar::DoublePrecision::cast_from(divisor);
-        let two_pow_e =
-            divisor_dp & ((Scalar::DoublePrecision::ONE << numerator_bits as usize) - divisor_dp);
-        let e = MiniUnsignedInteger::ilog2(two_pow_e);
-        let divisor_odd_dp = divisor_dp / two_pow_e;
-
-        assert!(numerator_bits > e && e <= u32::try_from(Scalar::BITS).unwrap());
-        let divisor_odd: Scalar = divisor_odd_dp.cast_into();
-        chosen_multiplier = choose_multiplier(divisor_odd, numerator_bits - e, numerator_bits);
-        e as u64
-    } else {
-        0
-    };
-
-    scalar_divisor_ffi.shift_pre = shift_pre;
-    scalar_divisor_ffi.shift_post = chosen_multiplier.shift_post;
-    scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator =
-        chosen_multiplier.multiplier >= (Scalar::DoublePrecision::ONE << numerator_bits as usize);
-    scalar_divisor_ffi.chosen_multiplier_num_bits = chosen_multiplier.l;
-
-    let rhs = if scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator {
-        chosen_multiplier.multiplier - (Scalar::DoublePrecision::ONE << numerator_bits as usize)
-    } else {
-        chosen_multiplier.multiplier
-    };
-
-    let decomposed_multiplier = BlockDecomposer::with_early_stop_at_zero(rhs, 1)
-        .iter_as::<u64>()
-        .collect::<Vec<_>>();
-
-    let decomposer = BlockDecomposer::with_early_stop_at_zero(rhs, 1).iter_as::<u8>();
-
-    let mut multiplier_has_at_least_one_set = vec![0u64; msg_bits];
-    for (i, bit) in decomposer.collect_vec().iter().copied().enumerate() {
-        if bit == 1 {
-            multiplier_has_at_least_one_set[i % msg_bits] = 1;
-        }
-    }
-    scalar_divisor_ffi.chosen_multiplier_has_at_least_one_set =
-        multiplier_has_at_least_one_set.as_ptr();
-    scalar_divisor_ffi.decomposed_chosen_multiplier = decomposed_multiplier.as_ptr();
-    scalar_divisor_ffi.num_scalars = u32::try_from(decomposed_multiplier.len()).unwrap();
-    scalar_divisor_ffi.active_bits = u32::try_from(
-        decomposed_multiplier
-            .iter()
-            .take(2 * msg_bits * num_blocks as usize)
-            .filter(|&&rhs_bit| rhs_bit == 1u64)
-            .count(),
-    )
-    .unwrap();
-
-    scalar_divisor_ffi.is_chosen_multiplier_pow2 = MiniUnsignedInteger::is_power_of_two(rhs);
-    scalar_divisor_ffi.is_abs_chosen_multiplier_one = rhs == Scalar::DoublePrecision::ONE;
-    scalar_divisor_ffi.is_chosen_multiplier_zero = rhs == Scalar::DoublePrecision::ZERO;
-
-    scalar_divisor_ffi.ilog2_chosen_multiplier = if scalar_divisor_ffi.is_chosen_multiplier_pow2
-        && !scalar_divisor_ffi.is_abs_chosen_multiplier_one
-    {
-        MiniUnsignedInteger::ilog2(rhs)
-    } else {
-        0u32
-    };
+    let scalar_divisor = UnsignedScalarDivisor::new(divisor, num_blocks, message_modulus);
 
     let mut mem_ptr: *mut i8 = std::ptr::null_mut();
 
@@ -3575,7 +3432,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_unsigned_scalar_div_assign<T: Unsign
         num_blocks,
         u32::try_from(message_modulus.0).unwrap(),
         u32::try_from(carry_modulus.0).unwrap(),
-        &raw const scalar_divisor_ffi,
+        &raw const scalar_divisor.ffi,
         true,
     );
 
@@ -3585,7 +3442,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_unsigned_scalar_div_assign<T: Unsign
         mem_ptr,
         bsk.ptrs().as_ptr(),
         ksks.ptr.as_ptr(),
-        &raw const scalar_divisor_ffi,
+        &raw const scalar_divisor.ffi,
     );
 
     cleanup_cuda_integer_unsigned_scalar_div_radix_64(
@@ -4027,6 +3884,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_right_shift_assign<T: UnsignedIntege
         u32::try_from(carry_modulus.0).unwrap(),
         ShiftRotateType::RightShift as u32,
         is_signed,
+        std::ptr::null(),
         true,
     );
     cuda_shift_and_rotate_64_inplace_async(
@@ -4036,6 +3894,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_right_shift_assign<T: UnsignedIntege
         mem_ptr,
         bsk.ptrs().as_ptr(),
         keyswitch_key.ptr.as_ptr(),
+        std::ptr::null(),
     );
     cleanup_cuda_shift_and_rotate_64_inplace(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
     update_noise_degree(radix_input, &cuda_ffi_radix_lwe_left);
@@ -4127,6 +3986,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_left_shift_assign<T: UnsignedInteger
         u32::try_from(carry_modulus.0).unwrap(),
         ShiftRotateType::LeftShift as u32,
         is_signed,
+        std::ptr::null(),
         true,
     );
     cuda_shift_and_rotate_64_inplace_async(
@@ -4136,6 +3996,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_left_shift_assign<T: UnsignedInteger
         mem_ptr,
         bsk.ptrs().as_ptr(),
         keyswitch_key.ptr.as_ptr(),
+        std::ptr::null(),
     );
     cleanup_cuda_shift_and_rotate_64_inplace(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
     update_noise_degree(radix_input, &cuda_ffi_radix_lwe_left);
@@ -4158,8 +4019,11 @@ pub(crate) unsafe fn cuda_backend_unchecked_rotate_right_assign<T: UnsignedInteg
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
     num_blocks: u32,
     is_signed: bool,
+    amount_divisor: Option<&UnsignedScalarDivisor>,
 ) {
     let bsk_params = bsk.params_ffi();
+    let amount_divisor_ffi =
+        amount_divisor.map_or(std::ptr::null(), |divisor| &raw const divisor.ffi);
     assert_eq!(
         streams.gpu_indexes[0],
         radix_input.d_blocks.0.d_vec.gpu_index(0),
@@ -4232,6 +4096,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_rotate_right_assign<T: UnsignedInteg
         u32::try_from(carry_modulus.0).unwrap(),
         ShiftRotateType::RightRotate as u32,
         is_signed,
+        amount_divisor_ffi,
         true,
     );
     cuda_shift_and_rotate_64_inplace_async(
@@ -4241,6 +4106,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_rotate_right_assign<T: UnsignedInteg
         mem_ptr,
         bsk.ptrs().as_ptr(),
         keyswitch_key.ptr.as_ptr(),
+        amount_divisor_ffi,
     );
     cleanup_cuda_shift_and_rotate_64_inplace(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
     update_noise_degree(radix_input, &cuda_ffi_radix_lwe_left);
@@ -4263,8 +4129,11 @@ pub(crate) unsafe fn cuda_backend_unchecked_rotate_left_assign<T: UnsignedIntege
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
     num_blocks: u32,
     is_signed: bool,
+    amount_divisor: Option<&UnsignedScalarDivisor>,
 ) {
     let bsk_params = bsk.params_ffi();
+    let amount_divisor_ffi =
+        amount_divisor.map_or(std::ptr::null(), |divisor| &raw const divisor.ffi);
     assert_eq!(
         streams.gpu_indexes[0],
         radix_input.d_blocks.0.d_vec.gpu_index(0),
@@ -4337,6 +4206,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_rotate_left_assign<T: UnsignedIntege
         u32::try_from(carry_modulus.0).unwrap(),
         ShiftRotateType::LeftRotate as u32,
         is_signed,
+        amount_divisor_ffi,
         true,
     );
     cuda_shift_and_rotate_64_inplace_async(
@@ -4346,6 +4216,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_rotate_left_assign<T: UnsignedIntege
         mem_ptr,
         bsk.ptrs().as_ptr(),
         keyswitch_key.ptr.as_ptr(),
+        amount_divisor_ffi,
     );
     cleanup_cuda_shift_and_rotate_64_inplace(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
     update_noise_degree(radix_input, &cuda_ffi_radix_lwe_left);
@@ -4479,6 +4350,7 @@ pub(crate) fn cuda_backend_get_right_shift_size_on_gpu(
             u32::try_from(carry_modulus.0).unwrap(),
             ShiftRotateType::RightShift as u32,
             is_signed,
+            std::ptr::null(),
             false,
         )
     };
@@ -4514,6 +4386,7 @@ pub(crate) fn cuda_backend_get_left_shift_size_on_gpu(
             u32::try_from(carry_modulus.0).unwrap(),
             ShiftRotateType::LeftShift as u32,
             is_signed,
+            std::ptr::null(),
             false,
         )
     };
@@ -4533,8 +4406,11 @@ pub(crate) fn cuda_backend_get_rotate_right_size_on_gpu(
     num_blocks: u32,
     num_shift_blocks: u32,
     is_signed: bool,
+    amount_divisor: Option<&UnsignedScalarDivisor>,
 ) -> u64 {
     let bsk_params = bsk.params_ffi();
+    let amount_divisor_ffi =
+        amount_divisor.map_or(std::ptr::null(), |divisor| &raw const divisor.ffi);
 
     let mut mem_ptr: *mut i8 = std::ptr::null_mut();
     let size_tracker = unsafe {
@@ -4549,6 +4425,7 @@ pub(crate) fn cuda_backend_get_rotate_right_size_on_gpu(
             u32::try_from(carry_modulus.0).unwrap(),
             ShiftRotateType::RightRotate as u32,
             is_signed,
+            amount_divisor_ffi,
             false,
         )
     };
@@ -4568,8 +4445,11 @@ pub(crate) fn cuda_backend_get_rotate_left_size_on_gpu(
     num_blocks: u32,
     num_shift_blocks: u32,
     is_signed: bool,
+    amount_divisor: Option<&UnsignedScalarDivisor>,
 ) -> u64 {
     let bsk_params = bsk.params_ffi();
+    let amount_divisor_ffi =
+        amount_divisor.map_or(std::ptr::null(), |divisor| &raw const divisor.ffi);
 
     let mut mem_ptr: *mut i8 = std::ptr::null_mut();
     let size_tracker = unsafe {
@@ -4584,6 +4464,7 @@ pub(crate) fn cuda_backend_get_rotate_left_size_on_gpu(
             u32::try_from(carry_modulus.0).unwrap(),
             ShiftRotateType::LeftRotate as u32,
             is_signed,
+            amount_divisor_ffi,
             false,
         )
     };

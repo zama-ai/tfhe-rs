@@ -298,15 +298,16 @@ __host__ void goldschmidt_normalize(CudaStreams streams,
 
   copy_radix_ciphertext_async<Torus>(stream, gpu_index, &mem->shifted_d,
                                      denominator);
-  host_shift_and_rotate_inplace<Torus, KSTorus>(streams, &mem->shifted_d,
-                                                &mem->leading_zeros,
-                                                mem->shift_d_mem, bsks, ksks);
+  host_shift_and_rotate_inplace<Torus, KSTorus>(
+      streams, &mem->shifted_d, &mem->leading_zeros, mem->shift_d_mem, bsks,
+      ksks, nullptr);
   goldschmidt_blockshift<Torus>(streams, &mem->current_d, &mem->shifted_d,
                                 (int32_t)(fp_blocks - num_blocks));
 
   goldschmidt_blockshift<Torus>(streams, &mem->wide_n, numerator, 0);
   host_shift_and_rotate_inplace<Torus, KSTorus>(
-      streams, &mem->wide_n, &mem->leading_zeros, mem->shift_n_mem, bsks, ksks);
+      streams, &mem->wide_n, &mem->leading_zeros, mem->shift_n_mem, bsks, ksks,
+      nullptr);
   goldschmidt_blockshift<Torus>(streams, &mem->current_n, &mem->wide_n,
                                 (int32_t)fp_blocks - 2 * (int32_t)num_blocks);
   POP_RANGE()

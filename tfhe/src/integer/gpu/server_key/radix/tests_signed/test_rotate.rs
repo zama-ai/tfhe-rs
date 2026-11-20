@@ -1,11 +1,12 @@
-use super::legacy_default_tests::{
-    legacy_signed_default_rotate_left_test, legacy_signed_default_rotate_right_test,
-    legacy_signed_unchecked_rotate_left_test, legacy_signed_unchecked_rotate_right_test,
-};
 use crate::integer::gpu::server_key::radix::tests_unsigned::{
     create_gpu_parameterized_test, GpuFunctionExecutor,
 };
 use crate::integer::gpu::CudaServerKey;
+use crate::integer::server_key::radix_parallel::test_harness::TestContext;
+use crate::integer::server_key::radix_parallel::tests_signed::test_rotate::{
+    signed_default_rotate_left_test, signed_default_rotate_right_test,
+    signed_unchecked_rotate_left_test, signed_unchecked_rotate_right_test,
+};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
 
@@ -37,15 +38,17 @@ where
     P: Into<TestParameters> + Copy,
 {
     let executor = GpuFunctionExecutor::new(&CudaServerKey::unchecked_rotate_right);
-    legacy_signed_unchecked_rotate_right_test(param, executor);
+    signed_unchecked_rotate_right_test(param, executor);
 }
 
 fn integer_default_rotate_right<P>(param: P)
 where
     P: Into<TestParameters> + Copy,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::rotate_right);
-    legacy_signed_default_rotate_right_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::rotate_right);
+    executor.setup_with_client_key(ctx.client_key());
+    signed_default_rotate_right_test(&ctx, executor);
 }
 
 fn integer_unchecked_rotate_left<P>(param: P)
@@ -53,13 +56,15 @@ where
     P: Into<TestParameters> + Copy,
 {
     let executor = GpuFunctionExecutor::new(&CudaServerKey::unchecked_rotate_left);
-    legacy_signed_unchecked_rotate_left_test(param, executor);
+    signed_unchecked_rotate_left_test(param, executor);
 }
 
 fn integer_default_rotate_left<P>(param: P)
 where
     P: Into<TestParameters> + Copy,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::rotate_left);
-    legacy_signed_default_rotate_left_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::rotate_left);
+    executor.setup_with_client_key(ctx.client_key());
+    signed_default_rotate_left_test(&ctx, executor);
 }

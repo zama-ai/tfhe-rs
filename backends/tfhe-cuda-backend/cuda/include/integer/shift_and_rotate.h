@@ -2,6 +2,7 @@
 #include "integer/block_shift_and_rotate.h"
 #include "integer/comparison.h"
 #include "integer_utilities.h"
+#include "scalar_div.h"
 
 /// @brief Buffers and LUTs of the bit-level barrel shifter, which explodes
 /// both operands into one-bit ciphertexts and runs one cmux per bit per round.
@@ -192,18 +193,36 @@ template <typename Torus> struct int_shift_and_rotate_buffer {
   /// same PBS.
   int_radix_lut<Torus> *overshift_cleanup_lut;
 
+  /// @brief Scratch of the reduction of a rotation amount modulo the bit width
+  /// of the value. Null when the barrel shifters do the reduction: they read
+  /// the ceil(log2(width)) low bits of the amount, which hold amount % width
+  /// when the width is a power of two or the amount has no other bit. Example
+  /// with 12 bits and an amount of 16: the rotation is by 16 % 12 = 4, whereas
+  /// the 4 low bits of 16 hold 0.
+  int_unsigned_scalar_div_rem_buffer<Torus> *amount_rem_mem;
+  /// @brief Quotient of the amount by the bit width, a by-product of the
+  /// reduction. Null when amount_rem_mem is.
+  CudaRadixCiphertextFFI *tmp_amount_quotient;
+  /// @brief Amount modulo the bit width. Null when amount_rem_mem is.
+  CudaRadixCiphertextFFI *tmp_reduced_amount;
+  /// @brief Bits of the bit width, from the least significant one.
+  std::vector<uint64_t> width_bits;
+  /// @brief For each bit position in a block, 1 when a bit of the width at
+  /// that position, in any block, is set.
+  std::vector<uint64_t> width_has_bit_set;
+
   /// @brief Bit index the bit-level barrel shifter counts its rotations
   /// from: 0 for a left shift, the bit width otherwise.
   Torus offset;
   bool gpu_memory_allocated;
 
-  int_shift_and_rotate_buffer(CudaStreams streams,
-                              SHIFT_OR_ROTATE_TYPE shift_type, bool is_signed,
-                              int_radix_params params,
-                              uint32_t num_radix_blocks,
-                              uint32_t num_shift_blocks,
-                              bool allocate_gpu_memory,
-                              uint64_t &size_tracker) {
+  /// @param amount_divisor_ffi Reciprocal of the bit width of the value as a
+  /// divisor of the amount. Null when the amount needs no reduction.
+  int_shift_and_rotate_buffer(
+      CudaStreams streams, SHIFT_OR_ROTATE_TYPE shift_type, bool is_signed,
+      int_radix_params params, uint32_t num_radix_blocks,
+      uint32_t num_shift_blocks, const CudaScalarDivisorFFI *amount_divisor_ffi,
+      bool allocate_gpu_memory, uint64_t &size_tracker) {
     this->shift_type = shift_type;
     this->is_signed = is_signed;
     this->params = params;
@@ -271,6 +290,28 @@ template <typename Torus> struct int_shift_and_rotate_buffer {
           streams.stream(0), streams.gpu_index(0), tmp_padded_shift,
           padded_shift_num_blocks, params.big_lwe_dimension, size_tracker,
           allocate_gpu_memory);
+    }
+
+    amount_rem_mem = nullptr;
+    tmp_amount_quotient = nullptr;
+    tmp_reduced_amount = nullptr;
+    if (amount_divisor_ffi != nullptr) {
+      width_has_bit_set.assign(bits_per_block, 0);
+      uint32_t num_set_width_bits = 0;
+      for (uint32_t width = total_nb_bits; width != 0; width >>= 1) {
+        width_has_bit_set[width_bits.size() % bits_per_block] |= width & 1;
+        num_set_width_bits += width & 1;
+        width_bits.push_back(width & 1);
+      }
+      amount_rem_mem = new int_unsigned_scalar_div_rem_buffer<Torus>(
+          streams, params, num_shift_blocks, amount_divisor_ffi,
+          num_set_width_bits, allocate_gpu_memory, size_tracker);
+      tmp_amount_quotient = new CudaRadixCiphertextFFI;
+      tmp_reduced_amount = new CudaRadixCiphertextFFI;
+      for (auto amount : {tmp_amount_quotient, tmp_reduced_amount})
+        create_zero_radix_ciphertext_async<Torus>(
+            streams.stream(0), streams.gpu_index(0), amount, num_shift_blocks,
+            params.big_lwe_dimension, size_tracker, allocate_gpu_memory);
     }
   }
 
@@ -407,6 +448,16 @@ template <typename Torus> struct int_shift_and_rotate_buffer {
       release_radix_ciphertext_async(streams.stream(0), streams.gpu_index(0),
                                      tmp_padded_shift, gpu_memory_allocated);
       delete tmp_padded_shift;
+    }
+
+    if (amount_rem_mem != nullptr) {
+      amount_rem_mem->release(streams);
+      delete amount_rem_mem;
+      for (auto amount : {tmp_amount_quotient, tmp_reduced_amount}) {
+        release_radix_ciphertext_async(streams.stream(0), streams.gpu_index(0),
+                                       amount, gpu_memory_allocated);
+        delete amount;
+      }
     }
 
     cuda_synchronize_stream(streams.stream(0), streams.gpu_index(0));

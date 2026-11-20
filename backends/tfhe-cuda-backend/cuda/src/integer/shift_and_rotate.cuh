@@ -7,6 +7,7 @@
 #include "integer/block_shift_and_rotate.cuh"
 #include "integer/integer_utilities.h"
 #include "integer/scalar_comparison.cuh"
+#include "integer/scalar_div.cuh"
 #include "integer/shift_and_rotate.h"
 #include "pbs/programmable_bootstrap_classic.cuh"
 #include "scalar_mul.cuh"
@@ -16,11 +17,11 @@ __host__ uint64_t scratch_cuda_shift_and_rotate(
     CudaStreams streams, int_shift_and_rotate_buffer<Torus> **mem_ptr,
     uint32_t num_radix_blocks, uint32_t num_shift_blocks,
     int_radix_params params, SHIFT_OR_ROTATE_TYPE shift_type, bool is_signed,
-    bool allocate_gpu_memory) {
+    const CudaScalarDivisorFFI *amount_divisor_ffi, bool allocate_gpu_memory) {
   uint64_t size_tracker = 0;
   *mem_ptr = new int_shift_and_rotate_buffer<Torus>(
       streams, shift_type, is_signed, params, num_radix_blocks,
-      num_shift_blocks, allocate_gpu_memory, size_tracker);
+      num_shift_blocks, amount_divisor_ffi, allocate_gpu_memory, size_tracker);
   return size_tracker;
 }
 
@@ -90,19 +91,41 @@ __host__ void host_apply_overshift_cleanup(
       num_radix_blocks);
 }
 
+/// @brief Shifts or rotates lwe_array in place by the encrypted amount
+/// lwe_shift. A rotation is by the amount modulo the bit width of lwe_array.
+/// @tparam Torus Integer type of the ciphertexts.
+/// @tparam KSTorus Integer type of the keyswitch keys.
+/// @param streams Streams the computation runs on.
+/// @param lwe_array Value to shift or rotate, replaced by the result.
+/// @param lwe_shift Amount, with as many blocks as given to the scratch.
+/// @param mem Scratch buffer, which holds the operation to perform.
+/// @param bsks Bootstrapping keys, one per GPU.
+/// @param ksks Keyswitch keys, one per GPU.
+/// @param amount_divisor_ffi The one given to the scratch.
 template <typename Torus, typename KSTorus>
-__host__ void
-host_shift_and_rotate_inplace(CudaStreams streams,
-                              CudaRadixCiphertextFFI *lwe_array,
-                              CudaRadixCiphertextFFI const *lwe_shift,
-                              int_shift_and_rotate_buffer<Torus> *mem,
-                              void *const *bsks, KSTorus *const *ksks) {
+__host__ void host_shift_and_rotate_inplace(
+    CudaStreams streams, CudaRadixCiphertextFFI *lwe_array,
+    CudaRadixCiphertextFFI const *lwe_shift,
+    int_shift_and_rotate_buffer<Torus> *mem, void *const *bsks,
+    KSTorus *const *ksks, const CudaScalarDivisorFFI *amount_divisor_ffi) {
   if (lwe_shift->num_radix_blocks != mem->num_shift_blocks)
     PANIC("Cuda error: lwe_shift num radix blocks must be the one given to "
           "the scratch")
   auto num_radix_blocks = lwe_array->num_radix_blocks;
   if (num_radix_blocks == 0)
     return;
+
+  if (mem->amount_rem_mem != nullptr) {
+    copy_radix_ciphertext_async<Torus>(streams.stream(0), streams.gpu_index(0),
+                                       mem->tmp_amount_quotient, lwe_shift);
+    // The bit width is not a power of two: the remainder takes no clear blocks
+    host_integer_unsigned_scalar_div_rem_radix<Torus, KSTorus>(
+        streams, mem->tmp_amount_quotient, mem->tmp_reduced_amount,
+        mem->amount_rem_mem, bsks, ksks, amount_divisor_ffi,
+        mem->width_has_bit_set.data(), mem->width_bits.data(),
+        mem->width_bits.size(), nullptr, nullptr, 0);
+    lwe_shift = mem->tmp_reduced_amount;
+  }
 
   // Both paths read as many amount blocks as the value has, the overshift
   // comparison reads all of them: a shorter amount is padded with zero blocks.
