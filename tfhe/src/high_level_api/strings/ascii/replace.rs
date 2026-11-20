@@ -102,24 +102,6 @@ impl FheStringReplace<&ClearString> for FheAsciiString {
     }
 }
 
-impl FheStringReplaceN<&Self, i32> for FheAsciiString {
-    fn replacen(&self, from: &Self, to: &Self, count: i32) -> Self {
-        self.replacen(from, to, count as u16)
-    }
-}
-
-impl FheStringReplaceN<&Self, usize> for FheAsciiString {
-    fn replacen(&self, from: &Self, to: &Self, count: usize) -> Self {
-        self.replacen(from, to, count as u16)
-    }
-}
-
-impl FheStringReplaceN<&Self, u32> for FheAsciiString {
-    fn replacen(&self, from: &Self, to: &Self, count: u32) -> Self {
-        self.replacen(from, to, count as u16)
-    }
-}
-
 impl FheStringReplaceN<&Self, u16> for FheAsciiString {
     fn replacen(&self, from: &Self, to: &Self, count: u16) -> Self {
         with_internal_keys(|keys| match keys {
@@ -173,24 +155,6 @@ impl FheStringReplaceN<&Self, (FheUint16, u16)> for FheAsciiString {
                 panic!("hpu does not support strings replacen");
             }
         })
-    }
-}
-
-impl FheStringReplaceN<&ClearString, i32> for FheAsciiString {
-    fn replacen(&self, from: &ClearString, to: &Self, count: i32) -> Self {
-        self.replacen(from, to, count as u16)
-    }
-}
-
-impl FheStringReplaceN<&ClearString, usize> for FheAsciiString {
-    fn replacen(&self, from: &ClearString, to: &Self, count: usize) -> Self {
-        self.replacen(from, to, count as u16)
-    }
-}
-
-impl FheStringReplaceN<&ClearString, u32> for FheAsciiString {
-    fn replacen(&self, from: &ClearString, to: &Self, count: u32) -> Self {
-        self.replacen(from, to, count as u16)
     }
 }
 

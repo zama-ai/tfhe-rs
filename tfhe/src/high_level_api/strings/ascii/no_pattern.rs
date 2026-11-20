@@ -286,27 +286,6 @@ impl FheAsciiString {
     }
 }
 
-// Overload for u32 as it's a common type
-impl FheStringRepeat<u32> for FheAsciiString {
-    fn repeat(&self, count: u32) -> Self {
-        self.repeat(count as u16)
-    }
-}
-
-// Overload for usize as it's a common type
-impl FheStringRepeat<usize> for FheAsciiString {
-    fn repeat(&self, count: usize) -> Self {
-        self.repeat(count as u16)
-    }
-}
-
-// Overload for usize as it's a common type (literals are i32 by default)
-impl FheStringRepeat<i32> for FheAsciiString {
-    fn repeat(&self, count: i32) -> Self {
-        self.repeat(count as u16)
-    }
-}
-
 impl FheStringRepeat<u16> for FheAsciiString {
     /// Repeats the string by the given clear count.
     ///
