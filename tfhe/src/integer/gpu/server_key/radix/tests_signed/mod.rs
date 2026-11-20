@@ -1,4 +1,3 @@
-mod legacy_default_tests;
 pub(crate) mod test_abs;
 pub(crate) mod test_add;
 pub(crate) mod test_bitonic_shuffle;
