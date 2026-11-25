@@ -1,4 +1,3 @@
-mod array;
 #[cfg(feature = "boolean")]
 pub mod booleans;
 mod compact_list;
