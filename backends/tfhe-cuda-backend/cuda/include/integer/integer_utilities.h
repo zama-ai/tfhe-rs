@@ -2017,6 +2017,23 @@ template <typename Torus> struct int_sum_ciphertexts_vec_memory {
   /// memory before running the sum can overlap it with that memory.
   uint64_t lazy_lut_size = 0;
 
+  /// @brief Upper bound on the number of blocks luts_message_carry is applied
+  /// on at once: a message and a carry per group of terms that fills a block
+  /// in a reduction round, and 2 * num_blocks_in_radix in the final reduction
+  uint64_t max_num_blocks_per_lut_application() const {
+    uint64_t message_modulus_bits = (uint64_t)std::log2(params.message_modulus);
+    uint64_t carry_modulus_bits = (uint64_t)std::log2(params.carry_modulus);
+    uint64_t total_bits_per_block = message_modulus_bits + carry_modulus_bits;
+    uint64_t denominator =
+        (uint64_t)std::ceil((pow(2, total_bits_per_block) - 1) /
+                            (pow(2, message_modulus_bits) - 1));
+
+    uint64_t reduction_round_blocks =
+        (uint64_t)max_total_blocks_in_vec * 2 / denominator;
+    uint64_t final_reduction_blocks = 2 * (uint64_t)num_blocks_in_radix;
+    return std::max(reduction_round_blocks, final_reduction_blocks);
+  }
+
   void setup_index_buffers(CudaStreams streams, uint64_t &size_tracker) {
 
     d_degrees = (uint64_t *)cuda_malloc_with_size_tracking_async(
@@ -2083,19 +2100,8 @@ template <typename Torus> struct int_sum_ciphertexts_vec_memory {
         luts_message_carry = new int_radix_lut<Torus>(
             streams, params, 2, pbs_count, true, size_tracker);
 
-        uint64_t message_modulus_bits =
-            (uint64_t)std::log2(params.message_modulus);
-        uint64_t carry_modulus_bits = (uint64_t)std::log2(params.carry_modulus);
-        uint64_t total_bits_per_block =
-            message_modulus_bits + carry_modulus_bits;
-        uint64_t denominator =
-            (uint64_t)std::ceil((pow(2, total_bits_per_block) - 1) /
-                                (pow(2, message_modulus_bits) - 1));
-
-        uint64_t upper_bound_num_blocks =
-            max_total_blocks_in_vec * 2 / denominator;
         luts_message_carry->allocate_lwe_vector_for_non_trivial_indexes(
-            streams, upper_bound_num_blocks, size_tracker, true);
+            streams, max_num_blocks_per_lut_application(), size_tracker, true);
       }
     }
 
@@ -2181,16 +2187,9 @@ template <typename Torus> struct int_sum_ciphertexts_vec_memory {
     this->small_lwe_vector = small_lwe_vector;
     this->luts_message_carry = reused_lut;
 
-    uint64_t message_modulus_bits = (uint64_t)std::log2(params.message_modulus);
-    uint64_t carry_modulus_bits = (uint64_t)std::log2(params.carry_modulus);
-    uint64_t total_bits_per_block = message_modulus_bits + carry_modulus_bits;
-    uint64_t denominator =
-        (uint64_t)std::ceil((pow(2, total_bits_per_block) - 1) /
-                            (pow(2, message_modulus_bits) - 1));
-
-    uint64_t upper_bound_num_blocks = max_total_blocks_in_vec * 2 / denominator;
     this->luts_message_carry->allocate_lwe_vector_for_non_trivial_indexes(
-        streams, upper_bound_num_blocks, size_tracker, allocate_gpu_memory);
+        streams, max_num_blocks_per_lut_application(), size_tracker,
+        allocate_gpu_memory);
     setup_index_buffers(streams, size_tracker);
   }
 

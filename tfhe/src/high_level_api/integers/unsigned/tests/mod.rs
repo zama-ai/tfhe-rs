@@ -1,12 +1,12 @@
 use crate::core_crypto::prelude::UnsignedInteger;
 use crate::high_level_api::traits::BitSlice;
-use crate::integer::U256;
+use crate::integer::{U256, U512};
 use crate::prelude::*;
 #[cfg(feature = "gpu")]
 use crate::FheUint2;
 use crate::{
     ClientKey, FheBool, FheIntegerType, FheUint10, FheUint16, FheUint160, FheUint256, FheUint32,
-    FheUint4, FheUint64, FheUint8, IntegerId, MatchValues,
+    FheUint4, FheUint512, FheUint64, FheUint8, IntegerId, MatchValues,
 };
 use rand::{thread_rng, Rng};
 use rand_distr::uniform::SampleUniform;
@@ -793,8 +793,10 @@ fn test_case_bitslice(cks: &ClientKey) {
 fn test_case_sum(client_key: &ClientKey) {
     let mut rng = thread_rng();
 
-    for _ in 0..5 {
-        let num_ct = rng.gen_range(5..=10);
+    let random_num_cts = (0..5)
+        .map(|_| rng.gen_range(5..=10))
+        .collect::<Vec<usize>>();
+    for num_ct in random_num_cts.into_iter().chain(1..5) {
         let clears = (0..num_ct).map(|_| rng.gen::<u32>()).collect::<Vec<_>>();
 
         let expected_result = clears.iter().copied().sum::<u32>();
@@ -812,6 +814,22 @@ fn test_case_sum(client_key: &ClientKey) {
             .into_iter()
             .sum::<FheUint32>()
             .decrypt(client_key);
+        assert_eq!(sum, expected_result);
+    }
+
+    // Few ciphertexts of many blocks: reducing the result takes more PBS than reducing the terms
+    for num_ct in 3..=4 {
+        let clears = (0..num_ct).map(|_| rng.gen::<u64>()).collect::<Vec<_>>();
+
+        let expected_result = U512::from(clears.iter().copied().map(u128::from).sum::<u128>());
+
+        let ciphertext = clears
+            .iter()
+            .copied()
+            .map(|clear| FheUint512::encrypt(U512::from(clear), client_key))
+            .collect::<Vec<_>>();
+
+        let sum: U512 = ciphertext.iter().sum::<FheUint512>().decrypt(client_key);
         assert_eq!(sum, expected_result);
     }
 }

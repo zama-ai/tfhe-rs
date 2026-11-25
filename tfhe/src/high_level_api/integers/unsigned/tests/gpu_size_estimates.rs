@@ -3,13 +3,12 @@
 //! fhevm reserves exactly the estimate before running an operation: an estimate below the real
 //! peak can make the CUDA allocation fail (abort) when the GPU is nearly full.
 //!
-//! The peak is read from the high-water mark of the CUDA default memory pool of the device, so
-//! each check must run alone in its process (nextest, as the Makefile does, or
-//! `--test-threads=1`).
+//! The peak is read from the high-water mark of the CUDA default memory pool of GPU 0, so each
+//! check must run alone in its process (nextest, as the Makefile does, or `--test-threads=1`),
+//! with a server key that runs on GPU 0 only ([`setup_on_gpu_0`]).
 
 use crate::core_crypto::gpu::CudaStreams;
 use crate::high_level_api::global_state;
-use crate::high_level_api::integers::unsigned::tests::gpu::GPU_SETUP_FN;
 use crate::high_level_api::keys::InternalServerKey;
 use crate::integer::gpu::ciphertext::{
     CudaIntegerRadixCiphertext, CudaSignedRadixCiphertext, CudaUnsignedRadixCiphertext,
@@ -17,9 +16,16 @@ use crate::integer::gpu::ciphertext::{
 use crate::integer::gpu::CudaServerKey;
 use crate::integer::U256;
 use crate::prelude::*;
+use crate::shortint::parameters::{
+    COMP_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+    NOISE_SQUASHING_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+    PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+    PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+};
 use crate::{
-    ClientKey, FheBool, FheInt128, FheInt32, FheInt8, FheUint128, FheUint16, FheUint160, FheUint2,
-    FheUint256, FheUint32, FheUint64, FheUint8, Seed,
+    set_server_key, ClientKey, CompressedCiphertextList, CompressedCiphertextListBuilder,
+    CompressedServerKey, Config, ConfigBuilder, FheBool, FheInt128, FheInt32, FheInt8, FheUint128,
+    FheUint16, FheUint160, FheUint2, FheUint256, FheUint32, FheUint64, FheUint8, GpuIndex, Seed,
 };
 use std::ffi::c_void;
 
@@ -102,6 +108,16 @@ fn check<R>(label: &str, estimate: impl FnOnce() -> u64, f: impl FnOnce() -> R) 
             "{label}: the estimate allocated {allocated_by_estimate} B on the GPU"
         ));
     }
+}
+
+/// Generates the keys of `config`, sets the server key on GPU 0 and returns the client key.
+///
+/// The estimates count the memory of one GPU, and the peak is measured on GPU 0: a server key
+/// spread over several GPUs splits its buffers between them.
+fn setup_on_gpu_0(config: Config) -> ClientKey {
+    let ck = ClientKey::generate(config);
+    set_server_key(CompressedServerKey::new(&ck).decompress_to_specific_gpu(GpuIndex::new(0)));
+    ck
 }
 
 fn with_cuda_key<R>(f: impl FnOnce(&CudaServerKey, &CudaStreams) -> R) -> R {
@@ -942,8 +958,13 @@ fn check_cpu_resident_inputs(ck: &ClientKey) {
 
 #[test]
 fn test_gpu_size_estimates_cover_peak() {
-    for setup_fn in GPU_SETUP_FN {
-        let ck = setup_fn();
+    for config_builder in [
+        ConfigBuilder::with_custom_parameters(PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128),
+        ConfigBuilder::with_custom_parameters(
+            PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        ),
+    ] {
+        let ck = setup_on_gpu_0(config_builder.use_dedicated_oprf_key(true).build());
 
         check_unsigned!(&ck, FheUint8, u8, u8::MAX, 8u32, true);
         check_unsigned!(&ck, FheUint16, u16, u16::MAX, 16u32, true);
@@ -1004,6 +1025,80 @@ fn test_gpu_size_estimates_cover_peak() {
         );
         check_coprocessor_bool_and_u160(&ck, &t);
     }
+    let failures = FAILURES.lock().unwrap();
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Noise squashing, compression and decompression, with the inputs on the GPU and on the CPU
+#[test]
+fn test_gpu_squash_noise_and_compression_size_estimates_cover_peak() {
+    let config =
+        ConfigBuilder::with_custom_parameters(PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128)
+            .enable_compression(COMP_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128)
+            .enable_noise_squashing(NOISE_SQUASHING_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128)
+            .build();
+    let ck = setup_on_gpu_0(config);
+
+    let cpu_u256 = FheUint256::encrypt(U256::MAX, &ck);
+    let cpu_i32 = FheInt32::encrypt(-3i32, &ck);
+    let cpu_bool = FheBool::encrypt(true, &ck);
+    let (mut u256, mut i32, mut bool) = (cpu_u256.clone(), cpu_i32.clone(), cpu_bool.clone());
+    u256.move_to_current_device();
+    i32.move_to_current_device();
+    bool.move_to_current_device();
+
+    for (device, u256, i32, bool) in [
+        ("gpu", &u256, &i32, &bool),
+        ("cpu", &cpu_u256, &cpu_i32, &cpu_bool),
+    ] {
+        check(
+            &format!("FheUint256 {device} squash_noise"),
+            || u256.get_squash_noise_size_on_gpu().unwrap(),
+            || u256.squash_noise().unwrap(),
+        );
+        check(
+            &format!("FheInt32 {device} squash_noise"),
+            || i32.get_squash_noise_size_on_gpu().unwrap(),
+            || i32.squash_noise().unwrap(),
+        );
+        check(
+            &format!("FheBool {device} squash_noise"),
+            || bool.get_squash_noise_size_on_gpu().unwrap(),
+            || bool.squash_noise().unwrap(),
+        );
+
+        let mut builder = CompressedCiphertextListBuilder::new();
+        builder
+            .push(u256.clone())
+            .push(i32.clone())
+            .push(bool.clone());
+        check(
+            &format!("{device} inputs compression"),
+            || builder.get_size_on_gpu().unwrap(),
+            || builder.build().unwrap(),
+        );
+    }
+
+    let mut builder = CompressedCiphertextListBuilder::new();
+    builder.push(u256).push(i32).push(bool);
+    let gpu_list = builder.build().unwrap();
+    let cpu_list: CompressedCiphertextList =
+        bincode::deserialize(&bincode::serialize(&gpu_list).unwrap()).unwrap();
+    assert_eq!(gpu_list.current_device(), crate::Device::CudaGpu);
+    assert_eq!(cpu_list.current_device(), crate::Device::Cpu);
+    for (device, list) in [("gpu", &gpu_list), ("cpu", &cpu_list)] {
+        check(
+            &format!("{device} list decompression of FheUint256"),
+            || list.get_decompression_size_on_gpu(0).unwrap().unwrap(),
+            || list.get::<FheUint256>(0).unwrap().unwrap(),
+        );
+        check(
+            &format!("{device} list decompression of FheBool"),
+            || list.get_decompression_size_on_gpu(2).unwrap().unwrap(),
+            || list.get::<FheBool>(2).unwrap().unwrap(),
+        );
+    }
+
     let failures = FAILURES.lock().unwrap();
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
