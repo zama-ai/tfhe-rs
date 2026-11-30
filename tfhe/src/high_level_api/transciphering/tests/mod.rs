@@ -244,7 +244,7 @@ fn test_case_one_time_pad_rejected_inputs(client_key: &crate::ClientKey) {
         KreyviumPlainKey, KreyviumPlainState, OneTimePadPlainSecretMask, OneTimePadPlainState,
         StreamCipher,
     };
-    use crate::{FheBool, FheInt14, FheUint16, FheUint32, FheUint8};
+    use crate::{FheBool, FheInt16, FheUint16, FheUint32, FheUint8};
     use rand::Rng;
 
     let mut rng = rand::thread_rng();
@@ -264,11 +264,11 @@ fn test_case_one_time_pad_rejected_inputs(client_key: &crate::ClientKey) {
     ));
     assert!(fhe_stream.transcipher::<FheBool>(&forged).is_err());
 
-    // 13 bits do not fill whole 2 bit blocks
+    // 15 bits do not fill whole 2 bit blocks
     let partial = OneTimePadPlainState::new(new_pad())
-        .try_encrypt_with_num_bits(-1i16, 13)
+        .try_encrypt_with_num_bits(-1i16, 15)
         .unwrap();
-    assert!(fhe_stream.transcipher::<FheInt14>(&partial).is_err());
+    assert!(fhe_stream.transcipher::<FheInt16>(&partial).is_err());
 
     // Encrypted by another cipher
     let kreyvium = KreyviumPlainState::new(KreyviumPlainKey::from([7u8; 16]), [3u8; 16])
@@ -439,7 +439,7 @@ fn mixed_stream_ciphertext_list() -> (
         .push(true)
         .push_with_num_bits(values.address, 160)
         .push(i64::MIN)
-        .push_with_num_bits(3u8, 2)
+        .push_with_num_bits(15u8, 4)
         .push(values.large)
         .push(values.wide)
         .push(0u32)
@@ -463,8 +463,8 @@ fn test_case_mixed_stream_ciphertext_list(client_key: &crate::ClientKey) {
     use crate::integer::U256;
     use crate::prelude::*;
     use crate::{
-        FheBool, FheInt16, FheInt64, FheInt8, FheTypes, FheUint128, FheUint160, FheUint2,
-        FheUint256, FheUint32, FheUint8,
+        FheBool, FheInt16, FheInt64, FheInt8, FheTypes, FheUint128, FheUint160, FheUint256,
+        FheUint32, FheUint4, FheUint8,
     };
 
     let (list, pad, values) = mixed_stream_ciphertext_list();
@@ -486,7 +486,7 @@ fn test_case_mixed_stream_ciphertext_list(client_key: &crate::ClientKey) {
             FheTypes::Bool,
             FheTypes::Uint160,
             FheTypes::Int64,
-            FheTypes::Uint2,
+            FheTypes::Uint4,
             FheTypes::Uint128,
             FheTypes::Uint256,
             FheTypes::Uint32,
@@ -501,7 +501,7 @@ fn test_case_mixed_stream_ciphertext_list(client_key: &crate::ClientKey) {
     let true_bool: FheBool = expander.get(4).unwrap().unwrap();
     let address: FheUint160 = expander.get(5).unwrap().unwrap();
     let min: FheInt64 = expander.get(6).unwrap().unwrap();
-    let two_bits: FheUint2 = expander.get(7).unwrap().unwrap();
+    let four_bits: FheUint4 = expander.get(7).unwrap().unwrap();
     let large: FheUint128 = expander.get(8).unwrap().unwrap();
     let wide: FheUint256 = expander.get(9).unwrap().unwrap();
     let zero: FheUint32 = expander.get(10).unwrap().unwrap();
@@ -535,9 +535,9 @@ fn test_case_mixed_stream_ciphertext_list(client_key: &crate::ClientKey) {
     let decrypted: i64 = (&min - 1i64).decrypt(client_key);
     assert_eq!(decrypted, i64::MAX);
 
-    let decrypted: u8 = two_bits.decrypt(client_key);
-    assert_eq!(decrypted, 3);
-    let decrypted: u8 = (&two_bits + 1u8).decrypt(client_key);
+    let decrypted: u8 = four_bits.decrypt(client_key);
+    assert_eq!(decrypted, 15);
+    let decrypted: u8 = (&four_bits + 1u8).decrypt(client_key);
     assert_eq!(decrypted, 0);
 
     let decrypted: u128 = large.decrypt(client_key);

@@ -249,8 +249,8 @@ fn transciphered_items(
     };
     use crate::prelude::*;
     use crate::{
-        FheBool, FheInt16, FheInt64, FheTypes, FheUint128, FheUint160, FheUint2, FheUint256,
-        FheUint32, FheUint8,
+        FheBool, FheInt16, FheInt64, FheTypes, FheUint128, FheUint160, FheUint256, FheUint32,
+        FheUint4, FheUint8,
     };
 
     let fhe_mask = OneTimePadFheSecretMask::try_encrypt(pad.clone(), client_key).unwrap();
@@ -278,7 +278,7 @@ fn transciphered_items(
                     .unwrap()
                     .unwrap()
                     .into_raw_parts()],
-                FheTypes::Uint2 => radix_blocks!(FheUint2),
+                FheTypes::Uint4 => radix_blocks!(FheUint4),
                 FheTypes::Uint8 => radix_blocks!(FheUint8),
                 FheTypes::Uint32 => radix_blocks!(FheUint32),
                 FheTypes::Uint128 => radix_blocks!(FheUint128),

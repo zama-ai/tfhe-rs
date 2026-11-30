@@ -67,7 +67,7 @@ int main(void) {
     status = compact_ciphertext_list_builder_push_bool(builder, true);
     assert(status == 0);
 
-    status = compact_ciphertext_list_builder_push_u2(builder, 3);
+    status = compact_ciphertext_list_builder_push_u4(builder, 3);
     assert(status == 0);
 
     status = compact_ciphertext_list_builder_build_with_proof_packed(
@@ -82,7 +82,7 @@ int main(void) {
   FheUint32 *a = NULL;
   FheInt64 *b = NULL;
   FheBool *c = NULL;
-  FheUint2 *d = NULL;
+  FheUint4 *d = NULL;
   {
     CompactCiphertextListExpander *expander = NULL;
     status = proven_compact_ciphertext_list_verify_and_expand(compact_list, crs, pk,
@@ -98,7 +98,7 @@ int main(void) {
     status = compact_ciphertext_list_expander_get_fhe_bool(expander, 2, &c);
     assert(status == 0);
 
-    status = compact_ciphertext_list_expander_get_fhe_uint2(expander, 3, &d);
+    status = compact_ciphertext_list_expander_get_fhe_uint4(expander, 3, &d);
     assert(status == 0);
 
     // Don't forget to destroy the expander
@@ -121,14 +121,14 @@ int main(void) {
   assert(clear_c == true);
 
   uint8_t clear_d = 0;
-  status = fhe_uint2_decrypt(d, client_key, &clear_d);
+  status = fhe_uint4_decrypt(d, client_key, &clear_d);
   assert(status == 0);
   assert(clear_d == 3);
 
   fhe_uint32_destroy(a);
   fhe_int64_destroy(b);
   fhe_bool_destroy(c);
-  fhe_uint2_destroy(d);
+  fhe_uint4_destroy(d);
   client_key_destroy(client_key);
   server_key_destroy(server_key);
   compact_public_key_destroy(pk);

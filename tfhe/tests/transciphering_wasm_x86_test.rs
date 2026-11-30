@@ -28,14 +28,14 @@ use tfhe::prelude::*;
 use tfhe::safe_serialization::{safe_deserialize, safe_serialize};
 use tfhe::shortint::parameters::TranscipheringParameters;
 use tfhe::{
-    generate_keys, set_server_key, ConfigBuilder, FheBool, FheUint12, FheUint64, HlTranscipherer,
+    generate_keys, set_server_key, ConfigBuilder, FheBool, FheUint16, FheUint64, HlTranscipherer,
     OneTimePadFheSecretMask, Seed, Seeder, StreamCiphertext, StreamCiphertextList,
     TranscipherSession,
 };
 
 const SIZE_LIMIT: u64 = 1024 * 1024 * 1024;
 
-/// 16 bytes, enough for the 64 + 12 + 1 bits the client consumes below.
+/// 16 bytes, enough for the 64 + 16 + 1 bits the client consumes below.
 const PAD_BITS: u64 = 128;
 
 /// Asymmetric values, so a byte- or bit-order mistake cannot round-trip by luck.
@@ -109,12 +109,12 @@ fn test_transciphering_compat_with_wasm() {
     // inputs were drawn from one pad in order.
     assert_eq!(input_a.encryption_counter(), 0);
     assert_eq!(input_b.encryption_counter(), 64);
-    assert_eq!(input_c.encryption_counter(), 76); // Clear b is encrypted as FheUint12
+    assert_eq!(input_c.encryption_counter(), 80); // Clear b is encrypted as FheUint16
 
     println!("Transciphering");
     let mut session = TranscipherSession::one_time_pad(fhe_mask).unwrap();
     let out_a: FheUint64 = session.transcipher(&input_a).unwrap();
-    let out_b: FheUint12 = session.transcipher(&input_b).unwrap();
+    let out_b: FheUint16 = session.transcipher(&input_b).unwrap();
     let out_c: FheBool = session.transcipher(&input_c).unwrap();
 
     let dec_a: u64 = out_a.decrypt(&client_key);
@@ -139,7 +139,7 @@ fn test_transciphering_compat_with_wasm() {
         .transcipher_list(&list)
         .unwrap();
     let out_a: FheUint64 = expander.get(0).unwrap().unwrap();
-    let out_b: FheUint12 = expander.get(1).unwrap().unwrap();
+    let out_b: FheUint16 = expander.get(1).unwrap().unwrap();
     let out_c: FheBool = expander.get(2).unwrap().unwrap();
 
     let dec_a: u64 = out_a.decrypt(&client_key);

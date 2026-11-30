@@ -316,14 +316,14 @@ test("hlapi_compact_ciphertext_list", (t) => {
   let clientKey = TfheClientKey.generate(config);
   let publicKey = TfheCompactPublicKey.new(clientKey);
 
-  let clear_u2 = 3;
+  let clear_u4 = 3;
   let clear_i32 = -3284;
   let clear_bool = true;
   let clear_u256 = generateRandomBigInt(256);
   let clear_u2048 = generateRandomBigInt(2048);
 
   let builder = CompactCiphertextList.builder(publicKey);
-  builder.push_u2(clear_u2);
+  builder.push_u4(clear_u4);
   builder.push_i32(clear_i32);
   builder.push_boolean(clear_bool);
   builder.push_u256(clear_u256);
@@ -338,7 +338,7 @@ test("hlapi_compact_ciphertext_list", (t) => {
 
   assert.deepStrictEqual(deserialized.is_empty(), false);
   assert.deepStrictEqual(deserialized.len(), 5);
-  assert.deepStrictEqual(deserialized.get_kind_of(0), FheTypes.Uint2);
+  assert.deepStrictEqual(deserialized.get_kind_of(0), FheTypes.Uint4);
   assert.deepStrictEqual(deserialized.get_kind_of(1), FheTypes.Int32);
   assert.deepStrictEqual(deserialized.get_kind_of(2), FheTypes.Bool);
   assert.deepStrictEqual(deserialized.get_kind_of(3), FheTypes.Uint256);
@@ -348,13 +348,13 @@ test("hlapi_compact_ciphertext_list", (t) => {
 
   assert.deepStrictEqual(expander.is_empty(), false);
   assert.deepStrictEqual(expander.len(), 5);
-  assert.deepStrictEqual(expander.get_kind_of(0), FheTypes.Uint2);
+  assert.deepStrictEqual(expander.get_kind_of(0), FheTypes.Uint4);
   assert.deepStrictEqual(expander.get_kind_of(1), FheTypes.Int32);
   assert.deepStrictEqual(expander.get_kind_of(2), FheTypes.Bool);
   assert.deepStrictEqual(expander.get_kind_of(3), FheTypes.Uint256);
   assert.deepStrictEqual(expander.get_kind_of(4), FheTypes.Uint2048);
 
-  assert.deepStrictEqual(expander.get_uint2(0).decrypt(clientKey), clear_u2);
+  assert.deepStrictEqual(expander.get_uint4(0).decrypt(clientKey), clear_u4);
 
   assert.deepStrictEqual(expander.get_int32(1).decrypt(clientKey), clear_i32);
 
@@ -387,7 +387,7 @@ test("hlapi_compact_ciphertext_list_with_proof", (t) => {
   let clientKey = TfheClientKey.generate(config);
   let publicKey = TfheCompactPublicKey.new(clientKey);
 
-  let crs = CompactPkeCrs.from_config(config, 2 + 32 + 1 + 256);
+  let crs = CompactPkeCrs.from_config(config, 4 + 32 + 1 + 256);
 
   let serialized_pke_crs = crs.safe_serialize(SAFE_SERIALIZATION_SIZE_LIMIT);
   crs = CompactPkeCrs.safe_deserialize(
@@ -395,13 +395,13 @@ test("hlapi_compact_ciphertext_list_with_proof", (t) => {
     SAFE_SERIALIZATION_SIZE_LIMIT,
   );
 
-  let clear_u2 = 3;
+  let clear_u4 = 3;
   let clear_i32 = -3284;
   let clear_bool = true;
   let clear_u256 = generateRandomBigInt(256);
 
   let builder = CompactCiphertextList.builder(publicKey);
-  builder.push_u2(clear_u2);
+  builder.push_u4(clear_u4);
   builder.push_i32(clear_i32);
   builder.push_boolean(clear_bool);
   builder.push_u256(clear_u256);
@@ -420,7 +420,7 @@ test("hlapi_compact_ciphertext_list_with_proof", (t) => {
 
   assert.deepStrictEqual(deserialized.is_empty(), false);
   assert.deepStrictEqual(deserialized.len(), 4);
-  assert.deepStrictEqual(deserialized.get_kind_of(0), FheTypes.Uint2);
+  assert.deepStrictEqual(deserialized.get_kind_of(0), FheTypes.Uint4);
   assert.deepStrictEqual(deserialized.get_kind_of(1), FheTypes.Int32);
   assert.deepStrictEqual(deserialized.get_kind_of(2), FheTypes.Bool);
   assert.deepStrictEqual(deserialized.get_kind_of(3), FheTypes.Uint256);
@@ -444,7 +444,7 @@ test("hlapi_proven_compact_ciphertext_list_seeded", (t) => {
   let clientKey = TfheClientKey.generate(config);
   let publicKey = TfheCompactPublicKey.new(clientKey);
 
-  let crs = CompactPkeCrs.from_config(config, 2 + 32 + 1);
+  let crs = CompactPkeCrs.from_config(config, 4 + 32 + 1);
   let metadata = new Uint8Array([0x73, 0x65, 0x65, 0x64]);
 
   let seed_a = randomBytes(16);
@@ -455,7 +455,7 @@ test("hlapi_proven_compact_ciphertext_list_seeded", (t) => {
 
   const buildProvenSeeded = (seed) => {
     let builder = CompactCiphertextList.builder(publicKey);
-    builder.push_u2(3);
+    builder.push_u4(3);
     builder.push_i32(-3284);
     builder.push_boolean(true);
     return builder.build_with_proof_packed_seeded(
