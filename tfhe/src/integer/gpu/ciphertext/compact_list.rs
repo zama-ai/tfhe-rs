@@ -4,7 +4,8 @@ use crate::core_crypto::gpu::lwe_ciphertext_list::CudaLweCiphertextList;
 use crate::core_crypto::gpu::lwe_keyswitch_key::CudaLweKeyswitchKey;
 use crate::core_crypto::gpu::CudaStreams;
 use crate::core_crypto::prelude::{
-    lwe_compact_ciphertext_list_size, CiphertextModulus, LweCiphertext, LweCiphertextCount,
+    lwe_compact_ciphertext_list_mask_count, lwe_compact_ciphertext_list_size, CiphertextModulus,
+    LweCiphertext, LweCiphertextCount, LweCompactCiphertextListOwned,
 };
 use crate::integer::ciphertext::{CompactCiphertextListExpander, DataKind};
 use crate::integer::gpu::ciphertext::compressed_ciphertext_list::CudaExpandable;
@@ -262,6 +263,22 @@ fn check_data_info_is_supported_on_gpu(data_info: &[DataKind]) -> crate::Result<
                  be expanded with a CUDA server key"
             ))
         })
+}
+
+/// Checks that the container of `lwe_list` has the length given by its LWE size and ciphertext
+/// count. Both can come from deserialized data, so the length is computed with checked arithmetic
+/// and an overflow gives `false`.
+pub(crate) fn has_expected_container_length(lwe_list: &LweCompactCiphertextListOwned<u64>) -> bool {
+    let Some(lwe_dimension) = lwe_list.lwe_size().0.checked_sub(1).map(LweDimension) else {
+        return false;
+    };
+    let lwe_ciphertext_count = lwe_list.lwe_ciphertext_count();
+    let mask_count = lwe_compact_ciphertext_list_mask_count(lwe_dimension, lwe_ciphertext_count);
+    mask_count
+        .0
+        .checked_mul(lwe_dimension.0)
+        .and_then(|mask_length| mask_length.checked_add(lwe_ciphertext_count.0))
+        == Some(lwe_list.as_ref().len())
 }
 
 /// Returns the computing keyswitch key of `sks`, the GPU expansion only supports the standard

@@ -501,6 +501,8 @@ pub(crate) mod zk {
         IntegerProvenCompactCiphertextListConformanceParams, ReRandomizationSeed,
     };
     #[cfg(feature = "gpu")]
+    use crate::integer::gpu::ciphertext::compact_list::has_expected_container_length;
+    #[cfg(feature = "gpu")]
     use crate::integer::gpu::zk::CudaProvenCompactCiphertextList;
 
     #[derive(Serialize, Deserialize, Versionize)]
@@ -809,7 +811,7 @@ pub(crate) mod zk {
                     // it if requested, then return an empty expander. Re-randomization would not
                     // change that result.
                     let cpu_ct = self.inner.on_cpu();
-                    if cpu_ct.is_empty() {
+                    let verify_on_cpu = || -> crate::Result<()> {
                         if let Some((crs, pk, metadata)) = verification_materials {
                             if cpu_ct.verify(crs, &pk.key.key, metadata)
                                 == crate::zk::ZkVerificationOutcome::Invalid
@@ -817,16 +819,37 @@ pub(crate) mod zk {
                                 return Err(crate::ErrorKind::InvalidZkProof.into());
                             }
                         }
+                        Ok(())
+                    };
+                    if cpu_ct.is_empty() {
+                        verify_on_cpu()?;
                         return Ok(CompactCiphertextListExpander::empty(self.tag.clone()));
                     }
 
                     let streams = &gpu_key.streams;
                     let proven_ct = match &self.inner {
-                        InnerProvenCompactCiphertextList::Cpu(inner) => MaybeCloned::Cloned(
-                            CudaProvenCompactCiphertextList::from_proven_compact_ciphertext_list(
+                        InnerProvenCompactCiphertextList::Cpu(inner) => {
+                            match CudaProvenCompactCiphertextList::from_proven_compact_ciphertext_list(
                                 inner, streams,
-                            )?,
-                        ),
+                            ) {
+                                Ok(gpu_ct) => MaybeCloned::Cloned(gpu_ct),
+                                // As on the CPU, an invalid proof is reported before an error of
+                                // the expansion. The proof is only verified here when the list
+                                // cannot be moved to the GPU. The CPU verification does not check
+                                // the container lengths, so it only runs when they are correct.
+                                Err(err) => {
+                                    let has_valid_containers = inner
+                                        .ct_list
+                                        .proved_lists
+                                        .iter()
+                                        .all(|(list, _)| has_expected_container_length(&list.ct_list));
+                                    if has_valid_containers {
+                                        verify_on_cpu()?;
+                                    }
+                                    return Err(err);
+                                }
+                            }
+                        }
                         InnerProvenCompactCiphertextList::Cuda(inner)
                             if streams.is_on_first_gpu(inner.gpu_indexes()) =>
                         {
