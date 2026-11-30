@@ -82,6 +82,19 @@ pub(crate) fn fp_modulus() -> &'static Fp {
     })
 }
 
+/// Returns an error if `gpu_index` is not below the number of GPUs.
+pub(crate) fn check_gpu_index(gpu_index: u32) -> Result<(), String> {
+    // SAFETY: cuda_get_number_of_gpus has no preconditions.
+    let num_gpus = unsafe { tfhe_cuda_common::cuda_bind::cuda_get_number_of_gpus() };
+    if u32::try_from(num_gpus).is_ok_and(|num_gpus| gpu_index < num_gpus) {
+        Ok(())
+    } else {
+        Err(format!(
+            "GPU MSM: gpu_index {gpu_index} is not below the number of GPUs ({num_gpus})"
+        ))
+    }
+}
+
 /// Convert an Fp value to a decimal string.
 /// Assumes the value is in normal form (not Montgomery).
 pub(crate) fn fp_to_decimal_string(fp: &Fp) -> String {

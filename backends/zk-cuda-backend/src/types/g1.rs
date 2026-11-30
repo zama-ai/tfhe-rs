@@ -240,10 +240,12 @@ impl G1Projective {
     /// Each coordinate of a point that is not at infinity must be below the base field modulus
     /// p. This applies to the limbs as passed, for both values of `points_in_montgomery`.
     ///
-    /// The caller is responsible for creating and destroying the stream.
+    /// `stream` must be a valid CUDA stream of the GPU `gpu_index`. The caller is responsible
+    /// for creating and destroying the stream.
     ///
     /// Returns the MSM result if successful. Returns an error if:
     /// - `stream` is null,
+    /// - `gpu_index` is not below the number of GPUs,
     /// - a coordinate is not below p,
     /// - the number of points does not fit in `u32`.
     ///
@@ -270,6 +272,7 @@ impl G1Projective {
         if stream.is_null() {
             return Err("GPU MSM: stream pointer is null".to_string());
         }
+        super::check_gpu_index(gpu_index)?;
         if let Some(point_idx) = points.iter().position(|p| !p.coordinates_are_reduced()) {
             return Err(format!(
                 "GPU MSM: a coordinate of point {point_idx} is not below the field modulus"
@@ -295,7 +298,7 @@ impl G1Projective {
         //   corrupted), the CUDA runtime will report an error through `cudaGetLastError()`.
         // - This function borrows the stream for the duration of the call; it does not take
         //   ownership. The caller remains responsible for destroying the stream after use.
-        // - `gpu_index` is passed directly to CUDA; the C++ wrapper validates it
+        // - `gpu_index` was checked above to be below the number of GPUs
         // - `points_ffi` and `scalars_ffi` are valid Vec slices with matching length `n`
         // - `result` is a valid stack-allocated output
         // - The managed wrapper handles all device memory allocation/deallocation internally
