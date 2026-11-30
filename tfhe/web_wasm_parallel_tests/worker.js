@@ -171,13 +171,13 @@ async function compressedCompactPublicKeyTest256BitOnConfig(params_name) {
   publicKey = publicKey.decompress();
   console.timeEnd("CompressedCompactPublicKey Decompression");
 
-  let clear_u2 = 3;
+  let clear_u4 = 3;
   let clear_i32 = -3284;
   let clear_bool = true;
   let clear_u256 = generateRandomBigInt(256);
 
   let builder = CompactCiphertextList.builder(publicKey);
-  builder.push_u2(clear_u2);
+  builder.push_u4(clear_u4);
   builder.push_i32(clear_i32);
   builder.push_boolean(clear_bool);
   builder.push_u256(clear_u256);
@@ -198,7 +198,7 @@ async function compressedCompactPublicKeyTest256BitOnConfig(params_name) {
 
   let expander = deserialized.expand_without_key();
 
-  assert_eq(expander.get_uint2(0).decrypt(clientKey), clear_u2);
+  assert_eq(expander.get_uint4(0).decrypt(clientKey), clear_u4);
 
   assert_eq(expander.get_int32(1).decrypt(clientKey), clear_i32);
 
@@ -219,13 +219,13 @@ async function compactPublicKeyWithCastingTest256Bit() {
 
   set_server_key(serverKey);
 
-  let clear_u2 = 3;
+  let clear_u4 = 3;
   let clear_i32 = -3284;
   let clear_bool = true;
   let clear_u256 = generateRandomBigInt(256);
 
   let builder = CompactCiphertextList.builder(publicKey);
-  builder.push_u2(clear_u2);
+  builder.push_u4(clear_u4);
   builder.push_i32(clear_i32);
   builder.push_boolean(clear_bool);
   builder.push_u256(clear_u256);
@@ -246,7 +246,7 @@ async function compactPublicKeyWithCastingTest256Bit() {
 
   let expander = deserialized.expand();
 
-  assert_eq(expander.get_uint2(0).decrypt(clientKey), clear_u2);
+  assert_eq(expander.get_uint4(0).decrypt(clientKey), clear_u4);
 
   assert_eq(expander.get_int32(1).decrypt(clientKey), clear_i32);
 
@@ -268,13 +268,13 @@ async function compressedCompactPublicKeyWithCastingTest256Bit() {
 
   set_server_key(serverKey);
 
-  let clear_u2 = 3;
+  let clear_u4 = 3;
   let clear_i32 = -3284;
   let clear_bool = true;
   let clear_u256 = generateRandomBigInt(256);
 
   let builder = CompactCiphertextList.builder(publicKey);
-  builder.push_u2(clear_u2);
+  builder.push_u4(clear_u4);
   builder.push_i32(clear_i32);
   builder.push_boolean(clear_bool);
   builder.push_u256(clear_u256);
@@ -295,7 +295,7 @@ async function compressedCompactPublicKeyWithCastingTest256Bit() {
 
   let expander = deserialized.expand();
 
-  assert_eq(expander.get_uint2(0).decrypt(clientKey), clear_u2);
+  assert_eq(expander.get_uint4(0).decrypt(clientKey), clear_u4);
 
   assert_eq(expander.get_int32(1).decrypt(clientKey), clear_i32);
 

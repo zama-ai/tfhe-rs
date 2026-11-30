@@ -421,7 +421,7 @@ mod tests {
     };
     use crate::high_level_api::nist_submission::prelude::*;
     use crate::high_level_api::nist_submission::{
-        set_server_key, FheInt64, FheUint16, FheUint2, FheUint32,
+        set_server_key, FheInt64, FheUint16, FheUint32, FheUint4,
     };
 
     #[test]
@@ -442,7 +442,7 @@ mod tests {
         let proven_list = ProvenCompactCiphertextList::builder(&pk)
             .push(17u32)
             .push(-1i64)
-            .push_with_num_bits(3u32, 2)
+            .push_with_num_bits(3u32, 4)
             .unwrap()
             .build_with_proof(&crs, &metadata, ZkComputeLoad::Proof)
             .unwrap();
@@ -454,7 +454,7 @@ mod tests {
         {
             let a: FheUint32 = expander.get(0).unwrap().unwrap();
             let b: FheInt64 = expander.get(1).unwrap().unwrap();
-            let c: FheUint2 = expander.get(2).unwrap().unwrap();
+            let c: FheUint4 = expander.get(2).unwrap().unwrap();
 
             let a: u32 = a.decrypt(&ck);
             assert_eq!(a, 17);
@@ -463,7 +463,7 @@ mod tests {
             let c: u8 = c.decrypt(&ck);
             assert_eq!(c, 3);
 
-            assert!(expander.get::<FheUint2>(3).unwrap().is_none());
+            assert!(expander.get::<FheUint4>(3).unwrap().is_none());
         }
 
         {
@@ -479,7 +479,7 @@ mod tests {
         {
             let a: FheUint32 = unverified_expander.get(0).unwrap().unwrap();
             let b: FheInt64 = unverified_expander.get(1).unwrap().unwrap();
-            let c: FheUint2 = unverified_expander.get(2).unwrap().unwrap();
+            let c: FheUint4 = unverified_expander.get(2).unwrap().unwrap();
 
             let a: u32 = a.decrypt(&ck);
             assert_eq!(a, 17);
@@ -488,7 +488,7 @@ mod tests {
             let c: u8 = c.decrypt(&ck);
             assert_eq!(c, 3);
 
-            assert!(unverified_expander.get::<FheUint2>(3).unwrap().is_none());
+            assert!(unverified_expander.get::<FheUint4>(3).unwrap().is_none());
         }
     }
 

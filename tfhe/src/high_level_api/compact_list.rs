@@ -1201,7 +1201,7 @@ mod tests {
     use crate::shortint::parameters::{PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128, *};
     use crate::{
         set_server_key, CompactCiphertextList, CompactCiphertextListConformanceParams,
-        CompactPublicKey, FheBool, FheInt64, FheUint16, FheUint2, FheUint32, FheUint8,
+        CompactPublicKey, FheBool, FheInt64, FheUint16, FheUint32, FheUint4, FheUint8,
     };
     use rand::{thread_rng, Rng};
     use tfhe_safe_serialize::{DeserializationConfig, SerializationConfig};
@@ -1240,7 +1240,7 @@ mod tests {
             .push(-1i64)
             .push(false)
             .push(true)
-            .push_with_num_bits(3u8, 2)
+            .push_with_num_bits(3u8, 4)
             .unwrap()
             .build_packed();
 
@@ -1253,7 +1253,7 @@ mod tests {
             let b: FheInt64 = expander.get(1).unwrap().unwrap();
             let c: FheBool = expander.get(2).unwrap().unwrap();
             let d: FheBool = expander.get(3).unwrap().unwrap();
-            let e: FheUint2 = expander.get(4).unwrap().unwrap();
+            let e: FheUint4 = expander.get(4).unwrap().unwrap();
 
             let a: u32 = a.decrypt(&ck);
             assert_eq!(a, 17);
@@ -1424,7 +1424,7 @@ mod tests {
                 .push(-1i64)
                 .push(false)
                 .push(true)
-                .push_with_num_bits(3u8, 2)
+                .push_with_num_bits(3u8, 4)
                 .unwrap()
                 .build_packed();
 
@@ -1437,7 +1437,7 @@ mod tests {
                 let b: FheInt64 = expander.get(1).unwrap().unwrap();
                 let c: FheBool = expander.get(2).unwrap().unwrap();
                 let d: FheBool = expander.get(3).unwrap().unwrap();
-                let e: FheUint2 = expander.get(4).unwrap().unwrap();
+                let e: FheUint4 = expander.get(4).unwrap().unwrap();
 
                 let a: u32 = a.decrypt(&ck);
                 assert_eq!(a, 17);
@@ -1903,7 +1903,7 @@ mod tests {
             .push(-1i64)
             .push(false)
             .push(true)
-            .push_with_num_bits(3u8, 2)
+            .push_with_num_bits(3u8, 4)
             .unwrap()
             .build_packed();
 
@@ -1916,7 +1916,7 @@ mod tests {
             let b: FheInt64 = expander.get(1).unwrap().unwrap();
             let c: FheBool = expander.get(2).unwrap().unwrap();
             let d: FheBool = expander.get(3).unwrap().unwrap();
-            let e: FheUint2 = expander.get(4).unwrap().unwrap();
+            let e: FheUint4 = expander.get(4).unwrap().unwrap();
 
             let a: u32 = a.decrypt(&ck);
             assert_eq!(a, 17);
@@ -1976,7 +1976,7 @@ mod tests {
             .push(17u32)
             .push(-1i64)
             .push(false)
-            .push_with_num_bits(3u32, 2)
+            .push_with_num_bits(3u32, 4)
             .unwrap()
             .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
             .unwrap();
@@ -1989,7 +1989,7 @@ mod tests {
             let a: FheUint32 = expander.get(0).unwrap().unwrap();
             let b: FheInt64 = expander.get(1).unwrap().unwrap();
             let c: FheBool = expander.get(2).unwrap().unwrap();
-            let d: FheUint2 = expander.get(3).unwrap().unwrap();
+            let d: FheUint4 = expander.get(3).unwrap().unwrap();
 
             let a: u32 = a.decrypt(&ck);
             assert_eq!(a, 17);
@@ -2017,7 +2017,7 @@ mod tests {
             let a: FheUint32 = unverified_expander.get(0).unwrap().unwrap();
             let b: FheInt64 = unverified_expander.get(1).unwrap().unwrap();
             let c: FheBool = unverified_expander.get(2).unwrap().unwrap();
-            let d: FheUint2 = unverified_expander.get(3).unwrap().unwrap();
+            let d: FheUint4 = unverified_expander.get(3).unwrap().unwrap();
 
             let a: u32 = a.decrypt(&ck);
             assert_eq!(a, 17);
@@ -2219,7 +2219,7 @@ mod tests {
                 .push(17u32)
                 .push(-1i64)
                 .push(false)
-                .push_with_num_bits(3u32, 2)
+                .push_with_num_bits(3u32, 4)
                 .unwrap()
                 .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
                 .unwrap();
@@ -2234,7 +2234,7 @@ mod tests {
                 let a: FheUint32 = expander.get(0).unwrap().unwrap();
                 let b: FheInt64 = expander.get(1).unwrap().unwrap();
                 let c: FheBool = expander.get(2).unwrap().unwrap();
-                let d: FheUint2 = expander.get(3).unwrap().unwrap();
+                let d: FheUint4 = expander.get(3).unwrap().unwrap();
 
                 let a: u32 = a.decrypt(&ck);
                 assert_eq!(a, 17);
@@ -2262,7 +2262,7 @@ mod tests {
                 let a: FheUint32 = unverified_expander.get(0).unwrap().unwrap();
                 let b: FheInt64 = unverified_expander.get(1).unwrap().unwrap();
                 let c: FheBool = unverified_expander.get(2).unwrap().unwrap();
-                let d: FheUint2 = unverified_expander.get(3).unwrap().unwrap();
+                let d: FheUint4 = unverified_expander.get(3).unwrap().unwrap();
 
                 let a: u32 = a.decrypt(&ck);
                 assert_eq!(a, 17);

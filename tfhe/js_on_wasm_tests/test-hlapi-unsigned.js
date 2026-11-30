@@ -323,12 +323,12 @@ test("hlapi_transciphering", (t) => {
 
   let clear_a = generateRandomBigInt(32);
   let clear_b = generateRandomBigInt(64);
-  let clear_c = generateRandomBigInt(12);
+  let clear_c = generateRandomBigInt(16);
   let clear_d = -1n;
 
   let enc_a = kvState.encrypt(clear_a, FheTypes.Uint32);
   let enc_b = kvState.encrypt(clear_b, FheTypes.Uint64);
-  let enc_c = kvState.encrypt(clear_c, FheTypes.Uint12);
+  let enc_c = kvState.encrypt(clear_c, FheTypes.Uint16);
   let enc_d = kvState.encrypt(clear_d, FheTypes.Int64);
 
   // Re create the state to be able to decrypt

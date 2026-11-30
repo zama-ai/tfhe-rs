@@ -47,7 +47,7 @@ int main(void) {
     FheUint32 *a = NULL;
     FheInt64 *b = NULL;
     FheBool *c = NULL;
-    FheUint2 *d = NULL;
+    FheUint4 *d = NULL;
 
     // Encrypt
     {
@@ -60,7 +60,7 @@ int main(void) {
       ok = fhe_bool_try_encrypt_with_client_key_bool(true, client_key, &c);
       assert(ok == 0);
 
-      ok = fhe_uint2_try_encrypt_with_client_key_u8(3, client_key, &d);
+      ok = fhe_uint4_try_encrypt_with_client_key_u8(3, client_key, &d);
       assert(ok == 0);
     }
 
@@ -74,7 +74,7 @@ int main(void) {
     ok = compressed_ciphertext_list_builder_push_bool(builder, c);
     assert(ok == 0);
 
-    ok = compressed_ciphertext_list_builder_push_u2(builder, d);
+    ok = compressed_ciphertext_list_builder_push_u4(builder, d);
     assert(ok == 0);
 
     ok = compressed_ciphertext_list_builder_build(builder, &list);
@@ -88,7 +88,7 @@ int main(void) {
   FheUint32 *a = NULL;
   FheInt64 *b = NULL;
   FheBool *c = NULL;
-  FheUint2 *d = NULL;
+  FheUint4 *d = NULL;
   {
     FheTypes type = Type_FheBool;
 
@@ -107,7 +107,7 @@ int main(void) {
     assert(ok == 0 && type == Type_FheBool);
 
     ok = compressed_ciphertext_list_get_kind_of(list, 3, &type);
-    assert(ok == 0 && type == Type_FheUint2);
+    assert(ok == 0 && type == Type_FheUint4);
 
     // Then how to get the values
     ok = compressed_ciphertext_list_get_fhe_uint32(list, 0, &a);
@@ -119,7 +119,7 @@ int main(void) {
     ok = compressed_ciphertext_list_get_fhe_bool(list, 2, &c);
     assert(ok == 0);
 
-    ok = compressed_ciphertext_list_get_fhe_uint2(list, 3, &d);
+    ok = compressed_ciphertext_list_get_fhe_uint4(list, 3, &d);
     assert(ok == 0);
   }
 
@@ -139,14 +139,14 @@ int main(void) {
   assert(clear_c == true);
 
   uint8_t clear_d = 0;
-  ok = fhe_uint2_decrypt(d, client_key, &clear_d);
+  ok = fhe_uint4_decrypt(d, client_key, &clear_d);
   assert(ok == 0);
   assert(clear_d == 3);
 
   fhe_uint32_destroy(a);
   fhe_int64_destroy(b);
   fhe_bool_destroy(c);
-  fhe_uint2_destroy(d);
+  fhe_uint4_destroy(d);
   client_key_destroy(client_key);
   server_key_destroy(server_key);
   unset_server_key();

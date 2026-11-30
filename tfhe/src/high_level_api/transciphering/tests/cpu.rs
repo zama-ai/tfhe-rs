@@ -321,7 +321,7 @@ fn test_radix_partial_block_is_rejected() {
     };
     use crate::prelude::*;
     use crate::transciphering::{OneTimePadPlainSecretMask, OneTimePadPlainState};
-    use crate::{generate_keys, set_server_key, ConfigBuilder, FheInt14, FheUint14};
+    use crate::{generate_keys, set_server_key, ConfigBuilder, FheInt16, FheUint16};
 
     let (client_key, server_key) = generate_keys(ConfigBuilder::default());
     set_server_key(server_key);
@@ -331,22 +331,22 @@ fn test_radix_partial_block_is_rejected() {
     let fhe_mask = OneTimePadFheSecretMask::try_encrypt(new_pad(), &client_key).unwrap();
     let mut fhe_stream = TranscipherSession::one_time_pad(fhe_mask).unwrap();
 
-    // 13 bits do not fill whole 2-bit blocks with the default parameters
+    // 15 bits do not fill whole 2-bit blocks with the default parameters
     let mut sym = OneTimePadPlainState::new(new_pad());
-    let signed = sym.try_encrypt_with_num_bits(-1i16, 13).unwrap();
-    let res: crate::Result<FheInt14> = fhe_stream.transcipher(&signed);
+    let signed = sym.try_encrypt_with_num_bits(-1i16, 15).unwrap();
+    let res: crate::Result<FheInt16> = fhe_stream.transcipher(&signed);
     assert!(res.is_err());
 
     let mut sym = OneTimePadPlainState::new(new_pad());
-    let unsigned = sym.try_encrypt_with_num_bits(100u16, 13).unwrap();
-    let res: crate::Result<FheUint14> = fhe_stream.transcipher(&unsigned);
+    let unsigned = sym.try_encrypt_with_num_bits(100u16, 15).unwrap();
+    let res: crate::Result<FheUint16> = fhe_stream.transcipher(&unsigned);
     assert!(res.is_err());
 
     // The rejected inputs must not have consumed keystream, and a bit count that fills
     // whole blocks keeps its sign.
     let mut sym = OneTimePadPlainState::new(new_pad());
-    let signed = sym.try_encrypt_with_num_bits(-1i16, 14).unwrap();
-    let transciphered: FheInt14 = fhe_stream.transcipher(&signed).unwrap();
+    let signed = sym.try_encrypt_with_num_bits(-1i16, 16).unwrap();
+    let transciphered: FheInt16 = fhe_stream.transcipher(&signed).unwrap();
     let recovered: i16 = transciphered.decrypt(&client_key);
     assert_eq!(recovered, -1);
 }
