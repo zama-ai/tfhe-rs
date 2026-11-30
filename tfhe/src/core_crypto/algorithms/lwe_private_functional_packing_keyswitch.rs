@@ -71,8 +71,7 @@ pub fn private_functional_keyswitch_lwe_ciphertext_into_glwe_ciphertext<
         lwe_pfpksk.iter().zip(input_lwe_ciphertext.as_ref().iter())
     {
         // We decompose
-        let rounded = decomposer.closest_representable(input_lwe_element);
-        let decomp = decomposer.decompose(rounded);
+        let decomp = decomposer.decompose(input_lwe_element);
 
         // Loop over the number of levels:
         // We compute the multiplication of a ciphertext from the private functional
@@ -202,8 +201,7 @@ pub fn par_private_functional_keyswitch_lwe_ciphertext_into_glwe_ciphertext_with
                 .zip(input_lwe_element_chunk.as_ref().iter())
             {
                 // We decompose
-                let rounded = decomposer.closest_representable(input_lwe_element);
-                let decomp = decomposer.decompose(rounded);
+                let decomp = decomposer.decompose(input_lwe_element);
 
                 // Loop over the number of levels:
                 // We compute the multiplication of a ciphertext from the private functional
