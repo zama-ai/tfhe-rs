@@ -40,7 +40,7 @@ int cpk_use_case(Config *config) {
     ok = compact_ciphertext_list_builder_push_bool(builder, true);
     assert(ok == 0);
 
-    ok = compact_ciphertext_list_builder_push_u2(builder, 3);
+    ok = compact_ciphertext_list_builder_push_u4(builder, 3);
     assert(ok == 0);
 
     ok = compact_ciphertext_list_builder_build(builder, &compact_list);
@@ -54,7 +54,7 @@ int cpk_use_case(Config *config) {
   FheUint32 *a = NULL;
   FheInt64 *b = NULL;
   FheBool *c = NULL;
-  FheUint2 *d = NULL;
+  FheUint4 *d = NULL;
   {
     FheTypes type = Type_FheBool;
     CompactCiphertextListExpander *expander = NULL;
@@ -77,7 +77,7 @@ int cpk_use_case(Config *config) {
     assert(ok == 0 && type == Type_FheBool);
 
     ok = compact_ciphertext_list_expander_get_kind_of(expander, 3, &type);
-    assert(ok == 0 && type == Type_FheUint2);
+    assert(ok == 0 && type == Type_FheUint4);
 
     // Then how to get the values
     ok = compact_ciphertext_list_expander_get_fhe_uint32(expander, 0, &a);
@@ -89,7 +89,7 @@ int cpk_use_case(Config *config) {
     ok = compact_ciphertext_list_expander_get_fhe_bool(expander, 2, &c);
     assert(ok == 0);
 
-    ok = compact_ciphertext_list_expander_get_fhe_uint2(expander, 3, &d);
+    ok = compact_ciphertext_list_expander_get_fhe_uint4(expander, 3, &d);
     assert(ok == 0);
 
     // Don't forget to destroy the expander
@@ -112,14 +112,14 @@ int cpk_use_case(Config *config) {
   assert(clear_c == true);
 
   uint8_t clear_d = 0;
-  ok = fhe_uint2_decrypt(d, client_key, &clear_d);
+  ok = fhe_uint4_decrypt(d, client_key, &clear_d);
   assert(ok == 0);
   assert(clear_d == 3);
 
   fhe_uint32_destroy(a);
   fhe_int64_destroy(b);
   fhe_bool_destroy(c);
-  fhe_uint2_destroy(d);
+  fhe_uint4_destroy(d);
   client_key_destroy(client_key);
   server_key_destroy(server_key);
   compact_public_key_destroy(public_key);

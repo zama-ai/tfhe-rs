@@ -3,8 +3,8 @@ use crate::high_level_api::traits::BitSlice;
 use crate::integer::U256;
 use crate::prelude::*;
 use crate::{
-    ClientKey, FheBool, FheIntegerType, FheUint10, FheUint16, FheUint160, FheUint256, FheUint32,
-    FheUint4, FheUint64, FheUint8, IntegerId, MatchValues,
+    ClientKey, FheBool, FheIntegerType, FheUint16, FheUint160, FheUint256, FheUint32, FheUint4,
+    FheUint64, FheUint8, IntegerId, MatchValues,
 };
 use rand::{thread_rng, Rng};
 use rand_distr::uniform::SampleUniform;
@@ -1000,7 +1000,6 @@ fn test_case_fused_mul_div(cks: &ClientKey) {
     check_fused_mul_div::<FheUint4, u8, u16>(cks, 31, 255, 255);
     for _ in 0..5 {
         check_random_fused_mul_div::<FheUint4, u8, u16>(cks, &mut rng);
-        check_random_fused_mul_div::<FheUint10, u16, u32>(cks, &mut rng);
     }
 }
 
@@ -1075,51 +1074,57 @@ fn check_fused_mul_div<FheType, Clear, WideClear>(
 ///
 /// The integer tests cover these amounts, this checks every operator passes them through.
 fn test_case_scalar_shift_rotate_large_amount(cks: &ClientKey) {
-    let clear = 0b10_1100_1011u16;
-    let a = FheUint10::encrypt(clear, cks);
+    // On a width that is a power of two, rotating by the low bits of these amounts gives the
+    // same result as rotating by the full amount: 160 is the only width that is not one
+    let num_bits = FheUint160::num_bits() as u32;
+    let bit = |i: u32| U256::ONE << i;
+    // Bit 159 keeps the value non-zero when shifted right by 3, bits at both ends make rotations
+    // in both directions wrap some of them around
+    let clear = bit(0) + bit(2) + bit(159);
+    let a = FheUint160::encrypt(clear, cks);
 
     // Overshifts, while its low 64 bits read as a shift by 3
     let amount = (1u128 << 64) + 3;
 
-    let shifted_left: u16 = (&a << amount).decrypt(cks);
-    assert_eq!(shifted_left, 0);
+    let shifted_left: U256 = (&a << amount).decrypt(cks);
+    assert_eq!(shifted_left, U256::ZERO);
     let mut b = a.clone();
     b <<= amount;
-    let shifted_left: u16 = b.decrypt(cks);
-    assert_eq!(shifted_left, 0);
+    let shifted_left: U256 = b.decrypt(cks);
+    assert_eq!(shifted_left, U256::ZERO);
 
-    let shifted_right: u16 = (&a >> amount).decrypt(cks);
-    assert_eq!(shifted_right, 0);
+    let shifted_right: U256 = (&a >> amount).decrypt(cks);
+    assert_eq!(shifted_right, U256::ZERO);
     let mut b = a.clone();
     b >>= amount;
-    let shifted_right: u16 = b.decrypt(cks);
-    assert_eq!(shifted_right, 0);
+    let shifted_right: U256 = b.decrypt(cks);
+    assert_eq!(shifted_right, U256::ZERO);
 
-    // 2⁶⁴ ≡ 6 (mod 10), while its low 64 bits give a rotation by 0
+    // Its low 64 bits give a rotation by 0
     let amount = 1u128 << 64;
-    let expected_left = 0b10_1110_1100u16;
-    let expected_right = 0b00_1011_1011u16;
+    let expected_left = rotate_left_u256(clear, U256::from(amount), num_bits);
+    let expected_right = rotate_right_u256(clear, U256::from(amount), num_bits);
 
-    let rotated_left: u16 = (&a).rotate_left(amount).decrypt(cks);
+    let rotated_left: U256 = (&a).rotate_left(amount).decrypt(cks);
     assert_eq!(rotated_left, expected_left);
     let mut b = a.clone();
     b.rotate_left_assign(amount);
-    let rotated_left: u16 = b.decrypt(cks);
+    let rotated_left: U256 = b.decrypt(cks);
     assert_eq!(rotated_left, expected_left);
 
-    let rotated_right: u16 = (&a).rotate_right(amount).decrypt(cks);
+    let rotated_right: U256 = (&a).rotate_right(amount).decrypt(cks);
     assert_eq!(rotated_right, expected_right);
     let mut b = a.clone();
     b.rotate_right_assign(amount);
-    let rotated_right: u16 = b.decrypt(cks);
+    let rotated_right: U256 = b.decrypt(cks);
     assert_eq!(rotated_right, expected_right);
 
-    // 2³² ≡ 6 (mod 10) too, while its low 32 bits give a rotation by 0
+    // 2³² ≡ 2⁶⁴ (mod 160), while its low 32 bits give a rotation by 0
     let amount = 1u64 << 32;
 
-    let rotated_left: u16 = (&a).rotate_left(amount).decrypt(cks);
+    let rotated_left: U256 = (&a).rotate_left(amount).decrypt(cks);
     assert_eq!(rotated_left, expected_left);
-    let rotated_right: u16 = (&a).rotate_right(amount).decrypt(cks);
+    let rotated_right: U256 = (&a).rotate_right(amount).decrypt(cks);
     assert_eq!(rotated_right, expected_right);
 }
 

@@ -15,7 +15,7 @@ use crate::shortint::parameters::{
     AtomicPatternParameters, ClassicPBSParameters, CompactPublicKeyEncryptionParameters,
     ShortintKeySwitchingParameters,
 };
-use crate::{ClientKey, CompactCiphertextList, CompactPublicKey, ConfigBuilder, FheUint2};
+use crate::{ClientKey, CompactCiphertextList, CompactPublicKey, ConfigBuilder, FheUint4};
 
 use rayon::prelude::*;
 
@@ -46,14 +46,14 @@ fn test_noise_check_secret_key_encryption_noise_tuniform() {
         .into_par_iter()
         .map(|_| {
             let cks = ClientKey::generate(config);
-            let encrypted = FheUint2::encrypt(0u32, &cks);
+            let encrypted = FheUint4::encrypt(0u32, &cks);
 
             // Drop to lower level APIs to get to the noise
             let integer_key = cks.into_raw_parts().0;
             let shortint_key: &crate::shortint::ClientKey = integer_key.as_ref();
 
             let radix = encrypted.into_raw_parts().0;
-            assert_eq!(radix.blocks.len(), 1);
+            assert_eq!(radix.blocks.len(), 2);
             let shortint_block = radix.blocks.into_iter().next().unwrap();
 
             let noise = shortint_key.decrypt_no_decode(&shortint_block);
@@ -170,15 +170,10 @@ fn noise_check_compact_public_key_encryption_noise_tuniform(
                         let cpk = CompactPublicKey::new(&cks);
 
                         let mut builder = CompactCiphertextList::builder(&cpk);
-                        builder
-                            .push_with_num_bits(
-                                0u32,
-                                cpke_params.message_modulus.0.ilog2() as usize,
-                            )
-                            .unwrap();
+                        builder.push_with_num_bits(0u32, 4).unwrap();
                         let list = builder.build();
                         let expanded = list.expand_without_key().unwrap();
-                        let encrypted: FheUint2 = expanded.get(0).unwrap().unwrap();
+                        let encrypted: FheUint4 = expanded.get(0).unwrap().unwrap();
 
                         // Drop to lower level APIs to get to the noise
                         let integer_key = cks.into_raw_parts().1.unwrap().0;
@@ -186,7 +181,7 @@ fn noise_check_compact_public_key_encryption_noise_tuniform(
                         let core_key = shortint_key.into_raw_parts().0;
 
                         let radix = encrypted.into_raw_parts().0;
-                        assert_eq!(radix.blocks.len(), 1);
+                        assert_eq!(radix.blocks.len(), 2);
                         let shortint_block = radix.blocks.into_iter().next().unwrap();
                         let lwe_ct = shortint_block.ct;
 

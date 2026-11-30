@@ -1,6 +1,6 @@
 use crate::high_level_api::prelude::*;
 use crate::high_level_api::{
-    generate_keys, ConfigBuilder, FheBool, FheInt10, FheInt8, FheUint256, FheUint32,
+    generate_keys, ConfigBuilder, FheBool, FheInt4, FheInt8, FheUint256, FheUint32,
 };
 use crate::integer::U256;
 use crate::set_server_key;
@@ -48,13 +48,13 @@ fn test_noise_squashing() {
     assert_eq!(clear, recovered);
 
     // Non native signed with proper input range
-    let clear: i16 = rng.gen_range(-1 << 9..1 << 9);
-    let enc = FheInt10::encrypt(clear, &cks);
+    let clear: i8 = rng.gen_range(-1 << 3..1 << 3);
+    let enc = FheInt4::encrypt(clear, &cks);
     let bitand = &enc & &enc;
 
     let squashed = bitand.squash_noise().unwrap();
 
-    let recovered: i16 = squashed.decrypt(&cks);
+    let recovered: i8 = squashed.decrypt(&cks);
     assert_eq!(clear, recovered);
 
     // Native signed
@@ -118,13 +118,13 @@ fn test_gpu_noise_squashing() {
         assert_eq!(clear, recovered);
 
         // Non native signed with proper input range
-        let clear: i16 = rng.gen_range(-1 << 9..1 << 9);
-        let enc = FheInt10::encrypt(clear, &cks);
+        let clear: i8 = rng.gen_range(-1 << 3..1 << 3);
+        let enc = FheInt4::encrypt(clear, &cks);
         let bitand = &enc & &enc;
 
         let squashed = bitand.squash_noise().unwrap();
 
-        let recovered: i16 = squashed.decrypt(&cks);
+        let recovered: i8 = squashed.decrypt(&cks);
         assert_eq!(clear, recovered);
 
         // Native signed
