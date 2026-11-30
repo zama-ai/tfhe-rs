@@ -69,12 +69,18 @@ set_target_properties(
              CUDA_SEPARABLE_COMPILATION ON
              CUDA_RESOLVE_DEVICE_SYMBOLS ON)
 
+# Test executable for the device setup. It holds only one test, so that the test makes the first device call of its
+# process.
+add_executable(test_device test_device.cu)
+target_link_libraries(test_device common_device GTest::gtest_main)
+
 # Register tests with CTest
 include(GoogleTest)
 gtest_discover_tests(test_fp)
 gtest_discover_tests(test_fp2)
 gtest_discover_tests(test_msm)
 gtest_discover_tests(test_point_ops)
+gtest_discover_tests(test_device)
 
 # Basic usage examples (standalone programs, not registered with CTest)
 add_subdirectory(basic)
