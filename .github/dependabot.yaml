@@ -48,6 +48,7 @@ updates:
 
   - package-ecosystem: "npm"
     directories:
+      - "/ci"
       - "/tfhe/js_on_wasm_tests"
       - "/tfhe/web_wasm_parallel_tests"
       - "/tfhe/tests/zk_wasm_x86_test"
