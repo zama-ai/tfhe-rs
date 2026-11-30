@@ -297,8 +297,8 @@ impl CudaFlattenedVecCompactCiphertextList {
     /// Moves compact lists sharing the `data_info` metadata to the GPU.
     ///
     /// The lists may be user provided data, so nothing here may panic or make the backend access
-    /// memory out of bounds. Checking that the metadata matches the ciphertexts is left to
-    /// conformance: a list that does not would only expand to meaningless blocks.
+    /// memory out of bounds. Checking that the `data_info` metadata matches the ciphertexts is
+    /// left to conformance: a list that does not would only expand to meaningless blocks.
     pub(crate) fn from_vec_shortint_compact_ciphertext_list(
         vec_compact_list: &[crate::shortint::ciphertext::CompactCiphertextList],
         data_info: Vec<DataKind>,
@@ -315,14 +315,31 @@ impl CudaFlattenedVecCompactCiphertextList {
                 crate::error!("Cannot move an empty compact ciphertext list to the GPU")
             })?;
 
-        // We assume all ciphertexts will have the same lwe dimension
-        let lwe_dimension = first.ct_list.lwe_size().to_lwe_dimension();
-        let ciphertext_modulus = first.ct_list.ciphertext_modulus();
-
-        let degree = first.degree;
-        let message_modulus = first.message_modulus;
-        let carry_modulus = first.carry_modulus;
-        let expansion_kind = first.expansion_kind;
+        // The GPU expands all the lists with the parameters of the first one. The CPU expands each
+        // list with its own parameters, so lists with different parameters are rejected.
+        let list_parameters = |list: &crate::shortint::ciphertext::CompactCiphertextList| {
+            (
+                list.ct_list.lwe_size(),
+                list.ct_list.ciphertext_modulus(),
+                list.degree,
+                list.message_modulus,
+                list.carry_modulus,
+                list.expansion_kind,
+            )
+        };
+        let first_parameters = list_parameters(first);
+        if vec_compact_list
+            .iter()
+            .any(|list| list_parameters(list) != first_parameters)
+        {
+            return Err(crate::error!(
+                "The compact ciphertext lists do not all have the same parameters, they cannot \
+                 be expanded together on the GPU"
+            ));
+        }
+        let (lwe_size, ciphertext_modulus, degree, message_modulus, carry_modulus, expansion_kind) =
+            first_parameters;
+        let lwe_dimension = lwe_size.to_lwe_dimension();
 
         // The expansion computes degrees from it, which would underflow
         if message_modulus.0 == 0 {
@@ -351,19 +368,15 @@ impl CudaFlattenedVecCompactCiphertextList {
         let total_size = vec_compact_list
             .iter()
             .try_fold(0usize, |acc, compact_list| {
-                let expected_length = lwe_compact_ciphertext_list_size(
-                    lwe_dimension,
-                    compact_list.ct_list.lwe_ciphertext_count(),
-                );
                 let actual_length = compact_list.ct_list.as_ref().len();
-                if actual_length != expected_length {
+                if !has_expected_container_length(&compact_list.ct_list) {
                     return Err(crate::error!(
-                        "Invalid compact ciphertext list: expected a container of \
-                         {expected_length} elements, got {actual_length}"
+                        "Invalid compact ciphertext list: its container of {actual_length} \
+                         elements does not match its LWE size and ciphertext count"
                     ));
                 }
 
-                acc.checked_add(expected_length).ok_or_else(|| {
+                acc.checked_add(actual_length).ok_or_else(|| {
                     crate::error!(
                         "Overflow while computing the size of the compact ciphertext list"
                     )
@@ -682,6 +695,16 @@ impl CudaFlattenedVecCompactCiphertextList {
                 self.carry_modulus,
                 sks.message_modulus,
                 sks.carry_modulus,
+            ));
+        }
+
+        // The backend reads the list with the ciphertext modulus of the server key
+        if self.ciphertext_modulus != sks.ciphertext_modulus {
+            return Err(crate::error!(
+                "Compact ciphertext list ciphertext modulus {:?} does not match the server key \
+                 ciphertext modulus {:?}",
+                self.ciphertext_modulus,
+                sks.ciphertext_modulus,
             ));
         }
 
