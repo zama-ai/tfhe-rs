@@ -27,12 +27,7 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
-        if ct.block_carries_are_empty() {
-            self.unchecked_abs_parallelized(ct)
-        } else {
-            let mut cloned = ct.clone();
-            self.full_propagate_parallelized(&mut cloned);
-            self.unchecked_abs_parallelized(&cloned)
-        }
+        let ct = self.clean_for_default_op(ct);
+        self.unchecked_abs_parallelized(&*ct)
     }
 }

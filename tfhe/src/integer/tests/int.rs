@@ -128,6 +128,15 @@ impl Int {
         Self::new(self.value.wrapping_neg(), self.bits)
     }
 
+    /// Absolute value, the minimum being its own (it has no positive counterpart on the width).
+    pub(crate) fn wrapping_abs(self) -> Self {
+        if self.value < 0 {
+            self.wrapping_neg()
+        } else {
+            self
+        }
+    }
+
     // Bitwise operations on the sign extended values give sign extended values, they are
     // the operations on the two's complement bit patterns.
     pub(crate) fn bitand(self, other: Self) -> Self {

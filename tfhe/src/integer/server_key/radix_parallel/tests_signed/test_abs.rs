@@ -1,12 +1,16 @@
 use crate::integer::keycache::KEY_CACHE;
+use crate::integer::server_key::radix_parallel::test_harness::{
+    radix_edges_fixed_cases, ExecuteOn, TestBuilder, TestContext,
+};
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
 use crate::integer::server_key::radix_parallel::tests_signed::{
-    absolute_value_under_modulus, signed_add_under_modulus, NB_CTXT,
+    absolute_value_under_modulus, NB_CTXT,
 };
 use crate::integer::server_key::radix_parallel::tests_unsigned::{
     nb_tests_for_params, CpuFunctionExecutor,
 };
 use crate::integer::tests::create_parameterized_test;
+use crate::integer::tests::int::Int;
 use crate::integer::{RadixClientKey, ServerKey, SignedRadixCiphertext};
 #[cfg(tarpaulin)]
 use crate::shortint::parameters::coverage_parameters::*;
@@ -22,8 +26,20 @@ fn integer_signed_default_absolute_value<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = CpuFunctionExecutor::new(&ServerKey::abs_parallelized);
-    signed_default_absolute_value_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor =
+        CpuFunctionExecutor::new(&ServerKey::abs_parallelized::<SignedRadixCiphertext>);
+    executor.setup_with_server_key(ctx.server_key());
+    signed_default_absolute_value_test(&ctx, executor);
+}
+
+pub(crate) fn signed_default_absolute_value_test<E>(ctx: &TestContext, executor: E)
+where
+    E: ExecuteOn<(SignedRadixCiphertext,), SignedRadixCiphertext>,
+{
+    TestBuilder::new(ctx)
+        .fixed_cases(radix_edges_fixed_cases::<Int>)
+        .execute(executor, |(value,): (Int,)| value.wrapping_abs());
 }
 
 fn integer_signed_unchecked_absolute_value<P>(param: P)
@@ -82,50 +98,5 @@ where
         let dec_res: i64 = cks.decrypt_signed(&ct_res);
         let clear_res = absolute_value_under_modulus(clear_0, modulus);
         assert_eq!(clear_res, dec_res);
-    }
-}
-
-pub(crate) fn signed_default_absolute_value_test<P, T>(param: P, mut executor: T)
-where
-    P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<&'a SignedRadixCiphertext, SignedRadixCiphertext>,
-{
-    let param = param.into();
-    let nb_tests = nb_tests_for_params(param);
-    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
-    let cks = RadixClientKey::from((cks, NB_CTXT));
-
-    sks.set_deterministic_pbs_execution(true);
-    let sks = Arc::new(sks);
-
-    executor.setup(&cks, sks.clone());
-
-    let mut rng = rand::thread_rng();
-
-    let modulus = (cks.parameters().message_modulus().0.pow(NB_CTXT as u32) / 2) as i64;
-
-    {
-        let clear_0 = -modulus;
-        let ctxt_0 = cks.encrypt_signed(clear_0);
-        let ct_res = executor.execute(&ctxt_0);
-        let dec_res: i64 = cks.decrypt_signed(&ct_res);
-        assert_eq!(dec_res, -modulus);
-    }
-
-    for _ in 0..nb_tests {
-        let mut clear_0 = rng.gen::<i64>() % modulus;
-        let clear_to_add = rng.gen::<i64>() % modulus;
-
-        let mut ctxt_0 = cks.encrypt_signed(clear_0);
-        sks.unchecked_scalar_add_assign(&mut ctxt_0, clear_to_add);
-        clear_0 = signed_add_under_modulus(clear_0, clear_to_add, modulus);
-
-        let ct_res = executor.execute(&ctxt_0);
-        let dec_res: i64 = cks.decrypt_signed(&ct_res);
-        let clear_res = absolute_value_under_modulus(clear_0, modulus);
-        assert_eq!(clear_res, dec_res);
-
-        let ct_res2 = executor.execute(&ctxt_0);
-        assert_eq!(ct_res2, ct_res);
     }
 }

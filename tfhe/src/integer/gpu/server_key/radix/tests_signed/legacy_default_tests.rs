@@ -3,13 +3,13 @@
 //! FIXME(gpu): the CPU tests for these operations moved to `radix_parallel::test_harness` (see
 //! `radix_parallel::tests_signed::test_scalar_shift`, `test_scalar_rotate`, `test_shift`,
 //! `test_rotate`, `test_add`, `test_scalar_add`, `test_sub`, `test_scalar_sub`, `test_mul`,
-//! `test_scalar_mul`, `test_ilog2`, `test_count_zeros_ones`, `test_neg`, `test_comparison`,
-//! `test_scalar_comparison`, `test_bitwise_op`, `test_scalar_bitwise_op` and `test_cmux`), which
-//! also exercises inputs at the maximum degree and noise level. The GPU full propagation cannot
-//! take blocks at the maximum degree yet. The overflowing scalar tests also cover scalars that fit
-//! the radix blocks but not the signed range, for which the GPU implementations return the opposite
-//! overflow flag: the CPU fix is `ScalarOverflowFlagSource` in `radix_parallel::scalar_add`, which
-//! the GPU can reuse.
+//! `test_scalar_mul`, `test_ilog2`, `test_count_zeros_ones`, `test_neg`, `test_abs`,
+//! `test_comparison`, `test_scalar_comparison`, `test_bitwise_op`, `test_scalar_bitwise_op` and
+//! `test_cmux`), which also exercises inputs at the maximum degree and noise level. The GPU full
+//! propagation cannot take blocks at the maximum degree yet. The overflowing scalar tests also
+//! cover scalars that fit the radix blocks but not the signed range, for which the GPU
+//! implementations return the opposite overflow flag: the CPU fix is `ScalarOverflowFlagSource`
+//! in `radix_parallel::scalar_add`, which the GPU can reuse.
 //!
 //! The rotations by an encrypted amount also differ: the CPU reduces the amount modulo the
 //! number of bits (see `unchecked_rotate_bits_assign` in `radix_parallel::rotate`), the GPU
@@ -24,10 +24,11 @@ use crate::integer::keycache::KEY_CACHE;
 use crate::integer::server_key::radix_parallel::ilog2::{BitValue, Direction};
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
 use crate::integer::server_key::radix_parallel::tests_signed::{
-    random_non_zero_value, rotate_left_helper, rotate_right_helper, signed_add_under_modulus,
-    signed_left_shift_under_modulus, signed_mul_under_modulus, signed_neg_under_modulus,
-    signed_overflowing_add_under_modulus, signed_overflowing_sub_under_modulus,
-    signed_right_shift_under_modulus, signed_sub_under_modulus,
+    absolute_value_under_modulus, random_non_zero_value, rotate_left_helper, rotate_right_helper,
+    signed_add_under_modulus, signed_left_shift_under_modulus, signed_mul_under_modulus,
+    signed_neg_under_modulus, signed_overflowing_add_under_modulus,
+    signed_overflowing_sub_under_modulus, signed_right_shift_under_modulus,
+    signed_sub_under_modulus,
 };
 use crate::integer::server_key::radix_parallel::tests_unsigned::{
     nb_tests_for_params, nb_tests_smaller_for_params, panic_if_any_block_is_not_clean_or_trivial,
@@ -2947,5 +2948,50 @@ pub(crate) fn legacy_signed_default_count_zeros_ones_test<P, E1, E2>(
                 "Invalid count_zeros for input {clear_a}"
             );
         }
+    }
+}
+
+pub(crate) fn legacy_signed_default_absolute_value_test<P, T>(param: P, mut executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<&'a SignedRadixCiphertext, SignedRadixCiphertext>,
+{
+    let param = param.into();
+    let nb_tests = nb_tests_for_params(param);
+    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
+    let cks = RadixClientKey::from((cks, NB_CTXT));
+
+    sks.set_deterministic_pbs_execution(true);
+    let sks = Arc::new(sks);
+
+    executor.setup(&cks, sks.clone());
+
+    let mut rng = rand::thread_rng();
+
+    let modulus = (cks.parameters().message_modulus().0.pow(NB_CTXT as u32) / 2) as i64;
+
+    {
+        let clear_0 = -modulus;
+        let ctxt_0 = cks.encrypt_signed(clear_0);
+        let ct_res = executor.execute(&ctxt_0);
+        let dec_res: i64 = cks.decrypt_signed(&ct_res);
+        assert_eq!(dec_res, -modulus);
+    }
+
+    for _ in 0..nb_tests {
+        let mut clear_0 = rng.gen::<i64>() % modulus;
+        let clear_to_add = rng.gen::<i64>() % modulus;
+
+        let mut ctxt_0 = cks.encrypt_signed(clear_0);
+        sks.unchecked_scalar_add_assign(&mut ctxt_0, clear_to_add);
+        clear_0 = signed_add_under_modulus(clear_0, clear_to_add, modulus);
+
+        let ct_res = executor.execute(&ctxt_0);
+        let dec_res: i64 = cks.decrypt_signed(&ct_res);
+        let clear_res = absolute_value_under_modulus(clear_0, modulus);
+        assert_eq!(clear_res, dec_res);
+
+        let ct_res2 = executor.execute(&ctxt_0);
+        assert_eq!(ct_res2, ct_res);
     }
 }
