@@ -62,6 +62,24 @@ impl Fp {
     pub fn from_bigint(bigint: &[u64; FP_LIMBS]) -> Self {
         Self { limb: *bigint }
     }
+
+    /// Returns true when the value is below the base field modulus p.
+    pub(crate) fn is_reduced(&self) -> bool {
+        // Limbs are little-endian: compare from the most significant limb.
+        self.limb.iter().rev().lt(fp_modulus().limb.iter().rev())
+    }
+}
+
+/// Base field modulus p in normal form, read once from C++.
+pub(crate) fn fp_modulus() -> &'static Fp {
+    static FP_MODULUS: std::sync::OnceLock<Fp> = std::sync::OnceLock::new();
+    FP_MODULUS.get_or_init(|| {
+        let mut modulus = Fp::default();
+        // SAFETY: `modulus` is a valid, stack-allocated Fp with repr(C) layout. The FFI
+        // function only writes to it.
+        unsafe { crate::bindings::fp_modulus_wrapper(&mut modulus) };
+        modulus
+    })
 }
 
 /// Convert an Fp value to a decimal string.

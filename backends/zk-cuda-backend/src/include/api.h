@@ -168,6 +168,9 @@ bool is_on_curve_g2_wrapper(const G2Point* point);
 // Scalar modulus accessor - returns the scalar field modulus (group order)
 void scalar_modulus_limbs_wrapper(uint64_t* limbs);
 
+// Base field modulus accessor. Returns p in normal form (not Montgomery form).
+void fp_modulus_wrapper(Fp* result);
+
 #ifdef __cplusplus
 }
 #endif

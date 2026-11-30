@@ -357,4 +357,11 @@ void scalar_modulus_limbs_wrapper(uint64_t* limbs) {
     std::memcpy(limbs, modulus, 5 * sizeof(uint64_t));
 }
 
+// Base field modulus accessor. Returns p in normal form.
+// The byte layout of Fp is the same for 32-bit and 64-bit limbs on a little-endian host.
+void fp_modulus_wrapper(Fp* result) {
+    PANIC_IF_FALSE(result != nullptr, "fp_modulus error: result is null");
+    *result = fp_modulus();
+}
+
 } // extern "C"

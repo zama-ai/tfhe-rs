@@ -74,6 +74,11 @@ impl G1Affine {
         G1Projective { inner: proj }
     }
 
+    /// Returns true when the point is at infinity or each coordinate is below p.
+    fn coordinates_are_reduced(&self) -> bool {
+        self.inner.infinity || self.inner.x.is_reduced() && self.inner.y.is_reduced()
+    }
+
     /// Check if the point is on the curve (satisfies y^2 = x^3 + b)
     /// Only available when the `validate_points` feature is enabled
     #[cfg(feature = "validate_points")]
@@ -232,9 +237,19 @@ impl G1Projective {
     /// which avoids a costly CPU-side conversion loop. For best performance, pass points in
     /// Montgomery form.
     ///
+    /// Each coordinate of a point that is not at infinity must be below the base field modulus
+    /// p. This applies to the limbs as passed, for both values of `points_in_montgomery`.
+    ///
     /// The caller is responsible for creating and destroying the stream.
     ///
-    /// Returns the MSM result if successful, or an error if MSM computation fails.
+    /// Returns the MSM result if successful. Returns an error if:
+    /// - `stream` is null,
+    /// - a coordinate is not below p,
+    /// - the number of points does not fit in `u32`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `points` and `scalars` have different lengths.
     #[allow(clippy::not_unsafe_ptr_arg_deref)]
     #[must_use = "GPU MSM result must be handled"]
     pub fn msm(
@@ -254,6 +269,11 @@ impl G1Projective {
         }
         if stream.is_null() {
             return Err("GPU MSM: stream pointer is null".to_string());
+        }
+        if let Some(point_idx) = points.iter().position(|p| !p.coordinates_are_reduced()) {
+            return Err(format!(
+                "GPU MSM: a coordinate of point {point_idx} is not below the field modulus"
+            ));
         }
         let n: u32 = points
             .len()
