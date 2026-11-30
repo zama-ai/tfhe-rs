@@ -2,10 +2,10 @@
 //!
 //! FIXME(gpu): the CPU tests for these operations moved to `radix_parallel::test_harness` (see
 //! `radix_parallel::tests_unsigned::test_add`, `test_scalar_add`, `test_sub`, `test_scalar_sub`,
-//! `test_mul`, `test_scalar_mul`, `test_scalar_shift`, `test_scalar_rotate`, `test_shift`,
-//! `test_rotate`, `test_sum`, `test_scalar_comparison`,
-//! `test_bitwise_op`, `test_scalar_bitwise_op` and `test_cmux`), which also exercises inputs at the
-//! maximum degree and noise level.
+//! `test_mul`, `test_scalar_mul`, `test_ilog2`, `test_count_zeros_ones`, `test_scalar_shift`,
+//! `test_scalar_rotate`, `test_shift`, `test_rotate`, `test_sum`,
+//! `test_scalar_comparison`, `test_bitwise_op`, `test_scalar_bitwise_op` and `test_cmux`), which
+//! also exercises inputs at the maximum degree and noise level.
 //!
 //! The rotations by an encrypted amount also differ: the CPU reduces the amount modulo the
 //! number of bits (see `unchecked_rotate_bits_assign` in `radix_parallel::rotate`), the GPU
@@ -18,6 +18,7 @@ use crate::core_crypto::prelude::UnsignedNumeric;
 use crate::integer::block_decomposition::{DecomposableInto, RecomposableFrom};
 use crate::integer::ciphertext::{IntegerCiphertext, IntegerRadixCiphertext};
 use crate::integer::keycache::KEY_CACHE;
+use crate::integer::server_key::radix_parallel::ilog2::{BitValue, Direction};
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
 use crate::integer::server_key::radix_parallel::tests_unsigned::{
     nb_tests_for_params, nb_tests_smaller_for_params, overflowing_add_under_modulus,
@@ -1792,5 +1793,497 @@ where
 
         let dec_res: u64 = cks.decrypt(&ct_res);
         assert_eq!((clear * scalar) % modulus, dec_res);
+    }
+}
+
+pub(crate) fn legacy_default_count_consecutive_bits_test<P, T>(
+    direction: Direction,
+    bit_value: BitValue,
+    param: P,
+    mut executor: T,
+) where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<&'a RadixCiphertext, RadixCiphertext>,
+{
+    let param = param.into();
+    let nb_tests_smaller = nb_tests_smaller_for_params(param);
+    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
+    let cks = RadixClientKey::from((cks, NB_CTXT));
+
+    sks.set_deterministic_pbs_execution(true);
+    let sks = Arc::new(sks);
+
+    let mut rng = rand::thread_rng();
+
+    // message_modulus^vec_length
+    let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
+
+    executor.setup(&cks, sks.clone());
+
+    let num_bits = NB_CTXT as u32 * cks.parameters().message_modulus().0.ilog2();
+
+    let compute_expected_clear = |x: u64| match (direction, bit_value) {
+        (Direction::Trailing, BitValue::Zero) => {
+            if x == 0 {
+                num_bits
+            } else {
+                x.trailing_zeros()
+            }
+        }
+        (Direction::Trailing, BitValue::One) => x.trailing_ones(),
+        (Direction::Leading, BitValue::Zero) => {
+            if x == 0 {
+                num_bits
+            } else {
+                (x << (u64::BITS - num_bits)).leading_zeros()
+            }
+        }
+        (Direction::Leading, BitValue::One) => (x << (u64::BITS - num_bits)).leading_ones(),
+    };
+
+    let method_name = match (direction, bit_value) {
+        (Direction::Trailing, BitValue::Zero) => "trailing_zeros",
+        (Direction::Trailing, BitValue::One) => "trailing_ones",
+        (Direction::Leading, BitValue::Zero) => "leading_zeros",
+        (Direction::Leading, BitValue::One) => "leading_ones",
+    };
+
+    let input_values = [0u64, modulus - 1]
+        .into_iter()
+        .chain((0..nb_tests_smaller).map(|_| rng.gen::<u64>() % modulus))
+        .collect::<Vec<_>>();
+
+    for clear in input_values {
+        let ctxt = cks.encrypt(clear);
+
+        let ct_res = executor.execute(&ctxt);
+        let tmp = executor.execute(&ctxt);
+        assert!(ct_res.block_carries_are_empty());
+        assert_eq!(
+            ct_res, tmp,
+            "Failed determinism check, \n\n\n msg: {clear}, \n\n\nctxt: {ctxt:?}\n\n\n"
+        );
+
+        let decrypted_result: u32 = cks.decrypt(&ct_res);
+        let expected_result = compute_expected_clear(clear);
+        assert_eq!(
+            decrypted_result, expected_result,
+            "Invalid result for {method_name}, for {clear}.{method_name}() \
+             expected {expected_result}, got {decrypted_result}"
+        );
+
+        for _ in 0..nb_tests_smaller {
+            // Add non-zero scalar to have non-clean ciphertexts
+            let clear_2 = random_non_zero_value(&mut rng, modulus);
+
+            let ctxt = sks.unchecked_scalar_add(&ctxt, clear_2);
+
+            let clear = clear.wrapping_add(clear_2) % modulus;
+
+            let d0: u64 = cks.decrypt(&ctxt);
+            assert_eq!(d0, clear, "Failed sanity decryption check");
+
+            let ct_res = executor.execute(&ctxt);
+            assert!(ct_res.block_carries_are_empty());
+
+            let expected_result = compute_expected_clear(clear);
+
+            let decrypted_result: u32 = cks.decrypt(&ct_res);
+            assert_eq!(
+                decrypted_result, expected_result,
+                "Invalid result for {method_name}, for {clear}.{method_name}() \
+                 expected {expected_result}, got {decrypted_result}"
+            );
+        }
+    }
+
+    let input_values = [0u64, modulus - 1]
+        .into_iter()
+        .chain((0..nb_tests_smaller).map(|_| rng.gen::<u64>() % modulus));
+
+    for clear in input_values {
+        let ctxt = sks.create_trivial_radix(clear, NB_CTXT);
+
+        let ct_res = executor.execute(&ctxt);
+        let tmp = executor.execute(&ctxt);
+        assert!(ct_res.block_carries_are_empty());
+        assert_eq!(
+            ct_res, tmp,
+            "Failed determinism check, \n\n\n msg: {clear}, \n\n\nctxt: {ctxt:?}\n\n\n"
+        );
+
+        let decrypted_result: u32 = cks.decrypt(&ct_res);
+        let expected_result = compute_expected_clear(clear);
+        assert_eq!(
+            decrypted_result, expected_result,
+            "Invalid result for {method_name}, for {clear}.{method_name}() \
+             expected {expected_result}, got {decrypted_result}"
+        );
+    }
+}
+
+pub(crate) fn legacy_default_trailing_zeros_test<P, T>(param: P, executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<&'a RadixCiphertext, RadixCiphertext>,
+{
+    legacy_default_count_consecutive_bits_test(
+        Direction::Trailing,
+        BitValue::Zero,
+        param,
+        executor,
+    );
+}
+
+pub(crate) fn legacy_default_trailing_ones_test<P, T>(param: P, executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<&'a RadixCiphertext, RadixCiphertext>,
+{
+    legacy_default_count_consecutive_bits_test(Direction::Trailing, BitValue::One, param, executor);
+}
+
+pub(crate) fn legacy_default_leading_zeros_test<P, T>(param: P, executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<&'a RadixCiphertext, RadixCiphertext>,
+{
+    legacy_default_count_consecutive_bits_test(Direction::Leading, BitValue::Zero, param, executor);
+}
+
+pub(crate) fn legacy_default_leading_ones_test<P, T>(param: P, executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<&'a RadixCiphertext, RadixCiphertext>,
+{
+    legacy_default_count_consecutive_bits_test(Direction::Leading, BitValue::One, param, executor);
+}
+
+pub(crate) fn legacy_default_ilog2_test<P, T>(param: P, mut executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<&'a RadixCiphertext, RadixCiphertext>,
+{
+    let param = param.into();
+    let nb_tests_smaller = nb_tests_smaller_for_params(param);
+    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
+    let cks = RadixClientKey::from((cks, NB_CTXT));
+
+    sks.set_deterministic_pbs_execution(true);
+    let sks = Arc::new(sks);
+
+    let mut rng = rand::thread_rng();
+
+    // message_modulus^vec_length
+    let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
+
+    executor.setup(&cks, sks.clone());
+
+    let num_bits = NB_CTXT as u32 * cks.parameters().message_modulus().0.ilog2();
+
+    // Test with invalid input
+    {
+        let ctxt = cks.encrypt(0u64);
+
+        let ct_res = executor.execute(&ctxt);
+        assert!(ct_res.block_carries_are_empty());
+
+        let decrypted_result: u32 = cks.decrypt(&ct_res);
+        let counter_num_blocks = ((num_bits - 1).ilog2() + 1 + 1)
+            .div_ceil(cks.parameters().message_modulus().0.ilog2())
+            as usize;
+        let expected_result = (1u32
+            << (counter_num_blocks as u32 * cks.parameters().message_modulus().0.ilog2()))
+            - 1;
+        assert_eq!(
+            decrypted_result, expected_result,
+            "Invalid result for ilog2 for 0.ilog2() \
+             expected {expected_result}, got {decrypted_result}"
+        );
+    }
+
+    let input_values = (0..num_bits)
+        .map(|i| 1 << i)
+        .chain(
+            (0..nb_tests_smaller.saturating_sub(num_bits as usize))
+                .map(|_| rng.gen_range(1..modulus)),
+        )
+        .collect::<Vec<_>>();
+
+    for clear in input_values {
+        let ctxt = cks.encrypt(clear);
+
+        let ct_res = executor.execute(&ctxt);
+        let tmp = executor.execute(&ctxt);
+        assert!(ct_res.block_carries_are_empty());
+        assert_eq!(
+            ct_res, tmp,
+            "Failed determinism check, \n\n\n msg: {clear}, \n\n\nctxt: {ctxt:?}\n\n\n"
+        );
+
+        let decrypted_result: u32 = cks.decrypt(&ct_res);
+        let expected_result = clear.ilog2();
+        assert_eq!(
+            decrypted_result, expected_result,
+            "Invalid result for ilog2 for {clear}.ilog2() \
+             expected {expected_result}, got {decrypted_result}"
+        );
+
+        for _ in 0..nb_tests_smaller {
+            // Add non-zero scalar to have non-clean ciphertexts
+            // But here, we have to make sure clear is still > 0
+            // as we are only testing valid ilog2 inputs
+            let (clear, clear_2) = loop {
+                let clear_2 = random_non_zero_value(&mut rng, modulus);
+                let clear = clear_2.wrapping_add(clear) % modulus;
+                if clear != 0 {
+                    break (clear, clear_2);
+                }
+            };
+
+            let ctxt = sks.unchecked_scalar_add(&ctxt, clear_2);
+
+            let d0: u64 = cks.decrypt(&ctxt);
+            assert_eq!(d0, clear, "Failed sanity decryption check");
+
+            let ct_res = executor.execute(&ctxt);
+            assert!(ct_res.block_carries_are_empty());
+
+            let expected_result = clear.ilog2();
+
+            let decrypted_result: u32 = cks.decrypt(&ct_res);
+            assert_eq!(
+                decrypted_result, expected_result,
+                "Invalid result for ilog2, for {clear}.ilog2() \
+                 expected {expected_result}, got {decrypted_result}"
+            );
+        }
+    }
+
+    let input_values = (0..num_bits)
+        .map(|i| 1 << i)
+        .chain(
+            (0..nb_tests_smaller.saturating_sub(num_bits as usize))
+                .map(|_| rng.gen_range(1..modulus)),
+        )
+        .collect::<Vec<_>>();
+
+    for clear in input_values {
+        let ctxt = sks.create_trivial_radix(clear, NB_CTXT);
+
+        let ct_res = executor.execute(&ctxt);
+        let tmp = executor.execute(&ctxt);
+        assert!(ct_res.block_carries_are_empty());
+        assert_eq!(
+            ct_res, tmp,
+            "Failed determinism check, \n\n\n msg: {clear}, \n\n\nctxt: {ctxt:?}\n\n\n"
+        );
+
+        let decrypted_result: u32 = cks.decrypt(&ct_res);
+        let expected_result = clear.ilog2();
+
+        assert_eq!(
+            decrypted_result, expected_result,
+            "Invalid result for ilog2, for {clear}.ilog2() \
+             expected {expected_result}, got {decrypted_result}"
+        );
+    }
+}
+
+pub(crate) fn legacy_default_checked_ilog2_test<P, T>(param: P, mut executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<&'a RadixCiphertext, (RadixCiphertext, BooleanBlock)>,
+{
+    let param = param.into();
+    let nb_tests_smaller = nb_tests_smaller_for_params(param);
+    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
+    let cks = RadixClientKey::from((cks, NB_CTXT));
+
+    sks.set_deterministic_pbs_execution(true);
+    let sks = Arc::new(sks);
+
+    let mut rng = rand::thread_rng();
+
+    // message_modulus^vec_length
+    let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
+
+    executor.setup(&cks, sks.clone());
+
+    let num_bits = NB_CTXT as u32 * cks.parameters().message_modulus().0.ilog2();
+
+    // Test with invalid input
+    {
+        let ctxt = cks.encrypt(0u64);
+
+        let (ct_res, is_ok) = executor.execute(&ctxt);
+        assert!(ct_res.block_carries_are_empty());
+        assert_eq!(is_ok.as_ref().degree.get(), 1);
+
+        let decrypted_result: u32 = cks.decrypt(&ct_res);
+        let counter_num_blocks = ((num_bits - 1).ilog2() + 1 + 1)
+            .div_ceil(cks.parameters().message_modulus().0.ilog2())
+            as usize;
+        let expected_result = (1u32
+            << (counter_num_blocks as u32 * cks.parameters().message_modulus().0.ilog2()))
+            - 1;
+        assert_eq!(
+            decrypted_result, expected_result,
+            "Invalid result for ilog2 for 0.ilog2() \
+             expected {expected_result}, got {decrypted_result}"
+        );
+        let is_ok = cks.decrypt_bool(&is_ok);
+        assert!(!is_ok);
+    }
+
+    let input_values = (0..num_bits)
+        .map(|i| 1 << i)
+        .chain(
+            (0..nb_tests_smaller.saturating_sub(num_bits as usize))
+                .map(|_| rng.gen_range(1..modulus)),
+        )
+        .collect::<Vec<_>>();
+
+    for clear in input_values {
+        let ctxt = cks.encrypt(clear);
+
+        let (ct_res, is_ok) = executor.execute(&ctxt);
+        let (tmp, tmp_is_ok) = executor.execute(&ctxt);
+        assert!(ct_res.block_carries_are_empty());
+        assert_eq!(
+            ct_res, tmp,
+            "Failed determinism check, \n\n\n msg: {clear}, \n\n\nctxt: {ctxt:?}\n\n\n"
+        );
+        assert_eq!(is_ok, tmp_is_ok);
+
+        let decrypted_result: u32 = cks.decrypt(&ct_res);
+        let expected_result = clear.ilog2();
+        assert_eq!(
+            decrypted_result, expected_result,
+            "Invalid result for ilog2 for {clear}.ilog2() \
+                expected {expected_result}, got {decrypted_result}"
+        );
+        let is_ok = cks.decrypt_bool(&is_ok);
+        assert!(is_ok);
+
+        for _ in 0..nb_tests_smaller {
+            // Add non-zero scalar to have non-clean ciphertexts
+            // But here, we have to make sure clear is still > 0
+            // as we are only testing valid ilog2 inputs
+            let (clear, clear_2) = loop {
+                let clear_2 = random_non_zero_value(&mut rng, modulus);
+                let clear = clear_2.wrapping_add(clear) % modulus;
+                if clear != 0 {
+                    break (clear, clear_2);
+                }
+            };
+
+            let ctxt = sks.unchecked_scalar_add(&ctxt, clear_2);
+
+            let d0: u64 = cks.decrypt(&ctxt);
+            assert_eq!(d0, clear, "Failed sanity decryption check");
+
+            let (ct_res, is_ok) = executor.execute(&ctxt);
+            assert!(ct_res.block_carries_are_empty());
+            assert_eq!(is_ok.as_ref().degree.get(), 1);
+
+            let expected_result = clear.ilog2();
+
+            let decrypted_result: u32 = cks.decrypt(&ct_res);
+            assert_eq!(
+                decrypted_result, expected_result,
+                "Invalid result for ilog2, for {clear}.ilog2() \
+                    expected {expected_result}, got {decrypted_result}"
+            );
+            let is_ok = cks.decrypt_bool(&is_ok);
+            assert!(is_ok);
+        }
+    }
+
+    let input_values = (0..num_bits)
+        .map(|i| 1 << i)
+        .chain(
+            (0..nb_tests_smaller.saturating_sub(num_bits as usize))
+                .map(|_| rng.gen_range(1..modulus)),
+        )
+        .collect::<Vec<_>>();
+
+    for clear in input_values {
+        let ctxt = sks.create_trivial_radix(clear, NB_CTXT);
+
+        let (ct_res, is_ok) = executor.execute(&ctxt);
+        assert!(ct_res.block_carries_are_empty());
+
+        let decrypted_result: u32 = cks.decrypt(&ct_res);
+        let expected_result = clear.ilog2();
+
+        assert_eq!(
+            decrypted_result, expected_result,
+            "Invalid result for ilog2, for {clear}.ilog2() \
+                expected {expected_result}, got {decrypted_result}"
+        );
+        let is_ok = cks.decrypt_bool(&is_ok);
+        assert!(is_ok);
+    }
+}
+
+pub(crate) fn legacy_default_count_zeros_ones_test<P, E1, E2>(
+    param: P,
+    mut count_zeros_executor: E1,
+    mut count_ones_executor: E2,
+) where
+    P: Into<TestParameters>,
+    E1: for<'a> FunctionExecutor<&'a RadixCiphertext, RadixCiphertext>,
+    E2: for<'a> FunctionExecutor<&'a RadixCiphertext, RadixCiphertext>,
+{
+    let param = param.into();
+    let nb_tests = nb_tests_smaller_for_params(param);
+    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
+    let cks = RadixClientKey::from((cks, NB_CTXT));
+
+    sks.set_deterministic_pbs_execution(true);
+    let sks = Arc::new(sks);
+
+    let mut rng = rand::thread_rng();
+
+    count_zeros_executor.setup(&cks, sks.clone());
+    count_ones_executor.setup(&cks, sks);
+
+    let cks: crate::integer::ClientKey = cks.into();
+    let num_blocks_for_32_bits = 32u32.div_ceil(cks.parameters().message_modulus().0.ilog2());
+
+    for num_blocks in 1..=MAX_NB_CTXT {
+        let Some(modulus) =
+            (cks.parameters().message_modulus().0 as u128).checked_pow(num_blocks as u32)
+        else {
+            break;
+        };
+        for _ in 0..nb_tests {
+            let clear_a = rng.gen::<u128>() % modulus;
+
+            let a: RadixCiphertext = cks.encrypt_radix(clear_a, num_blocks);
+
+            let encrypted = count_ones_executor.execute(&a);
+            assert_eq!(encrypted.blocks.len(), num_blocks_for_32_bits as usize);
+            let decrypted: u32 = cks.decrypt_radix(&encrypted);
+            assert_eq!(
+                decrypted,
+                clear_a.count_ones(),
+                "Invalid count_ones for input {clear_a}"
+            );
+
+            // Set all bits above the modulus to 1, so the count_zeros does no count them
+            // mask looks like `111111111111110000000`
+            //                                ^ modulus.ilog2()
+            let mask = u128::MAX.wrapping_mul(modulus);
+            let clear_a = mask | clear_a;
+            let encrypted = count_zeros_executor.execute(&a);
+            let decrypted: u32 = cks.decrypt_radix(&encrypted);
+            assert_eq!(
+                decrypted,
+                clear_a.count_zeros(),
+                "Invalid count_zeros for input {clear_a}"
+            );
+        }
     }
 }
