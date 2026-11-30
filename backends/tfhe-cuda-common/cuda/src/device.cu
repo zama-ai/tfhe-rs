@@ -1,4 +1,5 @@
 #include "device.h"
+#include <atomic>
 #include <cstdint>
 #include <cuda_runtime.h>
 #include <mutex>
@@ -33,7 +34,10 @@ uint32_t cuda_get_device() {
   return static_cast<uint32_t>(device);
 }
 std::mutex pool_mutex;
-bool mem_pools_enabled = false;
+// Set with release order only at the end of the setup. A thread that loads true
+// with acquire order also sees the memory pool configuration and
+// all_gpus_support_cc80.
+std::atomic<bool> mem_pools_enabled{false};
 static bool all_gpus_support_cc80 = false;
 
 bool cuda_all_gpus_support_sm80() { return all_gpus_support_cc80; }
@@ -54,14 +58,19 @@ bool cuda_all_gpus_support_sm80() { return all_gpus_support_cc80; }
 // better results.
 // nosemgrep: cuda-function-sync-not-last
 void cuda_setup_mempool(uint32_t caller_gpu_index) {
-  if (!mem_pools_enabled) {
+  // The setup calls cuda_set_device, which calls this function again on the
+  // same thread. pool_mutex is not recursive, so these calls must return before
+  // they lock it. The other threads wait on pool_mutex until the setup is
+  // complete.
+  thread_local bool setup_in_progress = false;
+  if (!mem_pools_enabled.load(std::memory_order_acquire) &&
+      !setup_in_progress) {
     std::lock_guard lock(pool_mutex);
-    if (mem_pools_enabled) // double-check - mem_pools_enabled might have been
-                           // changed in a different thread
-      return; // If mem pools are already enabled, we don't need to do anything
+    if (mem_pools_enabled.load(std::memory_order_relaxed))
+      return; // A different thread completed the setup
 
     // We do it only once for all GPUs
-    mem_pools_enabled = true;
+    setup_in_progress = true;
     uint32_t num_gpus = cuda_get_number_of_gpus();
     // Cache once whether every GPU has compute capability >= 8.0,to avoid
     // calling cudaGetDeviceProperties within the building blocks.
@@ -116,6 +125,8 @@ void cuda_setup_mempool(uint32_t caller_gpu_index) {
     }
     // We return to the original gpu_index
     cuda_set_device(caller_gpu_index);
+    setup_in_progress = false;
+    mem_pools_enabled.store(true, std::memory_order_release);
   }
 }
 
