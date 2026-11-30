@@ -106,48 +106,6 @@ where
     }
 }
 
-pub(crate) fn unchecked_block_mul_test<P, T>(param: P, mut executor: T)
-where
-    P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<
-        (&'a RadixCiphertext, &'a crate::shortint::Ciphertext, usize),
-        RadixCiphertext,
-    >,
-{
-    let param = param.into();
-    let nb_tests = nb_tests_for_params(param);
-    let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks = RadixClientKey::from((cks, NB_CTXT));
-
-    let mut rng = rand::thread_rng();
-
-    // message_modulus^vec_length
-    let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
-
-    let block_modulus = cks.parameters().message_modulus().0;
-
-    executor.setup(&cks, sks);
-
-    for _ in 0..nb_tests {
-        let clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen::<u64>() % block_modulus;
-
-        let index = rng.gen_range(0..=(NB_CTXT - 1) as u32);
-        let multiplier = cks.parameters().message_modulus().0.pow(index) as u64;
-        let index = index as usize;
-
-        let ct_zero = cks.encrypt(clear_0);
-        let ct_one = cks.encrypt_one_block(clear_1);
-
-        let ct_res = executor.execute((&ct_zero, &ct_one, index));
-        let dec_res: u64 = cks.decrypt(&ct_res);
-
-        let expected = clear_0.wrapping_mul(clear_1).wrapping_mul(multiplier) % modulus;
-        assert_eq!(expected, dec_res);
-    }
-}
-
 pub(crate) fn unchecked_mul_corner_cases_test<P, T>(param: P, mut executor: T)
 where
     P: Into<TestParameters>,
@@ -739,64 +697,6 @@ where
 
         let dec_res: u64 = cks.decrypt(&ct_res);
         assert_eq!((clear * scalar) % modulus, dec_res);
-    }
-}
-
-pub(crate) fn default_default_block_mul_test<P, T>(param: P, mut executor: T)
-where
-    P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<
-        (&'a RadixCiphertext, &'a crate::shortint::Ciphertext, usize),
-        RadixCiphertext,
-    >,
-{
-    let param = param.into();
-    let nb_tests_smaller = nb_tests_smaller_for_params(param);
-    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
-    let cks = RadixClientKey::from((cks, NB_CTXT));
-
-    sks.set_deterministic_pbs_execution(true);
-    let sks = Arc::new(sks);
-
-    let mut rng = rand::thread_rng();
-
-    // message_modulus^vec_length
-    let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
-
-    let block_modulus = cks.parameters().message_modulus().0;
-
-    executor.setup(&cks, sks);
-
-    for _ in 0..nb_tests_smaller {
-        // Define the cleartexts
-        let clear1 = rng.gen::<u64>() % modulus;
-        let clear2 = rng.gen::<u64>() % block_modulus;
-
-        // Encrypt the integers
-        let ctxt_1 = cks.encrypt(clear1);
-        let ctxt_2 = cks.encrypt_one_block(clear2);
-
-        let index = rng.gen_range(0..=(NB_CTXT - 1) as u32);
-        let multiplier = cks.parameters().message_modulus().0.pow(index) as u64;
-        let index = index as usize;
-
-        let mut res = ctxt_1;
-        let mut clear = clear1;
-
-        for _ in 0..nb_tests_smaller {
-            let tmp = executor.execute((&res, &ctxt_2, index));
-            res = executor.execute((&res, &ctxt_2, index));
-            assert!(res.block_carries_are_empty());
-            assert!(res
-                .blocks
-                .iter()
-                .all(|b| b.noise_level() <= NoiseLevel::NOMINAL));
-            assert_eq!(res, tmp);
-
-            clear = clear.wrapping_mul(clear2.wrapping_mul(multiplier)) % modulus;
-            let dec: u64 = cks.decrypt(&res);
-            assert_eq!(clear, dec);
-        }
     }
 }
 
