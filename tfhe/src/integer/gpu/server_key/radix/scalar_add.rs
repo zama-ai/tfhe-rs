@@ -1,3 +1,4 @@
+use super::decompose_scalar_sign_extended;
 use crate::core_crypto::gpu::vec::CudaVec;
 use crate::core_crypto::gpu::CudaStreams;
 use crate::core_crypto::prelude::SignedNumeric;
@@ -50,13 +51,13 @@ impl CudaServerKey {
     {
         if scalar != Scalar::ZERO {
             let bits_in_message = self.message_modulus.0.ilog2();
-            let mut d_decomposed_scalar = unsafe {
-                CudaVec::<u64>::new_async(ct.as_ref().d_blocks.lwe_ciphertext_count().0, streams, 0)
-            };
+            let num_blocks = ct.as_ref().d_blocks.lwe_ciphertext_count().0;
+            let mut d_decomposed_scalar =
+                unsafe { CudaVec::<u64>::new_async(num_blocks, streams, 0) };
             let decomposed_scalar =
-                BlockDecomposer::with_early_stop_at_zero(scalar, bits_in_message)
+                decompose_scalar_sign_extended(scalar, bits_in_message, num_blocks)
                     .iter_as::<u64>()
-                    .take(d_decomposed_scalar.len())
+                    .take(num_blocks)
                     .collect::<Vec<_>>();
             unsafe {
                 d_decomposed_scalar.copy_from_cpu_async(decomposed_scalar.as_slice(), streams, 0);

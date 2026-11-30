@@ -1817,3 +1817,44 @@ where
         assert_eq!(dec_res, expected_result);
     }
 }
+
+/// Default scalar operation with negative scalars of a type narrower than the ciphertext, so the
+/// scalar must be sign extended over the high blocks
+///
+/// `clear_op` takes the clear lhs, the clear scalar and the signed modulus of the ciphertext
+pub(crate) fn legacy_signed_default_scalar_op_narrow_scalar_test<P, T, F>(
+    param: P,
+    mut executor: T,
+    clear_op: F,
+) where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<(&'a SignedRadixCiphertext, i8), SignedRadixCiphertext>,
+    F: Fn(i64, i64, i64) -> i64,
+{
+    let param = param.into();
+    let (cks, sks) = KEY_CACHE.get_from_params(param);
+    let sks = Arc::new(sks);
+
+    let msg_bits = cks.parameters().message_modulus().0.ilog2();
+    let num_blocks = (2 * i8::BITS).div_ceil(msg_bits) as usize;
+    let cks = RadixClientKey::from((cks, num_blocks));
+    let modulus = 1i64 << (num_blocks as u32 * msg_bits - 1);
+
+    executor.setup(&cks, sks);
+
+    let mut rng = rand::thread_rng();
+
+    for scalar in [-1i8, -2, i8::MIN, rng.gen_range(i8::MIN..0)] {
+        let clear = rng.gen_range(-modulus..modulus);
+        let ctxt = cks.encrypt_signed(clear);
+
+        let ct_res = executor.execute((&ctxt, scalar));
+        assert!(ct_res.block_carries_are_empty());
+        let dec_res: i64 = cks.decrypt_signed(&ct_res);
+        let expected = clear_op(clear, i64::from(scalar), modulus);
+        assert_eq!(
+            dec_res, expected,
+            "Invalid result for lhs: {clear}, scalar: {scalar}, expected {expected}, got {dec_res}"
+        );
+    }
+}

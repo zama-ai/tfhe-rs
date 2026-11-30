@@ -3,7 +3,7 @@ use crate::core_crypto::gpu::lwe_ciphertext_list::CudaLweCiphertextList;
 use crate::core_crypto::gpu::vec::CudaVec;
 use crate::core_crypto::gpu::CudaStreams;
 use crate::core_crypto::prelude::{ContiguousEntityContainerMut, LweCiphertextCount};
-use crate::integer::block_decomposition::{BlockDecomposer, DecomposableInto};
+use crate::integer::block_decomposition::{BlockDecomposer, Decomposable, DecomposableInto};
 use crate::integer::gpu::ciphertext::boolean_value::CudaBooleanBlock;
 use crate::integer::gpu::ciphertext::info::{CudaBlockInfo, CudaRadixCiphertextInfo};
 use crate::integer::gpu::ciphertext::squashed_noise::CudaSquashedNoiseRadixCiphertext;
@@ -77,6 +77,23 @@ mod tests_signed;
 #[cfg(test)]
 pub(crate) mod tests_unsigned;
 mod trivium;
+
+/// Decomposes `scalar` into blocks of `bits_per_block` bits.
+///
+/// A non-negative scalar stops at its last non-zero block, as the blocks above it are zeros. A
+/// negative scalar is sign extended (or truncated) to `block_count` blocks, as the blocks above
+/// its own bit width are not zeros.
+fn decompose_scalar_sign_extended<Scalar: Decomposable>(
+    scalar: Scalar,
+    bits_per_block: u32,
+    block_count: usize,
+) -> BlockDecomposer<Scalar> {
+    if scalar < Scalar::ZERO {
+        BlockDecomposer::with_block_count(scalar, bits_per_block, block_count)
+    } else {
+        BlockDecomposer::with_early_stop_at_zero(scalar, bits_per_block)
+    }
+}
 
 impl CudaServerKey {
     /// Create a trivial ciphertext filled with zeros on the GPU.
