@@ -2256,6 +2256,7 @@ macro_rules! impl_test_output_for_tuple {
 
 impl_test_output_for_tuple!(A.0);
 impl_test_output_for_tuple!(A.0, B.1);
+impl_test_output_for_tuple!(A.0, B.1, C.2);
 
 /// Bridges the owned inputs built by the harness to the borrowed inputs the
 /// [`FunctionExecutor`] impls accept.

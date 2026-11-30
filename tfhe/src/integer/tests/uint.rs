@@ -121,6 +121,18 @@ impl Uint {
             .is_none_or(|product| product > Self::max(self.bits).value);
         (self.wrapping_mul(other), overflowed)
     }
+    /// Quotient and remainder, with the FHE division's result for a zero divisor: the
+    /// largest value and the numerator.
+    pub(crate) fn div_rem(self, other: Self) -> (Self, Self) {
+        self.assert_same_width(other);
+        if other.value == 0 {
+            return (Self::max(self.bits), self);
+        }
+        (
+            Self::new(self.value / other.value, self.bits),
+            Self::new(self.value % other.value, self.bits),
+        )
+    }
     /// `self + scalar` where `scalar` may have any width: the result is on `self`'s width,
     /// the overflow is that of the exact sum, like the FHE `overflowing_scalar_add`.
     pub(crate) fn overflowing_scalar_add(self, scalar: Self) -> (Self, bool) {

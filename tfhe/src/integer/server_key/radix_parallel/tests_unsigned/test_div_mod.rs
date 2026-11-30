@@ -1,10 +1,12 @@
 use crate::integer::keycache::KEY_CACHE;
-use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
-use crate::integer::server_key::radix_parallel::tests_unsigned::{
-    nb_tests_smaller_for_params, CpuFunctionExecutor, NB_CTXT,
+use crate::integer::server_key::radix_parallel::test_harness::{
+    radix_pair_fixed_cases, ExecuteOn, OpCost, TestBuilder, TestContext,
 };
-use crate::integer::tests::create_parameterized_test;
-use crate::integer::{RadixCiphertext, RadixClientKey, ServerKey};
+use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
+use crate::integer::server_key::radix_parallel::tests_unsigned::{CpuFunctionExecutor, NB_CTXT};
+use crate::integer::tests::uint::Uint;
+use crate::integer::tests::{create_parameterized_test, create_parameterized_test_without_1_1};
+use crate::integer::{BooleanBlock, RadixCiphertext, RadixClientKey, ServerKey};
 #[cfg(tarpaulin)]
 use crate::shortint::parameters::coverage_parameters::*;
 use crate::shortint::parameters::test_params::*;
@@ -12,26 +14,10 @@ use crate::shortint::parameters::*;
 use rand::Rng;
 use std::sync::Arc;
 
-create_parameterized_test!(
-    integer_default_div_rem {
-        coverage => {
-            COVERAGE_PARAM_MESSAGE_2_CARRY_2_KS_PBS,
-            COVERAGE_PARAM_MULTI_BIT_MESSAGE_2_CARRY_2_GROUP_2_KS_PBS,
-        },
-        no_coverage => {
-            // Due to the use of comparison,
-            // this algorithm requires 3 bits
-            PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-            TEST_PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128,
-            // 2M128 is too slow for 4_4, it is estimated to be 2x slower
-            TEST_PARAM_MESSAGE_4_CARRY_4_KS_PBS_GAUSSIAN_2M64,
-            TEST_PARAM_MULTI_BIT_GROUP_2_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M64,
-            TEST_PARAM_MULTI_BIT_GROUP_2_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M64,
-            TEST_PARAM_MULTI_BIT_GROUP_3_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M64,
-            TEST_PARAM_MULTI_BIT_GROUP_3_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M64,
-        }
-    }
-);
+create_parameterized_test_without_1_1!(integer_default_div_rem);
+create_parameterized_test_without_1_1!(integer_default_checked_div_rem);
+create_parameterized_test_without_1_1!(integer_default_checked_div);
+create_parameterized_test_without_1_1!(integer_default_checked_rem);
 
 create_parameterized_test!(
     integer_extensive_trivial_div_rem {
@@ -49,13 +35,119 @@ create_parameterized_test!(
     }
 );
 
+#[test]
+fn integer_div_rem_panics_on_unsupported_params() {
+    // 1_1 has neither the carry space nor the noise headroom the long division needs
+    let (_, sks) = KEY_CACHE.get_from_params(TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128);
+    let ct: RadixCiphertext = sks.create_trivial_radix(1u64, 2);
+    let result = std::panic::catch_unwind(|| sks.unchecked_div_rem_parallelized(&ct, &ct));
+    assert!(result.is_err(), "division should reject 1_1 parameters");
+}
+
+//=============================================================================
+// Default Tests
+//=============================================================================
+//
+// The zero divisor edge covers the division by zero, see [`Uint::div_rem`].
+
 fn integer_default_div_rem<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = CpuFunctionExecutor::new(&ServerKey::div_rem_parallelized);
-    default_div_rem_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor =
+        CpuFunctionExecutor::new(&ServerKey::div_rem_parallelized::<RadixCiphertext>);
+    executor.setup_with_server_key(ctx.server_key());
+    default_div_rem_test(&ctx, executor);
 }
+
+pub(crate) fn default_div_rem_test<E>(ctx: &TestContext, executor: E)
+where
+    E: ExecuteOn<(RadixCiphertext, RadixCiphertext), (RadixCiphertext, RadixCiphertext)>,
+{
+    TestBuilder::new(ctx)
+        .cost(OpCost::Division)
+        .fixed_cases(radix_pair_fixed_cases::<Uint>)
+        .execute(executor, |(lhs, rhs): (Uint, Uint)| lhs.div_rem(rhs));
+}
+
+fn integer_default_checked_div_rem<P>(param: P)
+where
+    P: Into<TestParameters>,
+{
+    let ctx = TestContext::from_env(param);
+    let mut executor =
+        CpuFunctionExecutor::new(&ServerKey::checked_div_rem_parallelized::<RadixCiphertext>);
+    executor.setup_with_server_key(ctx.server_key());
+    default_checked_div_rem_test(&ctx, executor);
+}
+
+/// The flag tells whether the divisor is zero.
+pub(crate) fn default_checked_div_rem_test<E>(ctx: &TestContext, executor: E)
+where
+    E: ExecuteOn<
+        (RadixCiphertext, RadixCiphertext),
+        (RadixCiphertext, RadixCiphertext, BooleanBlock),
+    >,
+{
+    TestBuilder::new(ctx)
+        .cost(OpCost::Division)
+        .fixed_cases(radix_pair_fixed_cases::<Uint>)
+        .execute(executor, |(lhs, rhs): (Uint, Uint)| {
+            let (quotient, remainder) = lhs.div_rem(rhs);
+            (quotient, remainder, rhs.value() == 0)
+        });
+}
+
+fn integer_default_checked_div<P>(param: P)
+where
+    P: Into<TestParameters>,
+{
+    let ctx = TestContext::from_env(param);
+    let mut executor =
+        CpuFunctionExecutor::new(&ServerKey::checked_div_parallelized::<RadixCiphertext>);
+    executor.setup_with_server_key(ctx.server_key());
+    default_checked_div_test(&ctx, executor);
+}
+
+pub(crate) fn default_checked_div_test<E>(ctx: &TestContext, executor: E)
+where
+    E: ExecuteOn<(RadixCiphertext, RadixCiphertext), (RadixCiphertext, BooleanBlock)>,
+{
+    TestBuilder::new(ctx)
+        .cost(OpCost::Division)
+        .fixed_cases(radix_pair_fixed_cases::<Uint>)
+        .execute(executor, |(lhs, rhs): (Uint, Uint)| {
+            (lhs.div_rem(rhs).0, rhs.value() == 0)
+        });
+}
+
+fn integer_default_checked_rem<P>(param: P)
+where
+    P: Into<TestParameters>,
+{
+    let ctx = TestContext::from_env(param);
+    let mut executor =
+        CpuFunctionExecutor::new(&ServerKey::checked_rem_parallelized::<RadixCiphertext>);
+    executor.setup_with_server_key(ctx.server_key());
+    default_checked_rem_test(&ctx, executor);
+}
+
+pub(crate) fn default_checked_rem_test<E>(ctx: &TestContext, executor: E)
+where
+    E: ExecuteOn<(RadixCiphertext, RadixCiphertext), (RadixCiphertext, BooleanBlock)>,
+{
+    TestBuilder::new(ctx)
+        .cost(OpCost::Division)
+        .fixed_cases(radix_pair_fixed_cases::<Uint>)
+        .execute(executor, |(lhs, rhs): (Uint, Uint)| {
+            (lhs.div_rem(rhs).1, rhs.value() == 0)
+        });
+}
+
+//=============================================================================
+// Extensive Trivial Tests
+//=============================================================================
 
 fn integer_extensive_trivial_div_rem<P>(param: P)
 where
@@ -63,124 +155,6 @@ where
 {
     let executor = CpuFunctionExecutor::new(&ServerKey::div_rem_parallelized);
     extensive_trivial_div_rem_tests(param, executor);
-}
-
-pub(crate) fn default_div_rem_test<P, T>(param: P, mut executor: T)
-where
-    P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<
-        (&'a RadixCiphertext, &'a RadixCiphertext),
-        (RadixCiphertext, RadixCiphertext),
-    >,
-{
-    let param = param.into();
-    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
-    let cks = RadixClientKey::from((cks, NB_CTXT));
-    let nb_tests_smaller = nb_tests_smaller_for_params(param);
-
-    sks.set_deterministic_pbs_execution(true);
-    let sks = Arc::new(sks);
-
-    let mut rng = rand::thread_rng();
-
-    // message_modulus^vec_length
-    let modulus = cks
-        .parameters()
-        .message_modulus()
-        .0
-        .pow(crate::integer::server_key::radix_parallel::tests_cases_unsigned::NB_CTXT as u32);
-
-    executor.setup(&cks, sks.clone());
-
-    // Test case of division by 0
-    // This is mainly to show we know the behaviour of division by 0
-    // using the current algorithm
-    for clear_0 in [0, rng.gen::<u64>() % modulus] {
-        let ctxt_0 = cks.encrypt(clear_0);
-        let ctxt_1 = cks.encrypt(0u64);
-
-        let (q_res, r_res) = executor.execute((&ctxt_0, &ctxt_1));
-        let q: u64 = cks.decrypt(&q_res);
-        let r: u64 = cks.decrypt(&r_res);
-
-        assert_eq!(r, clear_0);
-        assert_eq!(q, modulus - 1);
-    }
-
-    for _ in 0..nb_tests_smaller {
-        let mut clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen_range(1..modulus); // avoid division by zero
-        let clear_2 = rng.gen::<u64>() % modulus;
-
-        let mut ctxt_0 = cks.encrypt(clear_0);
-        let ctxt_1 = cks.encrypt(clear_1);
-
-        // add to change degree
-        sks.unchecked_scalar_add_assign(&mut ctxt_0, clear_2);
-        clear_0 += clear_2;
-        clear_0 %= modulus;
-
-        let (q_res, r_res) = executor.execute((&ctxt_0, &ctxt_1));
-        let q: u64 = cks.decrypt(&q_res);
-        let r: u64 = cks.decrypt(&r_res);
-
-        assert!(q_res.block_carries_are_empty());
-        assert!(r_res.block_carries_are_empty());
-        assert_eq!(clear_0 / clear_1, q);
-        assert_eq!(clear_0 % clear_1, r);
-
-        let (q2, r2) = executor.execute((&ctxt_0, &ctxt_1));
-        assert_eq!(q2, q_res, "Operation was not deterministic");
-        assert_eq!(r2, r_res, "Operation was not deterministic");
-    }
-}
-
-// On CPU, div_parallelized only discards the remainder of div_rem_parallelized, so
-// default_div_rem_test covers it
-#[cfg(feature = "gpu")]
-pub(crate) fn default_div_test<P, T>(param: P, mut executor: T)
-where
-    P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, &'a RadixCiphertext), RadixCiphertext>,
-{
-    let param = param.into();
-    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
-    let cks = RadixClientKey::from((cks, NB_CTXT));
-    let nb_tests_smaller = nb_tests_smaller_for_params(param);
-
-    sks.set_deterministic_pbs_execution(true);
-    let sks = Arc::new(sks);
-
-    let mut rng = rand::thread_rng();
-
-    // message_modulus^vec_length
-    let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
-
-    executor.setup(&cks, sks.clone());
-
-    for _ in 0..nb_tests_smaller {
-        let mut clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen_range(1..modulus); // avoid division by zero
-        let clear_2 = rng.gen::<u64>() % modulus;
-
-        let mut ctxt_0 = cks.encrypt(clear_0);
-        let ctxt_1 = cks.encrypt(clear_1);
-
-        // add to change degree
-        sks.unchecked_scalar_add_assign(&mut ctxt_0, clear_2);
-        clear_0 += clear_2;
-        clear_0 %= modulus;
-
-        let q_res = executor.execute((&ctxt_0, &ctxt_1));
-        let q: u64 = cks.decrypt(&q_res);
-
-        assert!(q_res.block_carries_are_empty());
-        assert_eq!(clear_0 / clear_1, q);
-
-        // Determinism checks
-        let q2 = executor.execute((&ctxt_0, &ctxt_1));
-        assert_eq!(q2, q_res, "Operation was not deterministic, \n\n\n msg0: {clear_0}, msg1: {clear_1}, \n\n\nctxt0: {ctxt_0:?}, \n\n\nctxt1: {ctxt_1:?}\n\n\n");
-    }
 }
 
 pub(crate) fn extensive_trivial_div_rem_tests<P, T>(param: P, mut executor: T)
@@ -236,53 +210,5 @@ where
                      expected {expected_result}, got {decrypted_result}"
             );
         }
-    }
-}
-
-// On CPU, rem_parallelized only discards the quotient of div_rem_parallelized, so
-// default_div_rem_test covers it
-#[cfg(feature = "gpu")]
-pub(crate) fn default_rem_test<P, T>(param: P, mut executor: T)
-where
-    P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, &'a RadixCiphertext), RadixCiphertext>,
-{
-    let param = param.into();
-    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
-    let cks = RadixClientKey::from((cks, NB_CTXT));
-    let nb_tests_smaller = nb_tests_smaller_for_params(param);
-
-    sks.set_deterministic_pbs_execution(true);
-    let sks = Arc::new(sks);
-
-    let mut rng = rand::thread_rng();
-
-    // message_modulus^vec_length
-    let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
-
-    executor.setup(&cks, sks.clone());
-
-    for _ in 0..nb_tests_smaller {
-        let mut clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen_range(1..modulus); // avoid division by zero
-        let clear_2 = rng.gen::<u64>() % modulus;
-
-        let mut ctxt_0 = cks.encrypt(clear_0);
-        let ctxt_1 = cks.encrypt(clear_1);
-
-        // add to change degree
-        sks.unchecked_scalar_add_assign(&mut ctxt_0, clear_2);
-        clear_0 += clear_2;
-        clear_0 %= modulus;
-
-        let r_res = executor.execute((&ctxt_0, &ctxt_1));
-        let r: u64 = cks.decrypt(&r_res);
-
-        assert!(r_res.block_carries_are_empty());
-        assert_eq!(clear_0 % clear_1, r);
-
-        // Determinism checks
-        let r2 = executor.execute((&ctxt_0, &ctxt_1));
-        assert_eq!(r2, r_res, "Operation was not deterministic, \n\n\n msg0: {clear_0}, msg1: {clear_1}, \n\n\nctxt0: {ctxt_0:?}, \n\n\nctxt1: {ctxt_1:?}\n\n\n");
     }
 }

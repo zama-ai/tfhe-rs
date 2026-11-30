@@ -2,10 +2,10 @@
 //!
 //! FIXME(gpu): the CPU tests for these operations moved to `radix_parallel::test_harness` (see
 //! `radix_parallel::tests_unsigned::test_add`, `test_scalar_add`, `test_sub`, `test_scalar_sub`,
-//! `test_mul`, `test_scalar_mul`, `test_ilog2`, `test_count_zeros_ones`, `test_scalar_shift`,
-//! `test_scalar_rotate`, `test_shift`, `test_rotate`, `test_sum`, `test_neg`, `test_comparison`,
-//! `test_scalar_comparison`, `test_bitwise_op`, `test_scalar_bitwise_op` and `test_cmux`), which
-//! also exercises inputs at the maximum degree and noise level.
+//! `test_mul`, `test_scalar_mul`, `test_ilog2`, `test_count_zeros_ones`, `test_div_mod`,
+//! `test_scalar_shift`, `test_scalar_rotate`, `test_shift`, `test_rotate`, `test_sum`, `test_neg`,
+//! `test_comparison`, `test_scalar_comparison`, `test_bitwise_op`, `test_scalar_bitwise_op` and
+//! `test_cmux`), which also exercises inputs at the maximum degree and noise level.
 //! The GPU full propagation cannot take blocks at the maximum degree yet.
 //!
 //! The rotations by an encrypted amount also differ: the CPU reduces the amount modulo the
@@ -2841,5 +2841,165 @@ pub(crate) fn legacy_default_count_zeros_ones_test<P, E1, E2>(
                 "Invalid count_zeros for input {clear_a}"
             );
         }
+    }
+}
+
+pub(crate) fn legacy_default_div_rem_test<P, T>(param: P, mut executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<
+        (&'a RadixCiphertext, &'a RadixCiphertext),
+        (RadixCiphertext, RadixCiphertext),
+    >,
+{
+    let param = param.into();
+    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
+    let cks = RadixClientKey::from((cks, NB_CTXT));
+    let nb_tests_smaller = nb_tests_smaller_for_params(param);
+
+    sks.set_deterministic_pbs_execution(true);
+    let sks = Arc::new(sks);
+
+    let mut rng = rand::thread_rng();
+
+    // message_modulus^vec_length
+    let modulus = cks
+        .parameters()
+        .message_modulus()
+        .0
+        .pow(crate::integer::server_key::radix_parallel::tests_cases_unsigned::NB_CTXT as u32);
+
+    executor.setup(&cks, sks.clone());
+
+    // Test case of division by 0
+    // This is mainly to show we know the behaviour of division by 0
+    // using the current algorithm
+    for clear_0 in [0, rng.gen::<u64>() % modulus] {
+        let ctxt_0 = cks.encrypt(clear_0);
+        let ctxt_1 = cks.encrypt(0u64);
+
+        let (q_res, r_res) = executor.execute((&ctxt_0, &ctxt_1));
+        let q: u64 = cks.decrypt(&q_res);
+        let r: u64 = cks.decrypt(&r_res);
+
+        assert_eq!(r, clear_0);
+        assert_eq!(q, modulus - 1);
+    }
+
+    for _ in 0..nb_tests_smaller {
+        let mut clear_0 = rng.gen::<u64>() % modulus;
+        let clear_1 = rng.gen_range(1..modulus); // avoid division by zero
+        let clear_2 = rng.gen::<u64>() % modulus;
+
+        let mut ctxt_0 = cks.encrypt(clear_0);
+        let ctxt_1 = cks.encrypt(clear_1);
+
+        // add to change degree
+        sks.unchecked_scalar_add_assign(&mut ctxt_0, clear_2);
+        clear_0 += clear_2;
+        clear_0 %= modulus;
+
+        let (q_res, r_res) = executor.execute((&ctxt_0, &ctxt_1));
+        let q: u64 = cks.decrypt(&q_res);
+        let r: u64 = cks.decrypt(&r_res);
+
+        assert!(q_res.block_carries_are_empty());
+        assert!(r_res.block_carries_are_empty());
+        assert_eq!(clear_0 / clear_1, q);
+        assert_eq!(clear_0 % clear_1, r);
+
+        let (q2, r2) = executor.execute((&ctxt_0, &ctxt_1));
+        assert_eq!(q2, q_res, "Operation was not deterministic");
+        assert_eq!(r2, r_res, "Operation was not deterministic");
+    }
+}
+
+pub(crate) fn legacy_default_div_test<P, T>(param: P, mut executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, &'a RadixCiphertext), RadixCiphertext>,
+{
+    let param = param.into();
+    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
+    let cks = RadixClientKey::from((cks, NB_CTXT));
+    let nb_tests_smaller = nb_tests_smaller_for_params(param);
+
+    sks.set_deterministic_pbs_execution(true);
+    let sks = Arc::new(sks);
+
+    let mut rng = rand::thread_rng();
+
+    // message_modulus^vec_length
+    let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
+
+    executor.setup(&cks, sks.clone());
+
+    for _ in 0..nb_tests_smaller {
+        let mut clear_0 = rng.gen::<u64>() % modulus;
+        let clear_1 = rng.gen_range(1..modulus); // avoid division by zero
+        let clear_2 = rng.gen::<u64>() % modulus;
+
+        let mut ctxt_0 = cks.encrypt(clear_0);
+        let ctxt_1 = cks.encrypt(clear_1);
+
+        // add to change degree
+        sks.unchecked_scalar_add_assign(&mut ctxt_0, clear_2);
+        clear_0 += clear_2;
+        clear_0 %= modulus;
+
+        let q_res = executor.execute((&ctxt_0, &ctxt_1));
+        let q: u64 = cks.decrypt(&q_res);
+
+        assert!(q_res.block_carries_are_empty());
+        assert_eq!(clear_0 / clear_1, q);
+
+        // Determinism checks
+        let q2 = executor.execute((&ctxt_0, &ctxt_1));
+        assert_eq!(q2, q_res, "Operation was not deterministic, \n\n\n msg0: {clear_0}, msg1: {clear_1}, \n\n\nctxt0: {ctxt_0:?}, \n\n\nctxt1: {ctxt_1:?}\n\n\n");
+    }
+}
+
+pub(crate) fn legacy_default_rem_test<P, T>(param: P, mut executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, &'a RadixCiphertext), RadixCiphertext>,
+{
+    let param = param.into();
+    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
+    let cks = RadixClientKey::from((cks, NB_CTXT));
+    let nb_tests_smaller = nb_tests_smaller_for_params(param);
+
+    sks.set_deterministic_pbs_execution(true);
+    let sks = Arc::new(sks);
+
+    let mut rng = rand::thread_rng();
+
+    // message_modulus^vec_length
+    let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
+
+    executor.setup(&cks, sks.clone());
+
+    for _ in 0..nb_tests_smaller {
+        let mut clear_0 = rng.gen::<u64>() % modulus;
+        let clear_1 = rng.gen_range(1..modulus); // avoid division by zero
+        let clear_2 = rng.gen::<u64>() % modulus;
+
+        let mut ctxt_0 = cks.encrypt(clear_0);
+        let ctxt_1 = cks.encrypt(clear_1);
+
+        // add to change degree
+        sks.unchecked_scalar_add_assign(&mut ctxt_0, clear_2);
+        clear_0 += clear_2;
+        clear_0 %= modulus;
+
+        let r_res = executor.execute((&ctxt_0, &ctxt_1));
+        let r: u64 = cks.decrypt(&r_res);
+
+        assert!(r_res.block_carries_are_empty());
+        assert_eq!(clear_0 % clear_1, r);
+
+        // Determinism checks
+        let r2 = executor.execute((&ctxt_0, &ctxt_1));
+        assert_eq!(r2, r_res, "Operation was not deterministic, \n\n\n msg0: {clear_0}, msg1: {clear_1}, \n\n\nctxt0: {ctxt_0:?}, \n\n\nctxt1: {ctxt_1:?}\n\n\n");
     }
 }

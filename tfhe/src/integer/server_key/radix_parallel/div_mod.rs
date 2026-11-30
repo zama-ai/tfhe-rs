@@ -12,6 +12,20 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
+        // The long division (used by all parameters but 2_2) applies bivariate lookup tables
+        // to `3 * block + flags`: a clean message block and the sum of two boolean flags
+        let required_degree = 3 * (self.key.message_modulus.0 - 1) + 2;
+        let required_noise_level = 5;
+        assert!(
+            self.key.max_degree().get() >= required_degree
+                && self.key.max_noise_level.get() >= required_noise_level,
+            "Division does not support these parameters: it needs a max degree of at least \
+            {required_degree} and a max noise level of at least {required_noise_level}, \
+            got {} and {}",
+            self.key.max_degree().get(),
+            self.key.max_noise_level.get(),
+        );
+
         if T::IS_SIGNED {
             let n = SignedRadixCiphertext::from_blocks(numerator.blocks().to_vec());
             let d = SignedRadixCiphertext::from_blocks(divisor.blocks().to_vec());
@@ -815,36 +829,54 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
-        let mut tmp_numerator;
-        let mut tmp_divisor;
+        let (numerator, divisor) = self.clean_for_default_binary_op(numerator, divisor);
+        self.unchecked_div_rem_parallelized(&*numerator, &*divisor)
+    }
 
-        let (numerator, divisor) = match (
-            numerator.block_carries_are_empty(),
-            divisor.block_carries_are_empty(),
-        ) {
-            (true, true) => (numerator, divisor),
-            (true, false) => {
-                tmp_divisor = divisor.clone();
-                self.full_propagate_parallelized(&mut tmp_divisor);
-                (numerator, &tmp_divisor)
-            }
-            (false, true) => {
-                tmp_numerator = numerator.clone();
-                self.full_propagate_parallelized(&mut tmp_numerator);
-                (&tmp_numerator, divisor)
-            }
-            (false, false) => {
-                tmp_divisor = divisor.clone();
-                tmp_numerator = numerator.clone();
-                rayon::join(
-                    || self.full_propagate_parallelized(&mut tmp_numerator),
-                    || self.full_propagate_parallelized(&mut tmp_divisor),
-                );
-                (&tmp_numerator, &tmp_divisor)
-            }
-        };
-
-        self.unchecked_div_rem_parallelized(numerator, divisor)
+    /// Computes homomorphically the quotient and remainder of the division between two signed
+    /// ciphertexts, the quotient being rounded towards minus infinity (the remainder then has
+    /// the sign of the divisor).
+    ///
+    /// # Notes
+    ///
+    /// When the divisor is 0, the remainder will have the same value as the numerator, and the
+    /// quotient will be -1 if the numerator is >= 0, 0 otherwise.
+    ///
+    /// This behaviour should not be relied on.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use tfhe::integer::gen_keys_radix;
+    /// use tfhe::shortint::parameters::PARAM_MESSAGE_2_CARRY_2;
+    ///
+    /// // Generate the client key and the server key:
+    /// let num_blocks = 4;
+    /// let (cks, sks) = gen_keys_radix(PARAM_MESSAGE_2_CARRY_2, num_blocks);
+    ///
+    /// let msg1 = -97i8;
+    /// let msg2 = 14i8;
+    ///
+    /// let ct1 = cks.encrypt_signed(msg1);
+    /// let ct2 = cks.encrypt_signed(msg2);
+    ///
+    /// // Compute homomorphically the quotient and remainder:
+    /// let (q_res, r_res) = sks.div_rem_floor_parallelized(&ct1, &ct2);
+    ///
+    /// // Decrypt:
+    /// let q: i8 = cks.decrypt_signed(&q_res);
+    /// let r: i8 = cks.decrypt_signed(&r_res);
+    /// // -97 = -7 * 14 + 1
+    /// assert_eq!(q, -7);
+    /// assert_eq!(r, 1);
+    /// ```
+    pub fn div_rem_floor_parallelized(
+        &self,
+        numerator: &SignedRadixCiphertext,
+        divisor: &SignedRadixCiphertext,
+    ) -> (SignedRadixCiphertext, SignedRadixCiphertext) {
+        let (numerator, divisor) = self.clean_for_default_binary_op(numerator, divisor);
+        self.unchecked_div_rem_floor_parallelized(&numerator, &divisor)
     }
 
     //======================================================================
@@ -871,33 +903,8 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
-        let mut tmp_divisor;
-
-        let (numerator, divisor) = match (
-            numerator.block_carries_are_empty(),
-            divisor.block_carries_are_empty(),
-        ) {
-            (true, true) => (numerator, divisor),
-            (true, false) => {
-                tmp_divisor = divisor.clone();
-                self.full_propagate_parallelized(&mut tmp_divisor);
-                (numerator, &tmp_divisor)
-            }
-            (false, true) => {
-                self.full_propagate_parallelized(numerator);
-                (numerator, divisor)
-            }
-            (false, false) => {
-                tmp_divisor = divisor.clone();
-                rayon::join(
-                    || self.full_propagate_parallelized(numerator),
-                    || self.full_propagate_parallelized(&mut tmp_divisor),
-                );
-                (numerator, &tmp_divisor)
-            }
-        };
-
-        let (q, _r) = self.unchecked_div_rem_parallelized(numerator, divisor);
+        let divisor = self.clean_for_default_binary_assign_op(numerator, divisor);
+        let (q, _r) = self.unchecked_div_rem_parallelized(numerator, &*divisor);
         *numerator = q;
     }
 
@@ -962,33 +969,8 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
-        let mut tmp_divisor;
-
-        let (numerator, divisor) = match (
-            numerator.block_carries_are_empty(),
-            divisor.block_carries_are_empty(),
-        ) {
-            (true, true) => (numerator, divisor),
-            (true, false) => {
-                tmp_divisor = divisor.clone();
-                self.full_propagate_parallelized(&mut tmp_divisor);
-                (numerator, &tmp_divisor)
-            }
-            (false, true) => {
-                self.full_propagate_parallelized(numerator);
-                (numerator, divisor)
-            }
-            (false, false) => {
-                tmp_divisor = divisor.clone();
-                rayon::join(
-                    || self.full_propagate_parallelized(numerator),
-                    || self.full_propagate_parallelized(&mut tmp_divisor),
-                );
-                (numerator, &tmp_divisor)
-            }
-        };
-
-        let (_q, r) = self.unchecked_div_rem_parallelized(numerator, divisor);
+        let divisor = self.clean_for_default_binary_assign_op(numerator, divisor);
+        let (_q, r) = self.unchecked_div_rem_parallelized(numerator, &*divisor);
         *numerator = r;
     }
 
@@ -1069,8 +1051,9 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
+        let (numerator, divisor) = self.clean_for_default_binary_op(numerator, divisor);
         let ((q, r), div_by_0) = rayon::join(
-            || self.div_rem_parallelized(numerator, divisor),
+            || self.unchecked_div_rem_parallelized(&*numerator, &*divisor),
             || self.are_all_blocks_zero(divisor.blocks()),
         );
 
@@ -1114,8 +1097,9 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
+        let (numerator, divisor) = self.clean_for_default_binary_op(numerator, divisor);
         let (q, div_by_0) = rayon::join(
-            || self.div_parallelized(numerator, divisor),
+            || self.unchecked_div_parallelized(&*numerator, &*divisor),
             || self.are_all_blocks_zero(divisor.blocks()),
         );
 
@@ -1159,8 +1143,9 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
+        let (numerator, divisor) = self.clean_for_default_binary_op(numerator, divisor);
         let (r, rem_by_0) = rayon::join(
-            || self.rem_parallelized(numerator, divisor),
+            || self.unchecked_rem_parallelized(&*numerator, &*divisor),
             || self.are_all_blocks_zero(divisor.blocks()),
         );
 

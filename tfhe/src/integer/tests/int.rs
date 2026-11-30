@@ -124,6 +124,37 @@ impl Int {
         (self.wrapping_mul(other), overflowed)
     }
 
+    /// Quotient (truncated towards zero) and remainder: `MIN / -1` wraps to `MIN`, with a zero
+    /// remainder. For a zero divisor this is the FHE division's result: -1 for a numerator
+    /// >= 0, 1 otherwise, and the numerator.
+    pub(crate) fn div_rem(self, other: Self) -> (Self, Self) {
+        self.assert_same_width(other);
+        if other.value == 0 {
+            let quotient = if self.value >= 0 { -1 } else { 1 };
+            return (Self::new(quotient, self.bits), self);
+        }
+        (
+            Self::new(self.value / other.value, self.bits),
+            Self::new(self.value % other.value, self.bits),
+        )
+    }
+
+    /// Quotient rounded towards minus infinity and remainder (of the divisor's sign): the
+    /// truncated [`Self::div_rem`] minus one and plus the divisor when the remainder is not
+    /// zero and its sign differs from the divisor's. The FHE floor division does the same,
+    /// zero divisor included: -1 for a numerator >= 0, 0 otherwise, and the numerator.
+    pub(crate) fn div_rem_floor(self, other: Self) -> (Self, Self) {
+        let (quotient, remainder) = self.div_rem(other);
+        if remainder.value != 0 && (remainder.value < 0) != (other.value < 0) {
+            (
+                Self::new(quotient.value - 1, self.bits),
+                Self::new(remainder.value + other.value, self.bits),
+            )
+        } else {
+            (quotient, remainder)
+        }
+    }
+
     pub(crate) fn wrapping_neg(self) -> Self {
         Self::new(self.value.wrapping_neg(), self.bits)
     }
