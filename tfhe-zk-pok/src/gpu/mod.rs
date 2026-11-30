@@ -185,11 +185,17 @@ pub fn zp_to_cuda_scalar(zp: &Zp) -> CudaScalar {
 /// # Panics
 ///
 /// - If `gpu_index >= number of available GPUs`.
-/// - If `bases` and `scalars` have different lengths (checked inside the backend).
+/// - If `bases` and `scalars` have different lengths.
 /// - If the GPU MSM call fails.
 #[must_use]
 pub fn g1_msm_gpu(bases: &[G1Affine], scalars: &[Zp], gpu_index: u32) -> G1 {
     use crate::curve_446::g1::G1Projective;
+
+    assert_eq!(
+        bases.len(),
+        scalars.len(),
+        "g1_msm_gpu: bases and scalars must have the same length"
+    );
 
     // Convert points to zk-cuda-backend format (normal form)
     let gpu_bases: Vec<_> = bases
@@ -240,12 +246,18 @@ pub fn g1_msm_gpu(bases: &[G1Affine], scalars: &[Zp], gpu_index: u32) -> G1 {
 /// # Panics
 ///
 /// - If `gpu_index >= number of available GPUs`.
-/// - If `bases` and `scalars` have different lengths (checked inside the backend).
+/// - If `bases` and `scalars` have different lengths.
 /// - If the GPU MSM call fails.
 #[must_use]
 pub fn g2_msm_gpu(bases: &[G2Affine], scalars: &[Zp], gpu_index: u32) -> G2 {
     use crate::curve_446::g2::G2Projective;
     use ark_ec::AffineRepr;
+
+    assert_eq!(
+        bases.len(),
+        scalars.len(),
+        "g2_msm_gpu: bases and scalars must have the same length"
+    );
 
     // Convert points to zk-cuda-backend format (normal form)
     let gpu_bases: Vec<_> = bases
