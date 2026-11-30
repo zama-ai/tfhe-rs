@@ -109,6 +109,21 @@ impl Int {
         self.overflowing_scalar_sub(other)
     }
 
+    pub(crate) fn wrapping_mul(self, other: Self) -> Self {
+        self.assert_same_width(other);
+        Self::new(self.value.wrapping_mul(other.value), self.bits)
+    }
+
+    pub(crate) fn overflowing_mul(self, other: Self) -> (Self, bool) {
+        self.assert_same_width(other);
+        // An i128 overflow means the exact product fits no width the model supports
+        let overflowed = self
+            .value
+            .checked_mul(other.value)
+            .is_none_or(|exact| !Self::value_range(self.bits).contains(&exact));
+        (self.wrapping_mul(other), overflowed)
+    }
+
     pub(crate) fn wrapping_neg(self) -> Self {
         Self::new(self.value.wrapping_neg(), self.bits)
     }

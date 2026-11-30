@@ -140,7 +140,6 @@ pub(crate) enum OpCost {
     #[default]
     Linear,
     /// About quadratic: multiplications, divisions by a clear.
-    #[expect(dead_code, reason = "multiplications are not on the harness yet")]
     Quadratic,
     /// The encrypted divisions: quadratic too, but far slower.
     Division,
@@ -455,7 +454,6 @@ where
     /// How costly the operation is, which decides the block counts the profile tests it on.
     ///
     /// Replaces the sizes of [`Self::input_sizes`].
-    #[expect(dead_code, reason = "multiplications are not on the harness yet")]
     pub(crate) fn cost(&mut self, cost: OpCost) -> &mut Self {
         self.sizes = RadixInputSizeSelection::FromCost(cost);
         self

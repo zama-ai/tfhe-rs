@@ -1,8 +1,8 @@
 //! Pre-harness versions of the signed default operation tests still used by the GPU backend.
 //!
-//! FIXME(gpu): the CPU tests for these operations moved to `radix_parallel::test_harness`
-//! (see `radix_parallel::tests_signed::test_scalar_shift`, `test_scalar_rotate`,
-//! `test_shift`, `test_rotate`, `test_add`, `test_scalar_add`, `test_sub`, `test_scalar_sub`,
+//! FIXME(gpu): the CPU tests for these operations moved to `radix_parallel::test_harness` (see
+//! `radix_parallel::tests_signed::test_scalar_shift`, `test_scalar_rotate`, `test_shift`,
+//! `test_rotate`, `test_add`, `test_scalar_add`, `test_sub`, `test_scalar_sub`, `test_mul`,
 //! `test_neg`, `test_comparison`, `test_scalar_comparison`, `test_bitwise_op`,
 //! `test_scalar_bitwise_op` and `test_cmux`), which also exercises inputs at the maximum degree and
 //! noise level. The GPU full propagation cannot take blocks at the maximum degree yet. The
@@ -23,7 +23,7 @@ use crate::integer::keycache::KEY_CACHE;
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
 use crate::integer::server_key::radix_parallel::tests_signed::{
     random_non_zero_value, rotate_left_helper, rotate_right_helper, signed_add_under_modulus,
-    signed_left_shift_under_modulus, signed_neg_under_modulus,
+    signed_left_shift_under_modulus, signed_mul_under_modulus, signed_neg_under_modulus,
     signed_overflowing_add_under_modulus, signed_overflowing_sub_under_modulus,
     signed_right_shift_under_modulus, signed_sub_under_modulus,
 };
@@ -2368,5 +2368,59 @@ pub(crate) fn legacy_signed_default_scalar_minmax_test<P, T, ClearF, Scalar>(
 
         let expected_result = clear_fn(clear_0, clear_1);
         assert_eq!(decrypted_result, expected_result);
+    }
+}
+
+pub(crate) fn legacy_signed_default_mul_test<P, T>(param: P, mut executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<
+        (&'a SignedRadixCiphertext, &'a SignedRadixCiphertext),
+        SignedRadixCiphertext,
+    >,
+{
+    let param = param.into();
+    let nb_tests_smaller = nb_tests_smaller_for_params(param);
+    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
+    let cks = RadixClientKey::from((cks, NB_CTXT));
+
+    sks.set_deterministic_pbs_execution(true);
+    let sks = Arc::new(sks);
+
+    let mut rng = rand::thread_rng();
+
+    // message_modulus^vec_length
+    let modulus = (cks.parameters().message_modulus().0.pow(NB_CTXT as u32) / 2) as i64;
+
+    executor.setup(&cks, sks);
+
+    let mut clear;
+
+    for _ in 0..nb_tests_smaller {
+        let clear_0 = rng.gen::<i64>() % modulus;
+        let clear_1 = rng.gen::<i64>() % modulus;
+
+        let ctxt_0 = cks.encrypt_signed(clear_0);
+        let ctxt_1 = cks.encrypt_signed(clear_1);
+
+        let mut ct_res = executor.execute((&ctxt_0, &ctxt_1));
+        let tmp_ct = executor.execute((&ctxt_0, &ctxt_1));
+        assert!(ct_res.block_carries_are_empty());
+        assert_eq!(ct_res, tmp_ct);
+        assert_eq!(ct_res, tmp_ct, "Failed determinism check, \n\n\n msg0: {clear_0}, msg1: {clear_1}, \n\n\nctxt0: {ctxt_0:?}, \n\n\nctxt1: {ctxt_1:?}\n\n\n");
+
+        clear = signed_mul_under_modulus(clear_0, clear_1, modulus);
+
+        // mul multiple times to raise the degree
+        for _ in 0..nb_tests_smaller {
+            ct_res = executor.execute((&ct_res, &ctxt_0));
+            assert!(ct_res.block_carries_are_empty());
+            clear = signed_mul_under_modulus(clear, clear_0, modulus);
+
+            let dec_res: i64 = cks.decrypt_signed(&ct_res);
+
+            // println!("clear = {}, dec_res = {}", clear, dec_res);
+            assert_eq!(clear, dec_res);
+        }
     }
 }

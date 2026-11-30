@@ -1,11 +1,11 @@
 //! Pre-harness versions of the default operation tests still used by the GPU backend.
 //!
-//! FIXME(gpu): the CPU tests for these operations moved to
-//! `radix_parallel::test_harness` (see `radix_parallel::tests_unsigned::test_add`,
-//! `test_scalar_add`, `test_sub`, `test_scalar_sub`, `test_scalar_shift`, `test_scalar_rotate`,
-//! `test_shift`, `test_rotate`, `test_sum`, `test_neg`, `test_comparison`,
-//! `test_scalar_comparison`, `test_bitwise_op`, `test_scalar_bitwise_op` and `test_cmux`),
-//! which also exercises inputs at the maximum degree and noise level.
+//! FIXME(gpu): the CPU tests for these operations moved to `radix_parallel::test_harness` (see
+//! `radix_parallel::tests_unsigned::test_add`, `test_scalar_add`, `test_sub`, `test_scalar_sub`,
+//! `test_mul`, `test_scalar_shift`, `test_scalar_rotate`, `test_shift`, `test_rotate`, `test_sum`,
+//! `test_neg`, `test_comparison`, `test_scalar_comparison`, `test_bitwise_op`,
+//! `test_scalar_bitwise_op` and `test_cmux`), which also exercises inputs at the maximum degree and
+//! noise level.
 //! The GPU full propagation cannot take blocks at the maximum degree yet.
 //!
 //! The rotations by an encrypted amount also differ: the CPU reduces the amount modulo the
@@ -2245,5 +2245,72 @@ pub(crate) fn legacy_default_scalar_minmax_test<P, T, ClearF, Scalar>(
 
         let expected_result = clear_fn(clear_0, clear_1);
         assert_eq!(decrypted_result, expected_result);
+    }
+}
+
+pub(crate) fn legacy_default_mul_test<P, T>(param: P, mut executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, &'a RadixCiphertext), RadixCiphertext>,
+{
+    let param = param.into();
+    let nb_tests_smaller = nb_tests_smaller_for_params(param);
+    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
+    let cks = RadixClientKey::from((cks, NB_CTXT));
+
+    sks.set_deterministic_pbs_execution(true);
+    let sks = Arc::new(sks);
+
+    let mut rng = rand::thread_rng();
+
+    // message_modulus^vec_length
+    let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
+
+    executor.setup(&cks, sks.clone());
+
+    for _ in 0..nb_tests_smaller {
+        let clear1 = rng.gen::<u64>() % modulus;
+        let clear2 = rng.gen::<u64>() % modulus;
+
+        let ctxt_1 = cks.encrypt(clear1);
+        let ctxt_2 = cks.encrypt(clear2);
+
+        let mut res = ctxt_1.clone();
+        let mut clear = clear1;
+
+        res = executor.execute((&res, &ctxt_2));
+        assert!(res.block_carries_are_empty());
+        for _ in 0..nb_tests_smaller {
+            let tmp = executor.execute((&res, &ctxt_2));
+            res = executor.execute((&res, &ctxt_2));
+            assert!(res.block_carries_are_empty());
+            assert_eq!(res, tmp);
+            assert_eq!(res, tmp, "Failed determinism check, \n\n\n msg0: {clear1}, msg1: {clear2}, \n\n\nctxt0: {ctxt_1:?}, \n\n\nctxt1: {ctxt_2:?}\n\n\n");
+            clear = (clear * clear2) % modulus;
+        }
+        let dec: u64 = cks.decrypt(&res);
+
+        clear = (clear * clear2) % modulus;
+
+        assert_eq!(clear, dec);
+    }
+
+    {
+        // test x * y and y * x
+        // where y encrypts a boolean value
+        let clear1 = rng.gen::<u64>() % modulus;
+        let clear2 = rng.gen_range(0u64..=1);
+
+        let ctxt_1 = cks.encrypt(clear1);
+        let ctxt_2: RadixCiphertext = sks.create_trivial_radix(clear2, ctxt_1.blocks.len());
+        assert!(ctxt_2.holds_boolean_value());
+
+        let res = executor.execute((&ctxt_1, &ctxt_2));
+        let dec: u64 = cks.decrypt(&res);
+        assert_eq!(dec, clear1 * clear2);
+
+        let res = executor.execute((&ctxt_2, &ctxt_1));
+        let dec: u64 = cks.decrypt(&res);
+        assert_eq!(dec, clear1 * clear2);
     }
 }
