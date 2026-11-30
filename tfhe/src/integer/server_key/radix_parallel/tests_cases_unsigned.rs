@@ -465,42 +465,6 @@ where
 // Default Scalar Tests
 //=============================================================================
 
-pub(crate) fn default_scalar_mul_test<P, T>(param: P, mut executor: T)
-where
-    P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, u64), RadixCiphertext>,
-{
-    let param = param.into();
-    let nb_tests_smaller = nb_tests_smaller_for_params(param);
-    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
-    let cks = RadixClientKey::from((cks, NB_CTXT));
-
-    sks.set_deterministic_pbs_execution(true);
-    let sks = Arc::new(sks);
-    let mut rng = rand::thread_rng();
-
-    // message_modulus^vec_length
-    let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
-
-    executor.setup(&cks, sks);
-
-    for _ in 0..nb_tests_smaller {
-        let clear = rng.gen::<u64>() % modulus;
-        let scalar = rng.gen::<u64>() % modulus;
-
-        let ct = cks.encrypt(clear);
-
-        // scalar mul
-        let ct_res = executor.execute((&ct, scalar));
-        let tmp = executor.execute((&ct, scalar));
-        assert!(ct_res.block_carries_are_empty());
-        assert_eq!(ct_res, tmp);
-
-        let dec_res: u64 = cks.decrypt(&ct_res);
-        assert_eq!((clear * scalar) % modulus, dec_res);
-    }
-}
-
 pub(crate) fn default_scalar_mul_u128_fix_non_reg_test<P, T>(param: P, mut executor: T)
 where
     P: Into<TestParameters>,

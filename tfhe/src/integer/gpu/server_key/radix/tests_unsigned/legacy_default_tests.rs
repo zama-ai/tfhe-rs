@@ -2,10 +2,10 @@
 //!
 //! FIXME(gpu): the CPU tests for these operations moved to `radix_parallel::test_harness` (see
 //! `radix_parallel::tests_unsigned::test_add`, `test_scalar_add`, `test_sub`, `test_scalar_sub`,
-//! `test_mul`, `test_scalar_shift`, `test_scalar_rotate`, `test_shift`, `test_rotate`, `test_sum`,
-//! `test_neg`, `test_comparison`, `test_scalar_comparison`, `test_bitwise_op`,
-//! `test_scalar_bitwise_op` and `test_cmux`), which also exercises inputs at the maximum degree and
-//! noise level.
+//! `test_mul`, `test_scalar_mul`, `test_scalar_shift`, `test_scalar_rotate`, `test_shift`,
+//! `test_rotate`, `test_sum`, `test_neg`, `test_comparison`, `test_scalar_comparison`,
+//! `test_bitwise_op`, `test_scalar_bitwise_op` and `test_cmux`), which also exercises inputs at the
+//! maximum degree and noise level.
 //! The GPU full propagation cannot take blocks at the maximum degree yet.
 //!
 //! The rotations by an encrypted amount also differ: the CPU reduces the amount modulo the
@@ -2312,5 +2312,41 @@ where
         let res = executor.execute((&ctxt_2, &ctxt_1));
         let dec: u64 = cks.decrypt(&res);
         assert_eq!(dec, clear1 * clear2);
+    }
+}
+
+pub(crate) fn legacy_default_scalar_mul_test<P, T>(param: P, mut executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, u64), RadixCiphertext>,
+{
+    let param = param.into();
+    let nb_tests_smaller = nb_tests_smaller_for_params(param);
+    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
+    let cks = RadixClientKey::from((cks, NB_CTXT));
+
+    sks.set_deterministic_pbs_execution(true);
+    let sks = Arc::new(sks);
+    let mut rng = rand::thread_rng();
+
+    // message_modulus^vec_length
+    let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
+
+    executor.setup(&cks, sks);
+
+    for _ in 0..nb_tests_smaller {
+        let clear = rng.gen::<u64>() % modulus;
+        let scalar = rng.gen::<u64>() % modulus;
+
+        let ct = cks.encrypt(clear);
+
+        // scalar mul
+        let ct_res = executor.execute((&ct, scalar));
+        let tmp = executor.execute((&ct, scalar));
+        assert!(ct_res.block_carries_are_empty());
+        assert_eq!(ct_res, tmp);
+
+        let dec_res: u64 = cks.decrypt(&ct_res);
+        assert_eq!((clear * scalar) % modulus, dec_res);
     }
 }

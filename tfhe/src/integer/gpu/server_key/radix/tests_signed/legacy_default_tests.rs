@@ -3,7 +3,7 @@
 //! FIXME(gpu): the CPU tests for these operations moved to `radix_parallel::test_harness` (see
 //! `radix_parallel::tests_signed::test_scalar_shift`, `test_scalar_rotate`, `test_shift`,
 //! `test_rotate`, `test_add`, `test_scalar_add`, `test_sub`, `test_scalar_sub`, `test_mul`,
-//! `test_neg`, `test_comparison`, `test_scalar_comparison`, `test_bitwise_op`,
+//! `test_scalar_mul`, `test_neg`, `test_comparison`, `test_scalar_comparison`, `test_bitwise_op`,
 //! `test_scalar_bitwise_op` and `test_cmux`), which also exercises inputs at the maximum degree and
 //! noise level. The GPU full propagation cannot take blocks at the maximum degree yet. The
 //! overflowing scalar tests also cover scalars that fit the radix blocks but not the signed range,
