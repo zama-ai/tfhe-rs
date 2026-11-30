@@ -3,9 +3,10 @@
 //! FIXME(gpu): the CPU tests for these operations moved to `radix_parallel::test_harness` (see
 //! `radix_parallel::tests_unsigned::test_add`, `test_scalar_add`, `test_sub`, `test_scalar_sub`,
 //! `test_mul`, `test_scalar_mul`, `test_ilog2`, `test_count_zeros_ones`, `test_div_mod`,
-//! `test_scalar_shift`, `test_scalar_rotate`, `test_shift`, `test_rotate`, `test_sum`, `test_neg`,
-//! `test_comparison`, `test_scalar_comparison`, `test_bitwise_op`, `test_scalar_bitwise_op` and
-//! `test_cmux`), which also exercises inputs at the maximum degree and noise level.
+//! `test_scalar_div_mod`, `test_scalar_shift`, `test_scalar_rotate`, `test_shift`, `test_rotate`,
+//! `test_sum`, `test_neg`, `test_comparison`, `test_scalar_comparison`, `test_bitwise_op`,
+//! `test_scalar_bitwise_op` and `test_cmux`), which also exercises inputs at the maximum degree
+//! and noise level.
 //! The GPU full propagation cannot take blocks at the maximum degree yet.
 //!
 //! The rotations by an encrypted amount also differ: the CPU reduces the amount modulo the
@@ -3002,4 +3003,97 @@ where
         let r2 = executor.execute((&ctxt_0, &ctxt_1));
         assert_eq!(r2, r_res, "Operation was not deterministic, \n\n\n msg0: {clear_0}, msg1: {clear_1}, \n\n\nctxt0: {ctxt_0:?}, \n\n\nctxt1: {ctxt_1:?}\n\n\n");
     }
+}
+
+pub(crate) fn legacy_default_scalar_div_rem_test<P, T>(param: P, mut executor: T)
+where
+    P: Into<TestParameters>,
+    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, u64), (RadixCiphertext, RadixCiphertext)>
+        + std::panic::UnwindSafe,
+{
+    let param = param.into();
+    let nb_tests = nb_tests_for_params(param);
+    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
+
+    let num_block =
+        (32f64 / (cks.parameters().message_modulus().0 as f64).log(2.0)).ceil() as usize;
+
+    let cks = RadixClientKey::from((cks, num_block));
+    sks.set_deterministic_pbs_execution(true);
+    let sks = Arc::new(sks);
+
+    let mut rng = rand::thread_rng();
+
+    // message_modulus^vec_length
+    let modulus = cks.parameters().message_modulus().0.pow(num_block as u32);
+
+    executor.setup(&cks, sks.clone());
+
+    // the scalar is a u32, so the numerator must encrypt at least 32 bits
+    // to take the normal path of execution
+    assert!(modulus >= (1 << u32::BITS));
+
+    // hard-coded tests
+    // 10, 7, 14 are from the paper and should trigger different branches
+    // 16 is a power of two and should trigger the corresponding branch
+    let hard_coded_divisors: [u64; 4] = [10, 7, 14, 16];
+    for divisor in hard_coded_divisors {
+        let clear = rng.gen::<u64>() % modulus;
+        let ct = cks.encrypt(clear);
+
+        let (q, r) = executor.execute((&ct, divisor));
+
+        let q_res: u64 = cks.decrypt(&q);
+        let r_res: u64 = cks.decrypt(&r);
+        assert_eq!(q_res, clear / divisor);
+        assert_eq!(r_res, clear % divisor);
+    }
+
+    for _ in 0..nb_tests {
+        let clear = rng.gen::<u64>() % modulus;
+        let scalar = rng.gen_range(1u32..=u32::MAX) as u64;
+
+        let ct = cks.encrypt(clear);
+
+        {
+            let (q, r) = executor.execute((&ct, scalar));
+            let (q2, r2) = executor.execute((&ct, scalar));
+            assert!(q.block_carries_are_empty());
+            assert!(r.block_carries_are_empty());
+            assert_eq!(q, q2);
+            assert_eq!(q, q2, "Failed determinism check, \n\n\n msg: {clear}, scalar: {scalar}, \n\n\nctxt: {ct:?}\n\n\n");
+            assert_eq!(r, r2, "Failed determinism check, \n\n\n msg: {clear}, scalar: {scalar}, \n\n\nctxt: {ct:?}\n\n\n");
+
+            let q_res: u64 = cks.decrypt(&q);
+            let r_res: u64 = cks.decrypt(&r);
+            assert_eq!(q_res, clear / scalar);
+            assert_eq!(r_res, clear % scalar);
+        }
+
+        {
+            // Test when scalar is trivially bigger than the ct
+            let scalar = rng.gen_range(u32::MAX as u64 + 1..=u64::MAX);
+
+            let (q, r) = executor.execute((&ct, scalar));
+            let (q2, r2) = executor.execute((&ct, scalar));
+            assert!(q.block_carries_are_empty());
+            assert!(r.block_carries_are_empty());
+            assert_eq!(q, q2);
+            assert_eq!(q, q2, "Failed determinism check, \n\n\n msg: {clear}, scalar: {scalar}, \n\n\nctxt: {ct:?}\n\n\n");
+            assert_eq!(r, r2);
+            assert_eq!(r, r2, "Failed determinism check, \n\n\n msg: {clear}, scalar: {scalar}, \n\n\nctxt: {ct:?}\n\n\n");
+
+            let q_res: u64 = cks.decrypt(&q);
+            let r_res: u64 = cks.decrypt(&r);
+            assert_eq!(q_res, clear / scalar);
+            assert_eq!(r_res, clear % scalar);
+        }
+    }
+
+    // Do this test last, so we can move the executor into the closure
+    let result = std::panic::catch_unwind(move || {
+        let numerator = sks.create_trivial_radix(1, num_block);
+        executor.execute((&numerator, 0u64));
+    });
+    assert!(result.is_err(), "division by zero should panic");
 }

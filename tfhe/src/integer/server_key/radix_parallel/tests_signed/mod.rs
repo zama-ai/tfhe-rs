@@ -41,7 +41,6 @@ use crate::shortint::parameters::coverage_parameters::*;
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
 use itertools::{iproduct, izip};
-use rand::prelude::ThreadRng;
 use rand::Rng;
 
 //================================================================================
@@ -209,67 +208,6 @@ fn integer_signed_unchecked_scalar_div_rem_floor(param: impl Into<TestParameters
             signed_div_rem_floor_under_modulus(clear_lhs, clear_rhs, modulus);
         assert_eq!(q, expected_q);
         assert_eq!(r, expected_r);
-    }
-}
-
-//================================================================================
-//     Default Scalar Tests
-//================================================================================
-
-create_parameterized_test!(integer_signed_default_scalar_div_rem);
-
-fn integer_signed_default_scalar_div_rem(param: impl Into<TestParameters>) {
-    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
-    sks.set_deterministic_pbs_execution(true);
-
-    let mut rng = rand::thread_rng();
-
-    let modulus = (cks.parameters().message_modulus().0.pow(NB_CTXT as u32) / 2) as i64;
-
-    {
-        let clear_0 = rng.gen::<i64>() % modulus;
-        let ctxt_0 = cks.encrypt_signed_radix(clear_0, NB_CTXT);
-
-        let result = std::panic::catch_unwind(|| {
-            let _ = sks.signed_scalar_div_rem_parallelized(&ctxt_0, 0);
-        });
-        assert!(result.is_err(), "Division by zero did not panic");
-    }
-
-    let lhs_values = random_signed_value_under_modulus::<5>(&mut rng, modulus);
-    let rhs_values = random_non_zero_signed_value_under_modulus::<5>(&mut rng, modulus);
-
-    for (mut clear_lhs, clear_rhs) in iproduct!(lhs_values, rhs_values) {
-        let mut ctxt_0 = cks.encrypt_signed_radix(clear_lhs, NB_CTXT);
-
-        // Make the degree non-fresh
-        let offset = random_non_zero_value(&mut rng, modulus);
-        println!("offset: {offset}");
-        sks.unchecked_scalar_add_assign(&mut ctxt_0, offset);
-        clear_lhs = signed_add_under_modulus(clear_lhs, offset, modulus);
-        assert!(!ctxt_0.block_carries_are_empty());
-        let sanity_decryption: i64 = cks.decrypt_signed_radix(&ctxt_0);
-        assert_eq!(sanity_decryption, clear_lhs);
-
-        let (q_res, r_res) = sks.signed_scalar_div_rem_parallelized(&ctxt_0, clear_rhs);
-        let q: i64 = cks.decrypt_signed_radix(&q_res);
-        let r: i64 = cks.decrypt_signed_radix(&r_res);
-        let expected_q = signed_div_under_modulus(clear_lhs, clear_rhs, modulus);
-        let expected_r = signed_rem_under_modulus(clear_lhs, clear_rhs, modulus);
-        assert_eq!(
-            q, expected_q,
-            "Invalid quotient result for division, for {clear_lhs} / {clear_rhs}, \
-             Expected {expected_q}, got {q}"
-        );
-        assert_eq!(
-            r, expected_r,
-            "Invalid remainder result for division, for {clear_lhs} % {clear_rhs}, \
-             Expected {expected_r}, got {r}"
-        );
-
-        let (q2_res, r2_res) = sks.signed_scalar_div_rem_parallelized(&ctxt_0, clear_rhs);
-        assert_eq!(q2_res, q_res, "Failed determinism check, \n\n\n msg0: {clear_lhs}, msg1: {clear_rhs}, \n\n\nct0: {ctxt_0:?}, \n\n\nct1: {clear_rhs:?}\n\n\n");
-        assert_eq!(r2_res, r_res, "Failed determinism check, \n\n\n msg0: {clear_lhs}, msg1: {clear_rhs}, \n\n\nct0: {ctxt_0:?}, \n\n\nct1: {clear_rhs:?}\n\n\n");
     }
 }
 
@@ -624,7 +562,8 @@ pub(crate) fn create_iterator_of_signed_random_pairs(
     izip!(lhs_values, rhs_values)
 }
 
-pub(crate) fn random_non_zero_value(rng: &mut ThreadRng, modulus: i64) -> i64 {
+#[cfg(feature = "gpu")]
+pub(crate) fn random_non_zero_value(rng: &mut rand::rngs::ThreadRng, modulus: i64) -> i64 {
     loop {
         let value = rng.gen::<i64>() % modulus;
         if value != 0 {

@@ -263,6 +263,7 @@ pub(crate) fn choose_multiplier<T: Reciprocable>(
     let N = integer_bits;
 
     assert_ne!(divisor, T::ZERO, "attempt to divide by 0");
+    assert!(integer_bits >= 1, "cannot divide an integer of 0 bits");
     assert!(precision >= 1 && precision <= N);
 
     let d = T::DoublePrecision::cast_from(divisor);
@@ -445,6 +446,7 @@ impl ServerKey {
         assert_ne!(divisor, T::ZERO, "attempt to divide by 0");
 
         let numerator_bits = self.key.message_modulus.0.ilog2() * numerator.blocks.len() as u32;
+        assert!(numerator_bits > 0, "numerator cannot be an empty radix");
         assert!(
             T::BITS >= numerator_bits as usize,
             "The scalar divisor type must have a number of bits that is\
@@ -457,14 +459,20 @@ impl ServerKey {
         // If T and T::Unsigned have the same number of bits
         let absolute_divisor = T::Unsigned::cast_from(divisor.wrapping_abs());
 
-        if absolute_divisor == T::Unsigned::ONE {
-            // Strangely, the paper says: Issue q = d;
-            return if divisor < T::ZERO {
-                // quotient = -quotient;
-                self.neg_parallelized(numerator)
-            } else {
-                numerator.clone()
-            };
+        // Strangely, the paper says: Issue q = d;
+        if divisor == T::ONE {
+            return numerator.clone();
+        } else if divisor == -T::ONE {
+            // quotient = -quotient;
+            return self.neg_parallelized(numerator);
+        }
+
+        if numerator_bits == 1 {
+            // A 1 bit radix holds -1 or 0, and the divisor is now < -1 or > 1:
+            // trunc(-1 / divisor) = 0 and trunc(0 / divisor) = 0, the quotient is always 0.
+            //
+            // (choose_multiplier below also needs a precision of numerator_bits - 1 >= 1)
+            return self.create_trivial_zero_radix(numerator.blocks.len());
         }
 
         let chosen_multiplier =
@@ -626,13 +634,8 @@ impl ServerKey {
         T: SignedReciprocable + ScalarMultiplier,
         <<T as SignedReciprocable>::Unsigned as Reciprocable>::DoublePrecision: Send,
     {
-        if numerator.block_carries_are_empty() {
-            self.unchecked_signed_scalar_div_rem_parallelized(numerator, divisor)
-        } else {
-            let mut tmp = numerator.clone();
-            self.full_propagate_parallelized(&mut tmp);
-            self.unchecked_signed_scalar_div_rem_parallelized(&tmp, divisor)
-        }
+        let numerator = self.clean_for_default_op(numerator);
+        self.unchecked_signed_scalar_div_rem_parallelized(&numerator, divisor)
     }
 
     /// Computes the quotient of the division between
@@ -650,9 +653,7 @@ impl ServerKey {
         T: SignedReciprocable,
         <<T as SignedReciprocable>::Unsigned as Reciprocable>::DoublePrecision: Send,
     {
-        if !numerator.block_carries_are_empty() {
-            self.full_propagate_parallelized(numerator);
-        }
+        self.clean_inplace_for_default_op(numerator);
 
         *numerator = self.unchecked_signed_scalar_div_parallelized(numerator, divisor);
     }
@@ -711,9 +712,7 @@ impl ServerKey {
         T: SignedReciprocable + ScalarMultiplier,
         <<T as SignedReciprocable>::Unsigned as Reciprocable>::DoublePrecision: Send,
     {
-        if !numerator.block_carries_are_empty() {
-            self.full_propagate_parallelized(numerator);
-        }
+        self.clean_inplace_for_default_op(numerator);
 
         let remainder = self.unchecked_signed_scalar_rem_parallelized(numerator, divisor);
         *numerator = remainder;
@@ -733,6 +732,7 @@ impl ServerKey {
         assert_ne!(divisor, T::ZERO, "Cannot divide by zero");
 
         let numerator_bits = self.key.message_modulus.0.ilog2() * numerator.blocks.len() as u32;
+        assert!(numerator_bits > 0, "numerator cannot be an empty radix");
 
         if divisor < T::ZERO {
             //dsign = XSIGN(d
@@ -761,6 +761,13 @@ impl ServerKey {
             self.add_assign_parallelized(&mut q, &qsign);
 
             q
+        } else if numerator_bits == 1 {
+            // A 1 bit radix holds -1 or 0, and the divisor `d` is > 0 in this branch
+            // So `-1 / d` is in [-1, 0[ in real numbers, and `0 / d` is 0
+            // rounded towards minus infinity: -1 / d is -1, and 0 / d is 0
+            //
+            // (choose_multiplier below also needs a precision of numerator_bits - 1 >= 1)
+            numerator.clone()
         } else {
             let chosen_multiplier = choose_multiplier(
                 T::Unsigned::cast_from(divisor),
@@ -853,6 +860,55 @@ impl ServerKey {
         (quotient, remainder)
     }
 
+    /// Computes and returns the quotient of the division between
+    /// a signed ciphertext and a signed clear value.
+    ///
+    /// # Note
+    ///
+    /// - This division rounds the quotient towards minus infinity
+    /// - If you need both the quotient and remainder use
+    ///   [Self::signed_scalar_div_rem_floor_parallelized] instead.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the divisor is zero.
+    pub fn signed_scalar_div_floor_parallelized<T>(
+        &self,
+        numerator: &SignedRadixCiphertext,
+        divisor: T,
+    ) -> SignedRadixCiphertext
+    where
+        T: SignedReciprocable,
+        <<T as SignedReciprocable>::Unsigned as Reciprocable>::DoublePrecision: Send,
+    {
+        let numerator = self.clean_for_default_op(numerator);
+        self.unchecked_signed_scalar_div_floor_parallelized(&numerator, divisor)
+    }
+
+    /// Computes and returns the quotient and remainder of the division between
+    /// a signed ciphertext and a signed clear value.
+    ///
+    /// # Note
+    ///
+    /// - This division rounds the quotient towards minus infinity, the remainder has the sign of
+    ///   the divisor
+    ///
+    /// # Panics
+    ///
+    /// Panics if the divisor is zero.
+    pub fn signed_scalar_div_rem_floor_parallelized<T>(
+        &self,
+        numerator: &SignedRadixCiphertext,
+        divisor: T,
+    ) -> (SignedRadixCiphertext, SignedRadixCiphertext)
+    where
+        T: SignedReciprocable + ScalarMultiplier,
+        <<T as SignedReciprocable>::Unsigned as Reciprocable>::DoublePrecision: Send,
+    {
+        let numerator = self.clean_for_default_op(numerator);
+        self.unchecked_signed_scalar_div_rem_floor_parallelized(&numerator, divisor)
+    }
+
     pub fn unchecked_scalar_div_rem_parallelized<T>(
         &self,
         numerator: &RadixCiphertext,
@@ -918,9 +974,7 @@ impl ServerKey {
     where
         T: Reciprocable + DecomposableInto<u8>,
     {
-        if !numerator.block_carries_are_empty() {
-            self.full_propagate_parallelized(numerator);
-        }
+        self.clean_inplace_for_default_op(numerator);
 
         *numerator = self.unchecked_scalar_div_parallelized(numerator, divisor);
     }

@@ -134,8 +134,8 @@ impl Int {
             return (Self::new(quotient, self.bits), self);
         }
         (
-            Self::new(self.value / other.value, self.bits),
-            Self::new(self.value % other.value, self.bits),
+            Self::new(self.value.wrapping_div(other.value), self.bits),
+            Self::new(self.value.wrapping_rem(other.value), self.bits),
         )
     }
 

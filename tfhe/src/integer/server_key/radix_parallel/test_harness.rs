@@ -412,6 +412,9 @@ impl RadixInputSize {
 /// Builder of the hardcoded cases of a test, for one input size.
 type FixedCaseFn<ClearInput> = Box<dyn Fn(RadixInputSize, &TestContext) -> Vec<ClearInput>>;
 
+/// Whether the operation accepts some clear inputs, see [`TestBuilder::valid_inputs`].
+type ValidInputsFn<ClearInput> = Box<dyn Fn(&ClearInput) -> bool>;
+
 /// The sizes a [`TestBuilder`] runs its cases on.
 enum RadixInputSizeSelection {
     /// The block counts the [`TestProfile`] gives for an operation of this cost.
@@ -435,6 +438,7 @@ pub(crate) struct TestBuilder<'a, ClearInput> {
     /// Hardcoded cases, built per input size since edge values depend on the radix
     /// width (and, for vector inputs, on the number of elements).
     fixed_cases: Vec<FixedCaseFn<ClearInput>>,
+    valid_inputs: ValidInputsFn<ClearInput>,
 }
 
 impl<'a, ClearInput> TestBuilder<'a, ClearInput>
@@ -448,6 +452,7 @@ where
             sizes: RadixInputSizeSelection::FromCost(OpCost::default()),
             n_random: None,
             fixed_cases: vec![],
+            valid_inputs: Box::new(|_| true),
         }
     }
 
@@ -498,11 +503,29 @@ where
         self
     }
 
+    /// Restricts the cases to the clear inputs for which `f` holds, for operations rejecting
+    /// some inputs by design (e.g. a scalar division by zero panics): fixed cases are
+    /// filtered out, random cases drawn again.
+    pub(crate) fn valid_inputs(&mut self, f: impl Fn(&ClearInput) -> bool + 'static) -> &mut Self {
+        self.valid_inputs = Box::new(f);
+        self
+    }
+
     fn fixed_cases_for(&self, input_size: RadixInputSize) -> Vec<ClearInput> {
         self.fixed_cases
             .iter()
             .flat_map(|f| f(input_size, self.ctx))
+            .filter(|clear_inputs| (self.valid_inputs)(clear_inputs))
             .collect()
+    }
+
+    fn random_case(&self, rng: &mut StdRng, input_size: RadixInputSize) -> ClearInput {
+        loop {
+            let clear_inputs = ClearInput::generate_random(rng, input_size, self.ctx);
+            if (self.valid_inputs)(&clear_inputs) {
+                return clear_inputs;
+            }
+        }
     }
 
     /// Runs every case with `executor` and panics with the report if any failed.
@@ -540,7 +563,7 @@ where
 
             // Fixed cases and random cases with clean inputs
             let randoms: Vec<ClearInput> = (0..n_random)
-                .map(|_| ClearInput::generate_random(&mut rng, input_size, ctx))
+                .map(|_| self.random_case(&mut rng, input_size))
                 .collect();
             for clear_inputs in fixed_cases.iter().cloned().chain(randoms) {
                 runner.run(
@@ -555,7 +578,7 @@ where
             // are the edge case (the HLAPI serves clean ciphertexts), so one random case per
             // combination is enough; fixed cases only run with clean inputs.
             for states in <ClearInput::Input as TestInput>::State::all_combinations() {
-                let clear_inputs = ClearInput::generate_random(&mut rng, input_size, ctx);
+                let clear_inputs = self.random_case(&mut rng, input_size);
                 runner.run(input_size, clear_inputs, states, &mut rng);
             }
         }
