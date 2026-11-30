@@ -1064,34 +1064,6 @@ define_scalar_rotate_shifts!(
     ),
 );
 
-#[cfg(feature = "extended-types")]
-define_scalar_rotate_shifts!(
-    (super::FheInt24, u8, u16, u32, u64, u128),
-    (super::FheInt40, u8, u16, u32, u64, u128),
-    (super::FheInt48, u8, u16, u32, u64, u128),
-    (super::FheInt56, u8, u16, u32, u64, u128),
-    (super::FheInt72, u8, u16, u32, u64, u128),
-    (super::FheInt80, u8, u16, u32, u64, u128),
-    (super::FheInt88, u8, u16, u32, u64, u128),
-    (super::FheInt96, u8, u16, u32, u64, u128),
-    (super::FheInt104, u8, u16, u32, u64, u128),
-    (super::FheInt112, u8, u16, u32, u64, u128),
-    (super::FheInt120, u8, u16, u32, u64, u128),
-    (super::FheInt136, u8, u16, u32, u64, u128, U256),
-    (super::FheInt144, u8, u16, u32, u64, u128, U256),
-    (super::FheInt152, u8, u16, u32, u64, u128, U256),
-    (super::FheInt168, u8, u16, u32, u64, u128, U256),
-    (super::FheInt176, u8, u16, u32, u64, u128, U256),
-    (super::FheInt184, u8, u16, u32, u64, u128, U256),
-    (super::FheInt192, u8, u16, u32, u64, u128, U256),
-    (super::FheInt200, u8, u16, u32, u64, u128, U256),
-    (super::FheInt208, u8, u16, u32, u64, u128, U256),
-    (super::FheInt216, u8, u16, u32, u64, u128, U256),
-    (super::FheInt224, u8, u16, u32, u64, u128, U256),
-    (super::FheInt232, u8, u16, u32, u64, u128, U256),
-    (super::FheInt240, u8, u16, u32, u64, u128, U256),
-    (super::FheInt248, u8, u16, u32, u64, u128, U256),
-);
 macro_rules! define_scalar_ops {
     (
         $(
@@ -2075,33 +2047,4 @@ define_scalar_ops!(
     (super::FheInt512, I512),
     (super::FheInt1024, I1024),
     (super::FheInt2048, I2048),
-);
-
-#[cfg(feature = "extended-types")]
-define_scalar_ops!(
-    (super::FheInt24, i32),
-    (super::FheInt40, i64),
-    (super::FheInt48, i64),
-    (super::FheInt56, i64),
-    (super::FheInt72, i128),
-    (super::FheInt80, i128),
-    (super::FheInt88, i128),
-    (super::FheInt96, i128),
-    (super::FheInt104, i128),
-    (super::FheInt112, i128),
-    (super::FheInt120, i128),
-    (super::FheInt136, I256),
-    (super::FheInt144, I256),
-    (super::FheInt152, I256),
-    (super::FheInt168, I256),
-    (super::FheInt176, I256),
-    (super::FheInt184, I256),
-    (super::FheInt192, I256),
-    (super::FheInt200, I256),
-    (super::FheInt208, I256),
-    (super::FheInt216, I256),
-    (super::FheInt224, I256),
-    (super::FheInt232, I256),
-    (super::FheInt240, I256),
-    (super::FheInt248, I256),
 );

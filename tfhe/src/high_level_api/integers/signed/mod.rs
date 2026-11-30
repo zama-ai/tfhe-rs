@@ -29,11 +29,3 @@ expand_pub_use_fhe_type!(
         FheInt64,FheInt128, FheInt160, FheInt256, FheInt512, FheInt1024, FheInt2048
     };
 );
-#[cfg(feature = "extended-types")]
-expand_pub_use_fhe_type!(
-    pub use static_{
-        FheInt24, FheInt40, FheInt48, FheInt56, FheInt72, FheInt80, FheInt88, FheInt96, FheInt104,
-        FheInt112, FheInt120, FheInt136, FheInt144, FheInt152, FheInt168, FheInt176, FheInt184,
-        FheInt192, FheInt200, FheInt208, FheInt216, FheInt224, FheInt232, FheInt240, FheInt248
-    };
-);

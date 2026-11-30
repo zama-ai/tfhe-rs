@@ -155,32 +155,3 @@ impl_fused_mul_divs!(
     (super::FheUint512, super::FheUint1024, U512, U1024),
     (super::FheUint1024, super::FheUint2048, U1024, U2048),
 );
-
-#[cfg(feature = "extended-types")]
-impl_fused_mul_divs!(
-    (super::FheUint24, super::FheUint64, u32, u64),
-    (super::FheUint40, super::FheUint128, u64, u128),
-    (super::FheUint48, super::FheUint128, u64, u128),
-    (super::FheUint56, super::FheUint128, u64, u128),
-    (super::FheUint72, super::FheUint256, u128, U256),
-    (super::FheUint80, super::FheUint256, u128, U256),
-    (super::FheUint88, super::FheUint256, u128, U256),
-    (super::FheUint96, super::FheUint256, u128, U256),
-    (super::FheUint104, super::FheUint256, u128, U256),
-    (super::FheUint112, super::FheUint256, u128, U256),
-    (super::FheUint120, super::FheUint256, u128, U256),
-    (super::FheUint136, super::FheUint512, U256, U512),
-    (super::FheUint144, super::FheUint512, U256, U512),
-    (super::FheUint152, super::FheUint512, U256, U512),
-    (super::FheUint168, super::FheUint512, U256, U512),
-    (super::FheUint176, super::FheUint512, U256, U512),
-    (super::FheUint184, super::FheUint512, U256, U512),
-    (super::FheUint192, super::FheUint512, U256, U512),
-    (super::FheUint200, super::FheUint512, U256, U512),
-    (super::FheUint208, super::FheUint512, U256, U512),
-    (super::FheUint216, super::FheUint512, U256, U512),
-    (super::FheUint224, super::FheUint512, U256, U512),
-    (super::FheUint232, super::FheUint512, U256, U512),
-    (super::FheUint240, super::FheUint512, U256, U512),
-    (super::FheUint248, super::FheUint512, U256, U512),
-);
