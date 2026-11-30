@@ -60,7 +60,4 @@ This crate provides 4 kinds of data types. Each kind is enabled by activating th
 | --------- | ---------------- | --------------------------- |
 | ShortInts | `shortint`       | Short integers              |
 | Integers  | `integer`        | Arbitrary-sized integers    |
-| Integers+ | `extended-types` | Non-standard sized integers |
 | Strings   | `strings`        | ASCII strings               |
-
-The `Integers+` kind refers to types which have non-standard bit-width like `FheUint24` for example. Having more granular types can allow to improve performance. The feature is not enabled by default to avoid very long compile times if users don't need the extended-types.
