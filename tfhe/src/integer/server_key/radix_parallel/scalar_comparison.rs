@@ -572,15 +572,8 @@ impl ServerKey {
         T: IntegerRadixCiphertext,
         Scalar: DecomposableInto<u64>,
     {
-        let mut tmp_lhs;
-        let lhs = if lhs.block_carries_are_empty() {
-            lhs
-        } else {
-            tmp_lhs = lhs.clone();
-            self.full_propagate_parallelized(&mut tmp_lhs);
-            &tmp_lhs
-        };
-        self.unchecked_scalar_eq_parallelized(lhs, rhs)
+        let lhs = self.clean_for_default_op(lhs);
+        self.unchecked_scalar_eq_parallelized(&*lhs, rhs)
     }
 
     pub fn scalar_ne_parallelized<T, Scalar>(&self, lhs: &T, rhs: Scalar) -> BooleanBlock
@@ -588,15 +581,8 @@ impl ServerKey {
         T: IntegerRadixCiphertext,
         Scalar: DecomposableInto<u64>,
     {
-        let mut tmp_lhs;
-        let lhs = if lhs.block_carries_are_empty() {
-            lhs
-        } else {
-            tmp_lhs = lhs.clone();
-            self.full_propagate_parallelized(&mut tmp_lhs);
-            &tmp_lhs
-        };
-        self.unchecked_scalar_ne_parallelized(lhs, rhs)
+        let lhs = self.clean_for_default_op(lhs);
+        self.unchecked_scalar_ne_parallelized(&*lhs, rhs)
     }
 
     //===========================================================
@@ -1099,15 +1085,8 @@ impl ServerKey {
         T: IntegerRadixCiphertext,
         Scalar: DecomposableInto<u64>,
     {
-        let mut tmp_lhs;
-        let lhs = if lhs.block_carries_are_empty() {
-            lhs
-        } else {
-            tmp_lhs = lhs.clone();
-            self.full_propagate_parallelized(&mut tmp_lhs);
-            &tmp_lhs
-        };
-        self.unchecked_scalar_gt_parallelized(lhs, rhs)
+        let lhs = self.clean_for_default_op(lhs);
+        self.unchecked_scalar_gt_parallelized(&*lhs, rhs)
     }
 
     pub fn scalar_ge_parallelized<T, Scalar>(&self, lhs: &T, rhs: Scalar) -> BooleanBlock
@@ -1115,15 +1094,8 @@ impl ServerKey {
         T: IntegerRadixCiphertext,
         Scalar: DecomposableInto<u64>,
     {
-        let mut tmp_lhs;
-        let lhs = if lhs.block_carries_are_empty() {
-            lhs
-        } else {
-            tmp_lhs = lhs.clone();
-            self.full_propagate_parallelized(&mut tmp_lhs);
-            &tmp_lhs
-        };
-        self.unchecked_scalar_ge_parallelized(lhs, rhs)
+        let lhs = self.clean_for_default_op(lhs);
+        self.unchecked_scalar_ge_parallelized(&*lhs, rhs)
     }
 
     pub fn scalar_lt_parallelized<T, Scalar>(&self, lhs: &T, rhs: Scalar) -> BooleanBlock
@@ -1131,15 +1103,8 @@ impl ServerKey {
         T: IntegerRadixCiphertext,
         Scalar: DecomposableInto<u64>,
     {
-        let mut tmp_lhs;
-        let lhs = if lhs.block_carries_are_empty() {
-            lhs
-        } else {
-            tmp_lhs = lhs.clone();
-            self.full_propagate_parallelized(&mut tmp_lhs);
-            &tmp_lhs
-        };
-        self.unchecked_scalar_lt_parallelized(lhs, rhs)
+        let lhs = self.clean_for_default_op(lhs);
+        self.unchecked_scalar_lt_parallelized(&*lhs, rhs)
     }
 
     pub fn scalar_le_parallelized<T, Scalar>(&self, lhs: &T, rhs: Scalar) -> BooleanBlock
@@ -1147,15 +1112,8 @@ impl ServerKey {
         T: IntegerRadixCiphertext,
         Scalar: DecomposableInto<u64>,
     {
-        let mut tmp_lhs;
-        let lhs = if lhs.block_carries_are_empty() {
-            lhs
-        } else {
-            tmp_lhs = lhs.clone();
-            self.full_propagate_parallelized(&mut tmp_lhs);
-            &tmp_lhs
-        };
-        self.unchecked_scalar_le_parallelized(lhs, rhs)
+        let lhs = self.clean_for_default_op(lhs);
+        self.unchecked_scalar_le_parallelized(&*lhs, rhs)
     }
 
     pub fn scalar_max_parallelized<T, Scalar>(&self, lhs: &T, rhs: Scalar) -> T
@@ -1163,15 +1121,8 @@ impl ServerKey {
         T: IntegerRadixCiphertext,
         Scalar: DecomposableInto<u64>,
     {
-        let mut tmp_lhs;
-        let lhs = if lhs.block_carries_are_empty() {
-            lhs
-        } else {
-            tmp_lhs = lhs.clone();
-            self.full_propagate_parallelized(&mut tmp_lhs);
-            &tmp_lhs
-        };
-        self.unchecked_scalar_max_parallelized(lhs, rhs)
+        let lhs = self.clean_for_default_op(lhs);
+        self.unchecked_scalar_max_parallelized(&*lhs, rhs)
     }
 
     pub fn scalar_min_parallelized<T, Scalar>(&self, lhs: &T, rhs: Scalar) -> T
@@ -1179,14 +1130,7 @@ impl ServerKey {
         T: IntegerRadixCiphertext,
         Scalar: DecomposableInto<u64>,
     {
-        let mut tmp_lhs;
-        let lhs = if lhs.block_carries_are_empty() {
-            lhs
-        } else {
-            tmp_lhs = lhs.clone();
-            self.full_propagate_parallelized(&mut tmp_lhs);
-            &tmp_lhs
-        };
-        self.unchecked_scalar_min_parallelized(lhs, rhs)
+        let lhs = self.clean_for_default_op(lhs);
+        self.unchecked_scalar_min_parallelized(&*lhs, rhs)
     }
 }
