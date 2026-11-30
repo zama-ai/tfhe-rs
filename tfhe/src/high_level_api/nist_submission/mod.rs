@@ -70,21 +70,6 @@ expand_pub_use_fhe_type!(
     };
 );
 
-// Extended FheUint/FheInt concrete types
-#[cfg(feature = "extended-types")]
-expand_pub_use_fhe_type!(
-    pub use crate::high_level_api::integers{
-        FheUint24, FheUint40, FheUint48, FheUint56, FheUint72, FheUint80, FheUint88, FheUint96,
-        FheUint104, FheUint112, FheUint120, FheUint136, FheUint144, FheUint152, FheUint168,
-        FheUint176, FheUint184, FheUint192, FheUint200, FheUint208, FheUint216, FheUint224,
-        FheUint232, FheUint240, FheUint248,
-
-        FheInt24, FheInt40, FheInt48, FheInt56, FheInt72, FheInt80, FheInt88, FheInt96, FheInt104,
-        FheInt112, FheInt120, FheInt136, FheInt144, FheInt152, FheInt168, FheInt176, FheInt184,
-        FheInt192, FheInt200, FheInt208, FheInt216, FheInt224, FheInt232, FheInt240, FheInt248,
-    };
-);
-
 // Compact list helpers
 pub use crate::high_level_api::compact_list::{CompactCiphertextListExpander, HlCompactable};
 
