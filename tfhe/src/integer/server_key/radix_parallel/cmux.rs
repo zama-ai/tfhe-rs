@@ -6,6 +6,7 @@ use crate::shortint::ciphertext::NoiseLevel;
 use crate::shortint::parameters::Degree;
 use crate::shortint::Ciphertext;
 use rayon::prelude::*;
+use std::borrow::Cow;
 
 pub trait ServerKeyDefaultCMux<TrueCt, FalseCt> {
     type Output;
@@ -168,7 +169,7 @@ where
         true_ct: &RadixCiphertext,
         false_value: Scalar,
     ) -> Self::Output {
-        let true_ct = self.clean_for_default_op(true_ct);
+        let true_ct = self.clean_for_scalar_if_then_else(condition, true_ct);
         self.unchecked_scalar_if_then_else_parallelized(condition, &true_ct, false_value)
     }
 
@@ -258,7 +259,7 @@ where
         true_ct: &SignedRadixCiphertext,
         false_value: Scalar,
     ) -> Self::Output {
-        let true_ct = self.clean_for_default_op(true_ct);
+        let true_ct = self.clean_for_scalar_if_then_else(condition, true_ct);
         self.unchecked_scalar_if_then_else_parallelized(condition, &true_ct, false_value)
     }
 
@@ -510,6 +511,45 @@ impl ServerKey {
             |x| x == 1,
             do_clean_message,
         )
+    }
+
+    /// Cleans `ct` just enough for [`Self::unchecked_scalar_if_then_else_parallelized`].
+    ///
+    /// That operation multiplies each block by 2 and adds the condition to it before its
+    /// lookup table, which gives clean outputs whatever the input noise. So only blocks with
+    /// carries, or with too much noise for that sum, need cleaning: a full cleaning of every
+    /// block above the nominal noise level would cost a PBS for nothing.
+    fn clean_for_scalar_if_then_else<'a, T>(
+        &self,
+        condition: &BooleanBlock,
+        ct: &'a T,
+    ) -> Cow<'a, T>
+    where
+        T: IntegerRadixCiphertext,
+    {
+        if !ct.block_carries_are_empty() {
+            let mut cleaned = ct.clone();
+            self.full_propagate_parallelized(&mut cleaned);
+            return Cow::Owned(cleaned);
+        }
+
+        let exceeds_noise_budget = |block: &Ciphertext| {
+            self.key
+                .max_noise_level
+                .validate(block.noise_level() * 2 + condition.0.noise_level())
+                .is_err()
+        };
+        if !ct.blocks().iter().any(exceeds_noise_budget) {
+            return Cow::Borrowed(ct);
+        }
+
+        let mut cleaned = ct.clone();
+        cleaned
+            .blocks_mut()
+            .par_iter_mut()
+            .filter(|block| exceeds_noise_budget(block))
+            .for_each(|block| self.key.message_extract_assign(block));
+        Cow::Owned(cleaned)
     }
 
     fn unchecked_scalar_if_then_else_parallelized<T, Scalar>(
