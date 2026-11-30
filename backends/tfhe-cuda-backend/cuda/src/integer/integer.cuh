@@ -379,8 +379,6 @@ __global__ void device_radix_cumulative_sum_in_groups(Torus *dest, Torus *src,
   }
 }
 
-/// This function does not update noise level/degree at this stage,
-/// it can be added later
 template <typename Torus>
 __host__ void host_radix_cumulative_sum_in_groups(cudaStream_t stream,
                                                   uint32_t gpu_index,
@@ -406,6 +404,15 @@ __host__ void host_radix_cumulative_sum_in_groups(cudaStream_t stream,
           (Torus *)dest->ptr, (Torus *)src->ptr, num_radix_blocks, lwe_size,
           group_size);
   check_cuda_error(cudaGetLastError());
+
+  // Running sums of the metadata, restarting at each group. Works in place
+  // (dest == src): src[i] is read before dest[i] is written and not read again.
+  for (uint32_t i = 0; i < num_radix_blocks; i++) {
+    bool first = i % group_size == 0;
+    dest->degrees[i] = src->degrees[i] + (first ? 0 : dest->degrees[i - 1]);
+    dest->noise_levels[i] =
+        src->noise_levels[i] + (first ? 0 : dest->noise_levels[i - 1]);
+  }
 }
 
 template <typename Torus>
@@ -449,8 +456,6 @@ __global__ void device_radix_split_simulators_and_grouping_pgns(
   }
 }
 
-/// This function does not update noise level/degree at this stage,
-/// it can be added later
 template <typename Torus>
 __host__ void host_radix_split_simulators_and_grouping_pgns(
     cudaStream_t stream, uint32_t gpu_index, CudaRadixCiphertextFFI *simulators,
@@ -479,6 +484,26 @@ __host__ void host_radix_split_simulators_and_grouping_pgns(
           (Torus *)simulators->ptr, (Torus *)grouping_pgns->ptr,
           (Torus *)src->ptr, num_radix_blocks, lwe_size, group_size, delta);
   check_cuda_error(cudaGetLastError());
+
+  // Same moves as the kernel, on the metadata: a simulator is the previous
+  // block inside its group and a trivial 0 (first group) or 1 at the group
+  // start. Each group but the last hands its last block to grouping_pgns.
+  auto num_groups = CEIL_DIV(num_radix_blocks, group_size);
+  for (uint32_t i = 0; i < num_radix_blocks; i++) {
+    if (i % group_size != 0) {
+      simulators->degrees[i] = src->degrees[i - 1];
+      simulators->noise_levels[i] = src->noise_levels[i - 1];
+      continue;
+    }
+    simulators->degrees[i] = i == 0 ? 0 : 1;
+    simulators->noise_levels[i] = NoiseLevel::ZERO;
+    uint32_t group = i / group_size;
+    if (group + 1 < num_groups) {
+      uint32_t last = i + group_size - 1;
+      grouping_pgns->degrees[group] = src->degrees[last];
+      grouping_pgns->noise_levels[group] = src->noise_levels[last];
+    }
+  }
 }
 
 // If group_size = 4, the first group of 4 elements will be transformed as
