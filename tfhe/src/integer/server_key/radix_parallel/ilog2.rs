@@ -228,18 +228,22 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
-        if ct.blocks().is_empty() {
-            return self.create_trivial_zero_radix(ct.blocks().len());
-        }
-
         let num_bits_in_message = self.key.message_modulus.0.ilog2();
         let original_num_blocks = ct.blocks().len();
-
         let num_bits_in_ciphertext = num_bits_in_message
             .checked_mul(original_num_blocks as u32)
             .expect("Number of bits encrypted exceeds u32::MAX");
 
+        // On at most one bit, the ilog2 of the only valid input (1) is 0
+        if num_bits_in_ciphertext <= 1 {
+            return self.create_trivial_zero_radix(original_num_blocks);
+        }
+
         // `num_bits_in_ciphertext-1` is the max value we want to represent
+        // because the ilog2, which is floor(log2(x)), can at most be n-1
+        // (where numBits(typeOf(x)) = n). e.g n = 32 => the biggest floor(ilog2)
+        // is 31
+        //
         // its ilog2 + 1 gives use how many bits we need to be able to represent it.
         // We add `1` to this number as we are going to use signed numbers later
         //
@@ -382,15 +386,8 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
-        let mut tmp;
-        let ct = if ct.block_carries_are_empty() {
-            ct
-        } else {
-            tmp = ct.clone();
-            self.full_propagate_parallelized(&mut tmp);
-            &tmp
-        };
-        self.unchecked_trailing_zeros_parallelized(ct)
+        let ct = self.clean_for_default_op(ct);
+        self.unchecked_trailing_zeros_parallelized(&*ct)
     }
 
     /// Returns the number of trailing ones in the binary representation of `ct`
@@ -426,15 +423,8 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
-        let mut tmp;
-        let ct = if ct.block_carries_are_empty() {
-            ct
-        } else {
-            tmp = ct.clone();
-            self.full_propagate_parallelized(&mut tmp);
-            &tmp
-        };
-        self.unchecked_trailing_ones_parallelized(ct)
+        let ct = self.clean_for_default_op(ct);
+        self.unchecked_trailing_ones_parallelized(&*ct)
     }
 
     /// Returns the number of leading zeros in the binary representation of `ct`
@@ -470,15 +460,8 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
-        let mut tmp;
-        let ct = if ct.block_carries_are_empty() {
-            ct
-        } else {
-            tmp = ct.clone();
-            self.full_propagate_parallelized(&mut tmp);
-            &tmp
-        };
-        self.unchecked_leading_zeros_parallelized(ct)
+        let ct = self.clean_for_default_op(ct);
+        self.unchecked_leading_zeros_parallelized(&*ct)
     }
 
     /// Returns the number of leading ones in the binary representation of `ct`
@@ -514,15 +497,8 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
-        let mut tmp;
-        let ct = if ct.block_carries_are_empty() {
-            ct
-        } else {
-            tmp = ct.clone();
-            self.full_propagate_parallelized(&mut tmp);
-            &tmp
-        };
-        self.unchecked_leading_ones_parallelized(ct)
+        let ct = self.clean_for_default_op(ct);
+        self.unchecked_leading_ones_parallelized(&*ct)
     }
 
     /// Returns the base 2 logarithm of the number, rounded down.
@@ -551,16 +527,9 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
-        let mut tmp;
-        let ct = if ct.block_carries_are_empty() {
-            ct
-        } else {
-            tmp = ct.clone();
-            self.full_propagate_parallelized(&mut tmp);
-            &tmp
-        };
+        let ct = self.clean_for_default_op(ct);
 
-        self.unchecked_ilog2_parallelized(ct)
+        self.unchecked_ilog2_parallelized(&*ct)
     }
 
     /// Returns the base 2 logarithm of the number, rounded down.
@@ -594,18 +563,11 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
-        let mut tmp;
-        let ct = if ct.block_carries_are_empty() {
-            ct
-        } else {
-            tmp = ct.clone();
-            self.full_propagate_parallelized(&mut tmp);
-            &tmp
-        };
+        let ct = self.clean_for_default_op(ct);
 
         rayon::join(
-            || self.ilog2_parallelized(ct),
-            || self.scalar_gt_parallelized(ct, 0),
+            || self.ilog2_parallelized(&*ct),
+            || self.scalar_gt_parallelized(&*ct, 0),
         )
     }
 }

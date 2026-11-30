@@ -1,10 +1,9 @@
+use super::legacy_default_tests::legacy_signed_default_count_zeros_ones_test;
 use crate::integer::gpu::server_key::radix::tests_unsigned::{
     create_gpu_parameterized_test, GpuFunctionExecutor,
 };
 use crate::integer::gpu::CudaServerKey;
-use crate::integer::server_key::radix_parallel::tests_signed::test_count_zeros_ones::{
-    extensive_trivial_signed_default_count_zeros_ones_test, signed_default_count_zeros_ones_test,
-};
+use crate::integer::server_key::radix_parallel::tests_signed::test_count_zeros_ones::extensive_trivial_signed_default_count_zeros_ones_test;
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
 
@@ -23,7 +22,7 @@ where
 {
     let count_zeros_executor = GpuFunctionExecutor::new(&CudaServerKey::count_zeros);
     let count_ones_executor = GpuFunctionExecutor::new(&CudaServerKey::count_ones);
-    signed_default_count_zeros_ones_test(param, count_zeros_executor, count_ones_executor);
+    legacy_signed_default_count_zeros_ones_test(param, count_zeros_executor, count_ones_executor);
 }
 
 fn integer_extensive_trivial_signed_default_count_zeros_ones<P>(param: P)

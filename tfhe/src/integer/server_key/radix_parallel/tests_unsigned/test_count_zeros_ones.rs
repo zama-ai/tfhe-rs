@@ -1,9 +1,16 @@
 use crate::integer::keycache::KEY_CACHE;
+use crate::integer::server_key::radix_parallel::test_harness::{
+    ExecuteOn, TestBuilder, TestContext,
+};
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
+use crate::integer::server_key::radix_parallel::tests_unsigned::test_ilog2::{
+    bit_count_width, bit_pattern_fixed_cases,
+};
 use crate::integer::server_key::radix_parallel::tests_unsigned::{
-    nb_tests_smaller_for_params, CpuFunctionExecutor, MAX_NB_CTXT, NB_CTXT,
+    nb_tests_smaller_for_params, CpuFunctionExecutor, NB_CTXT,
 };
 use crate::integer::tests::create_parameterized_test;
+use crate::integer::tests::uint::Uint;
 use crate::integer::{RadixCiphertext, RadixClientKey, ServerKey};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
@@ -11,7 +18,8 @@ use rand::Rng;
 use std::sync::Arc;
 
 create_parameterized_test!(integer_extensive_trivial_default_count_zeros_ones);
-create_parameterized_test!(integer_default_count_zeros_ones);
+create_parameterized_test!(integer_default_count_ones);
+create_parameterized_test!(integer_default_count_zeros);
 create_parameterized_test!(integer_default_count_zeros_ones_many_blocks {
     PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     TEST_PARAM_MULTI_BIT_GROUP_2_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M64,
@@ -35,13 +43,52 @@ where
     );
 }
 
-fn integer_default_count_zeros_ones<P>(param: P)
+fn integer_default_count_ones<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let count_zeros_executor = CpuFunctionExecutor::new(&ServerKey::count_zeros_parallelized);
-    let count_ones_executor = CpuFunctionExecutor::new(&ServerKey::count_ones_parallelized);
-    default_count_zeros_ones_test(param, count_zeros_executor, count_ones_executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor =
+        CpuFunctionExecutor::new(&ServerKey::count_ones_parallelized::<RadixCiphertext>);
+    executor.setup_with_server_key(ctx.server_key());
+    default_count_ones_test(&ctx, executor);
+}
+
+pub(crate) fn default_count_ones_test<E>(ctx: &TestContext, executor: E)
+where
+    E: ExecuteOn<(RadixCiphertext,), RadixCiphertext>,
+{
+    let width = bit_count_width(ctx.bits_per_block());
+    TestBuilder::new(ctx)
+        .fixed_cases(bit_pattern_fixed_cases)
+        .execute(executor, move |(value,): (Uint,)| {
+            Uint::new(u128::from(value.value().count_ones()), width)
+        });
+}
+
+fn integer_default_count_zeros<P>(param: P)
+where
+    P: Into<TestParameters>,
+{
+    let ctx = TestContext::from_env(param);
+    let mut executor =
+        CpuFunctionExecutor::new(&ServerKey::count_zeros_parallelized::<RadixCiphertext>);
+    executor.setup_with_server_key(ctx.server_key());
+    default_count_zeros_test(&ctx, executor);
+}
+
+pub(crate) fn default_count_zeros_test<E>(ctx: &TestContext, executor: E)
+where
+    E: ExecuteOn<(RadixCiphertext,), RadixCiphertext>,
+{
+    let width = bit_count_width(ctx.bits_per_block());
+    TestBuilder::new(ctx)
+        .fixed_cases(bit_pattern_fixed_cases)
+        .execute(executor, move |(value,): (Uint,)| {
+            // Only the zeros of the radix width count
+            let zeros = value.bits() - value.value().count_ones();
+            Uint::new(u128::from(zeros), width)
+        });
 }
 
 fn integer_default_count_zeros_ones_many_blocks<P>(param: P)
@@ -51,67 +98,6 @@ where
     let count_zeros_executor = CpuFunctionExecutor::new(&ServerKey::count_zeros_parallelized);
     let count_ones_executor = CpuFunctionExecutor::new(&ServerKey::count_ones_parallelized);
     default_count_zeros_ones_many_blocks_test(param, count_zeros_executor, count_ones_executor);
-}
-
-pub(crate) fn default_count_zeros_ones_test<P, E1, E2>(
-    param: P,
-    mut count_zeros_executor: E1,
-    mut count_ones_executor: E2,
-) where
-    P: Into<TestParameters>,
-    E1: for<'a> FunctionExecutor<&'a RadixCiphertext, RadixCiphertext>,
-    E2: for<'a> FunctionExecutor<&'a RadixCiphertext, RadixCiphertext>,
-{
-    let param = param.into();
-    let nb_tests = nb_tests_smaller_for_params(param);
-    let (cks, mut sks) = KEY_CACHE.get_from_params(param);
-    let cks = RadixClientKey::from((cks, NB_CTXT));
-
-    sks.set_deterministic_pbs_execution(true);
-    let sks = Arc::new(sks);
-
-    let mut rng = rand::thread_rng();
-
-    count_zeros_executor.setup(&cks, sks.clone());
-    count_ones_executor.setup(&cks, sks);
-
-    let cks: crate::integer::ClientKey = cks.into();
-    let num_blocks_for_32_bits = 32u32.div_ceil(cks.parameters().message_modulus().0.ilog2());
-
-    for num_blocks in 1..=MAX_NB_CTXT {
-        let Some(modulus) =
-            (cks.parameters().message_modulus().0 as u128).checked_pow(num_blocks as u32)
-        else {
-            break;
-        };
-        for _ in 0..nb_tests {
-            let clear_a = rng.gen::<u128>() % modulus;
-
-            let a: RadixCiphertext = cks.encrypt_radix(clear_a, num_blocks);
-
-            let encrypted = count_ones_executor.execute(&a);
-            assert_eq!(encrypted.blocks.len(), num_blocks_for_32_bits as usize);
-            let decrypted: u32 = cks.decrypt_radix(&encrypted);
-            assert_eq!(
-                decrypted,
-                clear_a.count_ones(),
-                "Invalid count_ones for input {clear_a}"
-            );
-
-            // Set all bits above the modulus to 1, so the count_zeros does no count them
-            // mask looks like `111111111111110000000`
-            //                                ^ modulus.ilog2()
-            let mask = u128::MAX.wrapping_mul(modulus);
-            let clear_a = mask | clear_a;
-            let encrypted = count_zeros_executor.execute(&a);
-            let decrypted: u32 = cks.decrypt_radix(&encrypted);
-            assert_eq!(
-                decrypted,
-                clear_a.count_zeros(),
-                "Invalid count_zeros for input {clear_a}"
-            );
-        }
-    }
 }
 
 /// Encrypted inputs with the block counts of [MANY_BLOCKS_NUM_BLOCKS], so that
