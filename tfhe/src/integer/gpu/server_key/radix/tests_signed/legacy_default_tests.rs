@@ -3,12 +3,12 @@
 //! FIXME(gpu): the CPU tests for these operations moved to `radix_parallel::test_harness`
 //! (see `radix_parallel::tests_signed::test_scalar_shift`, `test_scalar_rotate`,
 //! `test_shift`, `test_rotate`, `test_add`, `test_scalar_add`, `test_sub`, `test_scalar_sub`,
-//! `test_neg`, `test_comparison`, `test_bitwise_op`, `test_scalar_bitwise_op` and `test_cmux`),
-//! which also exercises inputs at the maximum degree and noise level. The GPU full propagation
-//! cannot take blocks at the maximum degree yet. The overflowing scalar tests also
-//! cover scalars that fit the radix blocks but not the signed range, for which the GPU
-//! implementations return the opposite overflow flag: the CPU fix is `ScalarOverflowFlagSource` in
-//! `radix_parallel::scalar_add`, which the GPU can reuse.
+//! `test_neg`, `test_comparison`, `test_scalar_comparison`, `test_bitwise_op`,
+//! `test_scalar_bitwise_op` and `test_cmux`), which also exercises inputs at the maximum degree and
+//! noise level. The GPU full propagation cannot take blocks at the maximum degree yet. The
+//! overflowing scalar tests also cover scalars that fit the radix blocks but not the signed range,
+//! for which the GPU implementations return the opposite overflow flag: the CPU fix is
+//! `ScalarOverflowFlagSource` in `radix_parallel::scalar_add`, which the GPU can reuse.
 //!
 //! The rotations by an encrypted amount also differ: the CPU reduces the amount modulo the
 //! number of bits (see `unchecked_rotate_bits_assign` in `radix_parallel::rotate`), the GPU
@@ -2236,5 +2236,137 @@ where
         let result = executor.execute((&condition, &two, &two));
         assert!(result.block_carries_are_empty());
         assert_eq!(cks.decrypt_signed::<i64>(&result), 2);
+    }
+}
+
+/// Function to test a "default_scalar" server_key function.
+pub(crate) fn legacy_signed_default_scalar_comparison_test<P, T, ClearF, Scalar>(
+    param: P,
+    num_test: usize,
+    mut executor: T,
+    clear_fn: ClearF,
+) where
+    P: Into<TestParameters>,
+    Scalar: SignedNumeric
+        + RecomposableSignedInteger
+        + DecomposableInto<u64>
+        + WrappingAdd
+        + From<bool>,
+    T: for<'a> FunctionExecutor<(&'a SignedRadixCiphertext, Scalar), BooleanBlock>,
+    ClearF: Fn(Scalar, Scalar) -> Scalar,
+    Standard: Distribution<Scalar>,
+{
+    let (cks, sks) = KEY_CACHE.get_from_params(param);
+    let num_block = Scalar::BITS.div_ceil(cks.parameters().message_modulus().0.ilog2() as usize);
+    assert_eq!(
+        Scalar::BITS as u32 % cks.parameters().message_modulus().0.ilog2(),
+        0,
+        "bit width must be a multiple of number of bit in a block"
+    );
+
+    let sks = Arc::new(sks);
+    let cks = RadixClientKey::from((cks, num_block));
+
+    executor.setup(&cks, sks.clone());
+
+    let mut rng = rand::thread_rng();
+
+    for _ in 0..num_test {
+        let mut clear_0 = rng.gen::<Scalar>();
+        let clear_1 = rng.gen::<Scalar>();
+
+        let mut ct_0 = cks.encrypt_signed(clear_0);
+
+        // Raise the degree, so as to ensure worst case path in operations
+        while ct_0.block_carries_are_empty() {
+            let clear_2 = rng.gen::<Scalar>();
+            let ct_2 = cks.encrypt_signed(clear_2);
+            sks.unchecked_add_assign(&mut ct_0, &ct_2);
+            clear_0 = clear_0.wrapping_add(&clear_2);
+        }
+
+        // Sanity decryption checks
+        {
+            let a: Scalar = cks.decrypt_signed(&ct_0);
+            assert_eq!(a, clear_0);
+        }
+
+        assert!(!ct_0.block_carries_are_empty());
+        let encrypted_result = executor.execute((&ct_0, clear_1));
+
+        // Sanity decryption checks
+        {
+            let a: Scalar = cks.decrypt_signed(&ct_0);
+            assert_eq!(a, clear_0);
+        }
+
+        let decrypted_result: Scalar = cks.decrypt_bool(&encrypted_result).into();
+
+        let expected_result = clear_fn(clear_0, clear_1);
+        assert_eq!(decrypted_result, expected_result);
+    }
+}
+
+/// Function to test a "default_scalar" server_key function.
+pub(crate) fn legacy_signed_default_scalar_minmax_test<P, T, ClearF, Scalar>(
+    param: P,
+    num_test: usize,
+    mut executor: T,
+    clear_fn: ClearF,
+) where
+    P: Into<TestParameters>,
+    Scalar: SignedNumeric + RecomposableSignedInteger + DecomposableInto<u64> + WrappingAdd,
+    T: for<'a> FunctionExecutor<(&'a SignedRadixCiphertext, Scalar), SignedRadixCiphertext>,
+    ClearF: Fn(Scalar, Scalar) -> Scalar,
+    Standard: Distribution<Scalar>,
+{
+    let (cks, sks) = KEY_CACHE.get_from_params(param);
+    let num_block = Scalar::BITS.div_ceil(cks.parameters().message_modulus().0.ilog2() as usize);
+    assert_eq!(
+        Scalar::BITS as u32 % cks.parameters().message_modulus().0.ilog2(),
+        0,
+        "bit width must be a multiple of number of bit in a block"
+    );
+
+    let sks = Arc::new(sks);
+    let cks = RadixClientKey::from((cks, num_block));
+
+    executor.setup(&cks, sks.clone());
+
+    let mut rng = rand::thread_rng();
+
+    for _ in 0..num_test {
+        let mut clear_0 = rng.gen::<Scalar>();
+        let clear_1 = rng.gen::<Scalar>();
+
+        let mut ct_0 = cks.encrypt_signed(clear_0);
+
+        // Raise the degree, so as to ensure worst case path in operations
+        while ct_0.block_carries_are_empty() {
+            let clear_2 = rng.gen::<Scalar>();
+            let ct_2 = cks.encrypt_signed(clear_2);
+            sks.unchecked_add_assign(&mut ct_0, &ct_2);
+            clear_0 = clear_0.wrapping_add(&clear_2);
+        }
+
+        // Sanity decryption checks
+        {
+            let a: Scalar = cks.decrypt_signed(&ct_0);
+            assert_eq!(a, clear_0);
+        }
+
+        assert!(!ct_0.block_carries_are_empty());
+        let encrypted_result = executor.execute((&ct_0, clear_1));
+
+        // Sanity decryption checks
+        {
+            let a: Scalar = cks.decrypt_signed(&ct_0);
+            assert_eq!(a, clear_0);
+        }
+
+        let decrypted_result: Scalar = cks.decrypt_signed(&encrypted_result);
+
+        let expected_result = clear_fn(clear_0, clear_1);
+        assert_eq!(decrypted_result, expected_result);
     }
 }

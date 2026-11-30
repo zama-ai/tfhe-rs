@@ -1,3 +1,6 @@
+use super::legacy_default_tests::{
+    legacy_signed_default_scalar_comparison_test, legacy_signed_default_scalar_minmax_test,
+};
 use crate::core_crypto::gpu::CudaStreams;
 use crate::integer::gpu::ciphertext::CudaSignedRadixCiphertext;
 use crate::integer::gpu::server_key::radix::tests_unsigned::{
@@ -5,7 +8,6 @@ use crate::integer::gpu::server_key::radix::tests_unsigned::{
 };
 use crate::integer::gpu::CudaServerKey;
 use crate::integer::server_key::radix_parallel::tests_signed::test_scalar_comparison::{
-    test_signed_default_scalar_function, test_signed_default_scalar_minmax,
     test_signed_scalar_minmax_out_of_range, test_signed_unchecked_scalar_function,
     test_signed_unchecked_scalar_minmax,
 };
@@ -37,7 +39,7 @@ macro_rules! define_gpu_signed_scalar_comparison_test_functions {
             fn [<integer_signed_default_scalar_ $comparison_name $clear_type>]<P>(param: P) where P: Into<TestParameters> {
                 let num_tests = 10;
                 let executor = GpuFunctionExecutor::new(&CudaServerKey::[<scalar_ $comparison_name>]);
-                test_signed_default_scalar_function(
+                legacy_signed_default_scalar_comparison_test(
                     param,
                     num_tests,
                     executor,
@@ -78,7 +80,7 @@ where
     P: Into<TestParameters>,
 {
     let executor = GpuFunctionExecutor::new(&CudaServerKey::scalar_min);
-    test_signed_default_scalar_minmax(params, 2, executor, std::cmp::min::<i128>);
+    legacy_signed_default_scalar_minmax_test(params, 2, executor, std::cmp::min::<i128>);
 }
 
 fn integer_signed_scalar_max_i128<P>(params: P)
@@ -86,7 +88,7 @@ where
     P: Into<TestParameters>,
 {
     let executor = GpuFunctionExecutor::new(&CudaServerKey::scalar_max);
-    test_signed_default_scalar_minmax(params, 2, executor, std::cmp::max::<i128>);
+    legacy_signed_default_scalar_minmax_test(params, 2, executor, std::cmp::max::<i128>);
 }
 
 create_gpu_parameterized_test!(integer_signed_unchecked_scalar_max_i128 {

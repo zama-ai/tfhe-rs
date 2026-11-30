@@ -3,8 +3,8 @@
 //! FIXME(gpu): the CPU tests for these operations moved to
 //! `radix_parallel::test_harness` (see `radix_parallel::tests_unsigned::test_add`,
 //! `test_scalar_add`, `test_sub`, `test_scalar_sub`, `test_scalar_shift`, `test_scalar_rotate`,
-//! `test_shift`, `test_rotate`, `test_sum`, `test_neg`, `test_comparison`, `test_bitwise_op`,
-//! `test_scalar_bitwise_op` and `test_cmux`),
+//! `test_shift`, `test_rotate`, `test_sum`, `test_neg`, `test_comparison`,
+//! `test_scalar_comparison`, `test_bitwise_op`, `test_scalar_bitwise_op` and `test_cmux`),
 //! which also exercises inputs at the maximum degree and noise level.
 //! The GPU full propagation cannot take blocks at the maximum degree yet.
 //!
@@ -2113,5 +2113,137 @@ where
         let result = executor.execute((&condition, &two, &two));
         assert!(result.block_carries_are_empty());
         assert_eq!(cks.decrypt::<u64>(&result), 2);
+    }
+}
+
+/// Function to test a "default_scalar" server_key function.
+pub(crate) fn legacy_default_scalar_comparison_test<P, T, ClearF, Scalar>(
+    param: P,
+    num_test: usize,
+    mut executor: T,
+    clear_fn: ClearF,
+) where
+    P: Into<TestParameters>,
+    Scalar: UnsignedNumeric
+        + AddAssign<Scalar>
+        + DecomposableInto<u64>
+        + RecomposableFrom<u64>
+        + From<bool>,
+    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, Scalar), BooleanBlock>,
+    ClearF: Fn(Scalar, Scalar) -> Scalar,
+    Standard: Distribution<Scalar>,
+{
+    let (cks, sks) = KEY_CACHE.get_from_params(param);
+    let num_block = Scalar::BITS.div_ceil(cks.parameters().message_modulus().0.ilog2() as usize);
+    assert_eq!(
+        Scalar::BITS as u32 % cks.parameters().message_modulus().0.ilog2(),
+        0,
+        "bit width must be a multiple of number of bit in a block"
+    );
+
+    let mut rng = rand::thread_rng();
+
+    let sks = Arc::new(sks);
+    let cks = RadixClientKey::from((cks, num_block));
+
+    executor.setup(&cks, sks.clone());
+
+    for _ in 0..num_test {
+        let mut clear_0 = rng.gen::<Scalar>();
+        let clear_1 = rng.gen::<Scalar>();
+
+        let mut ct_0 = cks.encrypt(clear_0);
+
+        // Raise the degree, so as to ensure worst case path in operations
+        while ct_0.block_carries_are_empty() {
+            let clear_2 = rng.gen::<Scalar>();
+            let ct_2 = cks.encrypt(clear_2);
+            sks.unchecked_add_assign(&mut ct_0, &ct_2);
+            clear_0 += clear_2;
+        }
+
+        // Sanity decryption checks
+        {
+            let a: Scalar = cks.decrypt(&ct_0);
+            assert_eq!(a, clear_0);
+        }
+
+        assert!(!ct_0.block_carries_are_empty());
+        let encrypted_result = executor.execute((&ct_0, clear_1));
+
+        // Sanity decryption checks
+        {
+            let a: Scalar = cks.decrypt(&ct_0);
+            assert_eq!(a, clear_0);
+        }
+
+        let decrypted_result: Scalar = cks.decrypt_bool(&encrypted_result).into();
+
+        let expected_result = clear_fn(clear_0, clear_1);
+        assert_eq!(decrypted_result, expected_result);
+    }
+}
+
+/// Function to test a "default_scalar" server_key function.
+pub(crate) fn legacy_default_scalar_minmax_test<P, T, ClearF, Scalar>(
+    param: P,
+    num_test: usize,
+    mut executor: T,
+    clear_fn: ClearF,
+) where
+    P: Into<TestParameters>,
+    Scalar: UnsignedNumeric + AddAssign<Scalar> + DecomposableInto<u64> + RecomposableFrom<u64>,
+    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, Scalar), RadixCiphertext>,
+    ClearF: Fn(Scalar, Scalar) -> Scalar,
+    Standard: Distribution<Scalar>,
+{
+    let (cks, sks) = KEY_CACHE.get_from_params(param);
+    let num_block = Scalar::BITS.div_ceil(cks.parameters().message_modulus().0.ilog2() as usize);
+    assert_eq!(
+        Scalar::BITS as u32 % cks.parameters().message_modulus().0.ilog2(),
+        0,
+        "bit width must be a multiple of number of bit in a block"
+    );
+
+    let mut rng = rand::thread_rng();
+
+    let sks = Arc::new(sks);
+    let cks = RadixClientKey::from((cks, num_block));
+
+    executor.setup(&cks, sks.clone());
+
+    for _ in 0..num_test {
+        let mut clear_0 = rng.gen::<Scalar>();
+        let clear_1 = rng.gen::<Scalar>();
+
+        let mut ct_0 = cks.encrypt(clear_0);
+
+        // Raise the degree, so as to ensure worst case path in operations
+        while ct_0.block_carries_are_empty() {
+            let clear_2 = rng.gen::<Scalar>();
+            let ct_2 = cks.encrypt(clear_2);
+            sks.unchecked_add_assign(&mut ct_0, &ct_2);
+            clear_0 += clear_2;
+        }
+
+        // Sanity decryption checks
+        {
+            let a: Scalar = cks.decrypt(&ct_0);
+            assert_eq!(a, clear_0);
+        }
+
+        assert!(!ct_0.block_carries_are_empty());
+        let encrypted_result = executor.execute((&ct_0, clear_1));
+
+        // Sanity decryption checks
+        {
+            let a: Scalar = cks.decrypt(&ct_0);
+            assert_eq!(a, clear_0);
+        }
+
+        let decrypted_result: Scalar = cks.decrypt(&encrypted_result);
+
+        let expected_result = clear_fn(clear_0, clear_1);
+        assert_eq!(decrypted_result, expected_result);
     }
 }
