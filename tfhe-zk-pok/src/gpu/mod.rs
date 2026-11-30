@@ -9,11 +9,11 @@ pub mod pke_v2;
 #[cfg(test)]
 mod tests;
 
-use crate::curve_446::{Fq, Fq2};
+use crate::curve_446::{Fq, Fq2, Fr};
 use crate::curve_api::bls12_446::{G1Affine, G2Affine, Zp, G1, G2};
 use crate::curve_api::CurveGroupOps;
 use ark_ec::CurveGroup;
-use ark_ff::{BigInt, MontFp, PrimeField};
+use ark_ff::{BigInt, BigInteger, MontFp, PrimeField};
 use tfhe_cuda_common::cuda_bind::{
     cuda_create_stream_ffi, cuda_destroy_stream, cuda_get_number_of_gpus,
 };
@@ -176,6 +176,31 @@ pub fn zp_to_cuda_scalar(zp: &Zp) -> CudaScalar {
     CudaScalar::from(limbs)
 }
 
+/// Returns the GPU MSM scalar for `scalar`, and true if the base must be negated.
+///
+/// The CPU `multi_mul_scalar` uses the arkworks MSM. This function applies the rule of
+/// `msm_signed` in ark-ec 0.6.0: for a scalar `s` with more than 64 bits where `r - s` has at
+/// most 64 bits, the term is `-((r - s)·P)`. The GPU MSM computes `s·P` with `s` as an integer.
+/// - For a point in the subgroup of order r the two values are equal, so the result does not depend
+///   on this rule.
+/// - For another point on the curve the two values are different by `r·P`. The GPU path uses the
+///   same rule to give the CPU result.
+///
+/// `Cargo.toml` allows a later ark-ec 0.6.x. If its rule changes, the tests
+/// `test_g1_msm_gpu_matches_cpu_outside_subgroup` and
+/// `test_g2_msm_gpu_matches_cpu_outside_subgroup` fail.
+fn msm_scalar_to_cuda(scalar: &Zp) -> (CudaScalar, bool) {
+    let s = scalar.inner.into_bigint();
+    if s.num_bits() > 64 {
+        let mut r_minus_s = Fr::MODULUS;
+        r_minus_s.sub_with_borrow(&s);
+        if r_minus_s.num_bits() <= 64 {
+            return (CudaScalar::from(r_minus_s.0), true);
+        }
+    }
+    (CudaScalar::from(s.0), false)
+}
+
 // ---------------------------------------------------------------------------
 // GPU MSM functions
 // ---------------------------------------------------------------------------
@@ -197,16 +222,16 @@ pub fn g1_msm_gpu(bases: &[G1Affine], scalars: &[Zp], gpu_index: u32) -> G1 {
         "g1_msm_gpu: bases and scalars must have the same length"
     );
 
-    // Convert points to zk-cuda-backend format (normal form)
-    let gpu_bases: Vec<_> = bases
+    // Convert points (normal form) and scalars to zk-cuda-backend format
+    let (gpu_bases, gpu_scalars): (Vec<_>, Vec<_>) = bases
         .iter()
-        .map(|b| zk_cuda_backend::g1_affine_from_arkworks(&b.inner))
-        .collect();
-
-    let gpu_scalars: Vec<_> = scalars
-        .iter()
-        .map(|s| zk_cuda_backend::Scalar::from(s.inner.into_bigint().0))
-        .collect();
+        .zip(scalars)
+        .map(|(base, scalar)| {
+            let (gpu_scalar, negate_base) = msm_scalar_to_cuda(scalar);
+            let base = if negate_base { -base.inner } else { base.inner };
+            (zk_cuda_backend::g1_affine_from_arkworks(&base), gpu_scalar)
+        })
+        .unzip();
 
     let num_gpus = get_num_gpus();
     assert!(
@@ -259,23 +284,21 @@ pub fn g2_msm_gpu(bases: &[G2Affine], scalars: &[Zp], gpu_index: u32) -> G2 {
         "g2_msm_gpu: bases and scalars must have the same length"
     );
 
-    // Convert points to zk-cuda-backend format (normal form)
-    let gpu_bases: Vec<_> = bases
+    // Convert points (normal form) and scalars to zk-cuda-backend format
+    let (gpu_bases, gpu_scalars): (Vec<_>, Vec<_>) = bases
         .iter()
-        .map(|b| {
-            if b.inner.is_zero() {
-                return zk_cuda_backend::G2Affine::infinity();
+        .zip(scalars)
+        .map(|(base, scalar)| {
+            let (gpu_scalar, negate_base) = msm_scalar_to_cuda(scalar);
+            let base = if negate_base { -base.inner } else { base.inner };
+            if base.is_zero() {
+                return (zk_cuda_backend::G2Affine::infinity(), gpu_scalar);
             }
-            let x = fq2_to_cuda_fp2(&b.inner.x);
-            let y = fq2_to_cuda_fp2(&b.inner.y);
-            zk_cuda_backend::G2Affine::new(x, y, false)
+            let x = fq2_to_cuda_fp2(&base.x);
+            let y = fq2_to_cuda_fp2(&base.y);
+            (zk_cuda_backend::G2Affine::new(x, y, false), gpu_scalar)
         })
-        .collect();
-
-    let gpu_scalars: Vec<_> = scalars
-        .iter()
-        .map(|s| zk_cuda_backend::Scalar::from(s.inner.into_bigint().0))
-        .collect();
+        .unzip();
 
     let num_gpus = get_num_gpus();
     assert!(
