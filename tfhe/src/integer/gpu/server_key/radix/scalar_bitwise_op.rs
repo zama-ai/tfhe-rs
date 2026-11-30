@@ -1,6 +1,7 @@
+use super::decompose_scalar_sign_extended;
 use crate::core_crypto::gpu::vec::CudaVec;
 use crate::core_crypto::gpu::CudaStreams;
-use crate::integer::block_decomposition::{BlockDecomposer, DecomposableInto};
+use crate::integer::block_decomposition::DecomposableInto;
 use crate::integer::gpu::ciphertext::CudaIntegerRadixCiphertext;
 use crate::integer::gpu::server_key::CudaDynamicKeyswitchingKey;
 use crate::integer::gpu::{
@@ -22,10 +23,11 @@ impl CudaServerKey {
         let lwe_ciphertext_count = ct.as_ref().d_blocks.lwe_ciphertext_count();
         let message_modulus = self.message_modulus.0;
 
-        let h_clear_blocks = BlockDecomposer::with_early_stop_at_zero(rhs, message_modulus.ilog2())
-            .iter_as::<u8>()
-            .map(|x| x as u64)
-            .collect::<Vec<_>>();
+        let h_clear_blocks =
+            decompose_scalar_sign_extended(rhs, message_modulus.ilog2(), lwe_ciphertext_count.0)
+                .iter_as::<u8>()
+                .map(|x| x as u64)
+                .collect::<Vec<_>>();
 
         let clear_blocks = unsafe { CudaVec::from_cpu_async(&h_clear_blocks, streams, 0) };
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
