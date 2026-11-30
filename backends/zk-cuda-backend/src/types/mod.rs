@@ -174,6 +174,18 @@ mod tests {
         0x25ed2192b203c1fe,
     ];
 
+    fn g2_generator() -> G2Affine {
+        let x = Fp2 {
+            c0: Fp::new(G2_GENERATOR_X_C0),
+            c1: Fp::new(G2_GENERATOR_X_C1),
+        };
+        let y = Fp2 {
+            c0: Fp::new(G2_GENERATOR_Y_C0),
+            c1: Fp::new(G2_GENERATOR_Y_C1),
+        };
+        G2Affine::new(x, y, false)
+    }
+
     #[test]
     fn g1_infinity_is_at_infinity() {
         assert!(G1Affine::infinity().is_infinity());
@@ -225,15 +237,7 @@ mod tests {
 
     #[test]
     fn g2_msm_one_times_generator() {
-        let x = Fp2 {
-            c0: Fp::new(G2_GENERATOR_X_C0),
-            c1: Fp::new(G2_GENERATOR_X_C1),
-        };
-        let y = Fp2 {
-            c0: Fp::new(G2_GENERATOR_Y_C0),
-            c1: Fp::new(G2_GENERATOR_Y_C1),
-        };
-        let gen = G2Affine::new(x, y, false);
+        let gen = g2_generator();
         let one = Scalar::from_u64(1);
 
         let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
@@ -244,5 +248,47 @@ mod tests {
         let normalized = result.from_montgomery_normalized();
         let affine_result = G2Affine::new(normalized.X(), normalized.Y(), false);
         assert_eq!(affine_result, gen);
+    }
+
+    #[test]
+    fn fp_is_reduced_limits() {
+        let p = *fp_modulus();
+        let mut p_minus_one = p;
+        p_minus_one.limb[0] -= 1;
+        println!("p = {p:?}");
+        assert!(Fp::default().is_reduced(), "0 must be accepted");
+        assert!(p_minus_one.is_reduced(), "p - 1 must be accepted");
+        assert!(!p.is_reduced(), "p must be rejected");
+    }
+
+    #[test]
+    fn g1_msm_rejects_coordinate_not_below_modulus() {
+        let point = G1Affine::new(*fp_modulus(), Fp::new(G1_GENERATOR_Y), false);
+        let one = Scalar::from_u64(1);
+
+        let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
+        let result = G1Projective::msm(&[point], &[one], stream, 0, false);
+        unsafe { tfhe_cuda_common::cuda_bind::cuda_destroy_stream(stream, 0) };
+
+        let err = result.expect_err("expected an error for x = p");
+        assert!(err.contains("field modulus"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn g2_msm_rejects_coordinate_not_below_modulus() {
+        let gen = g2_generator();
+        let y = Fp2 {
+            c0: gen.y().c0,
+            c1: *fp_modulus(),
+        };
+        let point = G2Affine::new(gen.x(), y, false);
+        let one = Scalar::from_u64(1);
+
+        let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
+        let result = G2Projective::msm(&[point], &[one], stream, 0, false);
+        unsafe { tfhe_cuda_common::cuda_bind::cuda_destroy_stream(stream, 0) };
+
+        let err = result.expect_err("expected an error for y.c1 = p");
+        assert!(err.contains("field modulus"), "unexpected error: {err}");
     }
 }

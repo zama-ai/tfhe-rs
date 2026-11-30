@@ -450,3 +450,14 @@ fn test_scalar_validation() {
         "Scalar equal to r should reduce to zero"
     );
 }
+
+#[test]
+fn test_fp_modulus_wrapper_matches_arkworks() {
+    use ark_ff::PrimeField;
+
+    let mut modulus = zk_cuda_backend::Fp::default();
+    // SAFETY: `modulus` is a valid, stack-allocated Fp with repr(C) layout. The FFI function only
+    // writes to it.
+    unsafe { zk_cuda_backend::bindings::fp_modulus_wrapper(&mut modulus) };
+    assert_eq!(modulus.limb, crate::curve_446::Fq::MODULUS.0);
+}
