@@ -304,4 +304,23 @@ mod tests {
         let err = result.expect_err("expected an error for y.c1 = p");
         assert!(err.contains("field modulus"), "unexpected error: {err}");
     }
+
+    #[test]
+    fn msm_rejects_gpu_index_not_below_gpu_count() {
+        let g1_gen = G1Affine::new(Fp::new(G1_GENERATOR_X), Fp::new(G1_GENERATOR_Y), false);
+        let one = Scalar::from_u64(1);
+        let num_gpus = unsafe { tfhe_cuda_common::cuda_bind::cuda_get_number_of_gpus() };
+        let gpu_index = u32::try_from(num_gpus).unwrap();
+        println!("gpu_index = {gpu_index}");
+
+        let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
+        let g1_result = G1Projective::msm(&[g1_gen], &[one], stream, gpu_index, false);
+        let g2_result = G2Projective::msm(&[g2_generator()], &[one], stream, gpu_index, false);
+        unsafe { tfhe_cuda_common::cuda_bind::cuda_destroy_stream(stream, 0) };
+
+        for result in [g1_result.map(|_| ()), g2_result.map(|_| ())] {
+            let err = result.expect_err("expected an error for an invalid gpu_index");
+            assert!(err.contains("gpu_index"), "unexpected error: {err}");
+        }
+    }
 }
