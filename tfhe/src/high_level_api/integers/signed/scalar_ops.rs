@@ -1025,13 +1025,8 @@ macro_rules! define_scalar_rotate_shifts {
 }
 
 define_scalar_rotate_shifts!(
-    (super::FheInt2, u8, u16, u32, u64, u128),
     (super::FheInt4, u8, u16, u32, u64, u128),
-    (super::FheInt6, u8, u16, u32, u64, u128),
     (super::FheInt8, u8, u16, u32, u64, u128),
-    (super::FheInt10, u8, u16, u32, u64, u128),
-    (super::FheInt12, u8, u16, u32, u64, u128),
-    (super::FheInt14, u8, u16, u32, u64, u128),
     (super::FheInt16, u8, u16, u32, u64, u128),
     (super::FheInt32, u8, u16, u32, u64, u128),
     (super::FheInt64, u8, u16, u32, u64, u128),
@@ -2031,13 +2026,8 @@ macro_rules! define_scalar_ops {
 }
 
 define_scalar_ops!(
-    (super::FheInt2, i8),
     (super::FheInt4, i8),
-    (super::FheInt6, i8),
     (super::FheInt8, i8),
-    (super::FheInt10, i16),
-    (super::FheInt12, i16),
-    (super::FheInt14, i16),
     (super::FheInt16, i16),
     (super::FheInt32, i32),
     (super::FheInt64, i64),

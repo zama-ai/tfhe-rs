@@ -40,7 +40,7 @@ pub trait FheTrivialEncrypt<T> {
 /// For example this trait may be implemented by FHE types which may not be able
 /// to represent all the values of even the smallest native type.
 ///
-/// For example, `FheUint2` which has 2 bits of precision may not be constructed from
+/// For example, `FheUint4` which has 4 bits of precision may not be constructed from
 /// all values that a `u8` can hold.
 pub trait FheTryEncrypt<T, Key>
 where

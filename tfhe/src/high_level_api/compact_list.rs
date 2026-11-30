@@ -46,13 +46,8 @@ impl crate::FheTypes {
                 let num_bits_per_block = message_modulus.0.ilog2() as usize;
                 let num_bits = n.get() * num_bits_per_block;
                 match num_bits {
-                    2 => Self::Uint2,
                     4 => Self::Uint4,
-                    6 => Self::Uint6,
                     8 => Self::Uint8,
-                    10 => Self::Uint10,
-                    12 => Self::Uint12,
-                    14 => Self::Uint14,
                     16 => Self::Uint16,
                     32 => Self::Uint32,
                     64 => Self::Uint64,
@@ -69,13 +64,8 @@ impl crate::FheTypes {
                 let num_bits_per_block = message_modulus.0.ilog2() as usize;
                 let num_bits = n.get() * num_bits_per_block;
                 match num_bits {
-                    2 => Self::Int2,
                     4 => Self::Int4,
-                    6 => Self::Int6,
                     8 => Self::Int8,
-                    10 => Self::Int10,
-                    12 => Self::Int12,
-                    14 => Self::Int14,
                     16 => Self::Int16,
                     32 => Self::Int32,
                     64 => Self::Int64,

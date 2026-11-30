@@ -22,9 +22,9 @@ use std::os::raw::c_int;
 macro_rules! define_all_cast_into_for_integer_type {
     ($from:ty) => {
         define_casting_operation!($from =>
-            FheUint2, FheUint4, FheUint6, FheUint8, FheUint10, FheUint12, FheUint14, FheUint16, FheUint32, FheUint64, FheUint128, FheUint160, FheUint256,
+            FheUint4, FheUint8, FheUint16, FheUint32, FheUint64, FheUint128, FheUint160, FheUint256,
             FheUint512, FheUint1024, FheUint2048,
-            FheInt2, FheInt4, FheInt6, FheInt8, FheInt10, FheInt12, FheInt14, FheInt16, FheInt32, FheInt64, FheInt128, FheInt160, FheInt256, FheInt512,
+            FheInt4, FheInt8, FheInt16, FheInt32, FheInt64, FheInt128, FheInt160, FheInt256, FheInt512,
             FheInt1024, FheInt2048,
         );
     };
@@ -443,13 +443,8 @@ macro_rules! create_fhe_uint_wrapper_type {
       }
 }
 
-create_fhe_uint_wrapper_type!(name: FheUint2, clear_scalar_type: u8);
 create_fhe_uint_wrapper_type!(name: FheUint4, clear_scalar_type: u8);
-create_fhe_uint_wrapper_type!(name: FheUint6, clear_scalar_type: u8);
 create_fhe_uint_wrapper_type!(name: FheUint8, clear_scalar_type: u8);
-create_fhe_uint_wrapper_type!(name: FheUint10, clear_scalar_type: u16);
-create_fhe_uint_wrapper_type!(name: FheUint12, clear_scalar_type: u16);
-create_fhe_uint_wrapper_type!(name: FheUint14, clear_scalar_type: u16);
 create_fhe_uint_wrapper_type!(name: FheUint16, clear_scalar_type: u16);
 create_fhe_uint_wrapper_type!(name: FheUint32, clear_scalar_type: u32);
 create_fhe_uint_wrapper_type!(name: FheUint64, clear_scalar_type: u64);
@@ -528,20 +523,8 @@ macro_rules! create_fhe_int_wrapper_type {
 }
 
 create_fhe_int_wrapper_type!(
-    name: FheInt2,
-    fhe_unsigned_type: FheUint2,
-    clear_scalar_type: i8,
-    clear_shift_type: u8,
-);
-create_fhe_int_wrapper_type!(
     name: FheInt4,
     fhe_unsigned_type: FheUint4,
-    clear_scalar_type: i8,
-    clear_shift_type: u8,
-);
-create_fhe_int_wrapper_type!(
-    name: FheInt6,
-    fhe_unsigned_type: FheUint6,
     clear_scalar_type: i8,
     clear_shift_type: u8,
 );
@@ -550,24 +533,6 @@ create_fhe_int_wrapper_type!(
     fhe_unsigned_type: FheUint8,
     clear_scalar_type: i8,
     clear_shift_type: u8,
-);
-create_fhe_int_wrapper_type!(
-    name: FheInt10,
-    fhe_unsigned_type: FheUint10,
-    clear_scalar_type: i16,
-    clear_shift_type: u16,
-);
-create_fhe_int_wrapper_type!(
-    name: FheInt12,
-    fhe_unsigned_type: FheUint12,
-    clear_scalar_type: i16,
-    clear_shift_type: u16,
-);
-create_fhe_int_wrapper_type!(
-    name: FheInt14,
-    fhe_unsigned_type: FheUint14,
-    clear_scalar_type: i16,
-    clear_shift_type: u16,
 );
 create_fhe_int_wrapper_type!(
     name: FheInt16,

@@ -12,8 +12,8 @@ use std::ops::*;
 use tfhe::core_crypto::prelude::Numeric;
 use tfhe::prelude::*;
 use tfhe::{
-    ClientKey, CompressedServerKey, FheBool, FheInt128, FheInt16, FheInt2, FheInt32, FheInt4,
-    FheInt64, FheInt8, FheUint8,
+    ClientKey, CompressedServerKey, FheBool, FheInt128, FheInt16, FheInt32, FheInt4, FheInt64,
+    FheInt8, FheUint8,
 };
 
 mod oprf;
@@ -22,7 +22,6 @@ mod oprf;
 mod bench_common;
 
 // Generate benches for all FheInt types
-generate_typed_benches!(FheInt2, i128);
 generate_typed_benches!(FheInt4, i128);
 generate_typed_benches!(FheInt8, i128);
 generate_typed_benches!(FheInt16, i128);
@@ -30,7 +29,6 @@ generate_typed_benches!(FheInt32, i128);
 generate_typed_benches!(FheInt64, i128);
 generate_typed_benches!(FheInt128, i128);
 
-generate_typed_scalar_benches!(FheInt2, i128, i8, u8);
 generate_typed_scalar_benches!(FheInt4, i128, i8, u8);
 generate_typed_scalar_benches!(FheInt8, i128, i8, u8);
 generate_typed_scalar_benches!(FheInt16, i128, i16, u16);
@@ -98,22 +96,18 @@ fn main() {
                 // Call all benchmarks for all types
                 Ok("fast_default") => {
                     run_benches_dedup!(
-                        &mut c, &cks, FheInt2, FheInt4, FheInt8, FheInt16, FheInt32, FheInt64,
-                        FheInt128,
+                        &mut c, &cks, FheInt4, FheInt8, FheInt16, FheInt32, FheInt64, FheInt128,
                     );
                     run_scalar_benches_dedup!(
-                        &mut c, &cks, FheInt2, FheInt4, FheInt8, FheInt16, FheInt32, FheInt64,
-                        FheInt128,
+                        &mut c, &cks, FheInt4, FheInt8, FheInt16, FheInt32, FheInt64, FheInt128,
                     );
                 }
                 _ => {
                     run_benches!(
-                        &mut c, &cks, FheInt2, FheInt4, FheInt8, FheInt16, FheInt32, FheInt64,
-                        FheInt128,
+                        &mut c, &cks, FheInt4, FheInt8, FheInt16, FheInt32, FheInt64, FheInt128,
                     );
                     run_scalar_benches!(
-                        &mut c, &cks, FheInt2, FheInt4, FheInt8, FheInt16, FheInt32, FheInt64,
-                        FheInt128,
+                        &mut c, &cks, FheInt4, FheInt8, FheInt16, FheInt32, FheInt64, FheInt128,
                     );
                 }
             }
