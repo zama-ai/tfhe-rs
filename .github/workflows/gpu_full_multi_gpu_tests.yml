@@ -51,6 +51,7 @@ jobs:
               - tfhe/Cargo.toml
               - tfhe/build.rs
               - backends/tfhe-cuda-backend/**
+              - backends/tfhe-cuda-common/**
               - tfhe/src/core_crypto/gpu/**
               - tfhe/src/integer/server_key/radix_parallel/tests_unsigned/**
               - tfhe/src/integer/server_key/radix_parallel/tests_signed/**
