@@ -1899,6 +1899,10 @@ check_cuda_version_bump:
 		--pr-gate $(if $(GITHUB_BASE_REF),HEAD^1) \
 		--crates tfhe-cuda-common tfhe-cuda-backend zk-cuda-backend
 
+.PHONY: check_publish_dry_run # Dry-run the publication of the crates that have something to release
+check_publish_dry_run:
+	./scripts/check_publish_dry_run.sh
+
 .PHONY: check_intra_md_links # Checks broken internal links in Markdown docs
 check_intra_md_links: install_mlc
 	mlc --offline --match-file-extension tfhe/docs
@@ -2829,6 +2833,7 @@ pcc_gpu:
 	$(call run_recipe_with_details,clippy_bench_gpu)
 	$(call run_recipe_with_details,check_compile_tests_benches_gpu)
 	$(call run_recipe_with_details,test_integer_hl_test_gpu_check_warnings)
+	$(call run_recipe_with_details,check_publish_dry_run)
 
 .PHONY: pcc_gpu_ci # fast version of pre commit checks for GPU compilation
 pcc_gpu_ci:
@@ -2838,6 +2843,7 @@ pcc_gpu_ci:
 	$(call run_recipe_with_details,clippy_cuda_backend)
 	$(call run_recipe_with_details,clippy_bench_gpu)
 	$(call run_recipe_with_details,test_integer_hl_test_gpu_check_warnings)
+	$(call run_recipe_with_details,check_publish_dry_run)
 
 .PHONY: pcc_hpu # pcc stands for pre commit checks for HPU compilation
 pcc_hpu:

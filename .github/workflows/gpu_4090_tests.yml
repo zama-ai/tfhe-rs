@@ -39,6 +39,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: "false"
+          fetch-depth: 0 # The release tags tell check_publish_dry_run which crates changed
           token: ${{ env.CHECKOUT_TOKEN }}
 
       - name: Install latest stable
