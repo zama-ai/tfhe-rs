@@ -455,6 +455,87 @@ mod tests {
         }
     }
 
+    /// The GPU receives several compact lists in one buffer. Each list holds one mask for each
+    /// group of `lwe_dimension` LWE ciphertexts, then its bodies, so the position of a list
+    /// depends on the mask count of the lists before it. This test expands a list with two masks
+    /// followed by a list with one mask.
+    #[test]
+    fn test_several_compact_lists_with_several_masks() {
+        use crate::integer::gpu::ciphertext::compact_list::CudaFlattenedVecCompactCiphertextList;
+        use crate::integer::gpu::ZKType;
+
+        // A 64-bit value has 32 blocks of 2 bits, packed into 16 LWE ciphertexts
+        const NUM_BLOCKS: usize = 32;
+        const LWES_PER_VALUE: usize = NUM_BLOCKS / 2;
+
+        let ksk_params = PARAM_KEYSWITCH_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+        let pke_params = PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+        let fhe_params = PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+
+        let cks = ClientKey::new(fhe_params);
+        let compressed_server_key = CompressedServerKey::new_radix_compressed_server_key(&cks);
+        let sk = compressed_server_key.decompress();
+        let streams = CudaStreams::new_multi_gpu();
+        let gpu_sk = CudaServerKey::decompress_from_cpu(&compressed_server_key, &streams);
+
+        let compact_private_key = CompactPrivateKey::new(pke_params);
+        let ksk = KeySwitchingKey::new((&compact_private_key, None), (&cks, &sk), ksk_params);
+        let d_ksk_material = CudaKeySwitchingKeyMaterial::from_key_switching_key(&ksk, &streams);
+        let d_ksk =
+            CudaKeySwitchingKey::from_cuda_key_switching_key_material(&d_ksk_material, &gpu_sk);
+
+        let pk = CompactPublicKey::new(&compact_private_key);
+        let lwe_dimension = pke_params.encryption_lwe_dimension.0;
+
+        // The first list has one LWE ciphertext more than one mask holds, the second list is small
+        let value_counts = [lwe_dimension / LWES_PER_VALUE + 1, 3];
+        let expected_mask_counts = [2, 1];
+        println!("lwe_dimension: {lwe_dimension}, value counts: {value_counts:?}");
+
+        let msgs = value_counts
+            .iter()
+            .map(|count| (0..*count).map(|_| random::<u64>()).collect::<Vec<_>>())
+            .collect::<Vec<_>>();
+        let lists = msgs
+            .iter()
+            .map(|list_msgs| {
+                CompactCiphertextList::builder(&pk)
+                    .extend_with_num_blocks(list_msgs.iter().copied(), NUM_BLOCKS)
+                    .build_packed()
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        for (list, expected_mask_count) in lists.iter().zip(expected_mask_counts) {
+            assert_eq!(list.ct_list.ct_list.lwe_mask_count().0, expected_mask_count);
+        }
+
+        let shortint_lists = lists
+            .iter()
+            .map(|list| list.ct_list.clone())
+            .collect::<Vec<_>>();
+        let infos = lists
+            .iter()
+            .flat_map(|list| list.info.iter().copied())
+            .collect::<Vec<_>>();
+        let d_lists =
+            CudaFlattenedVecCompactCiphertextList::from_vec_shortint_compact_ciphertext_list(
+                &shortint_lists,
+                infos,
+                &streams,
+            )
+            .unwrap();
+
+        let expander = d_lists.expand(&d_ksk, ZKType::Casting, &streams).unwrap();
+
+        for (idx, msg) in msgs.iter().flatten().copied().enumerate() {
+            let gpu_expanded: CudaUnsignedRadixCiphertext =
+                expander.get(idx, &streams).unwrap().unwrap();
+            let expanded = gpu_expanded.to_radix_ciphertext(&streams);
+            let decrypted = cks.decrypt_radix::<u64>(&expanded);
+            assert_eq!(msg, decrypted, "value {idx}");
+        }
+    }
+
     #[test]
     fn test_malicious_boolean_proven_lists() {
         use crate::integer::ciphertext::DataKind;
