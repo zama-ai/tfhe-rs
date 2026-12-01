@@ -74,6 +74,11 @@ set(CMAKE_CUDA_FLAGS_DEBUG "-g -O0 -G")
 # Additional CUDA flags (aligned with tfhe-cuda-backend)
 set(CMAKE_CUDA_FLAGS "${CMAKE_CUDA_FLAGS} -Xcompiler -Wall -Xcompiler -Wextra --use_fast_math --expt-relaxed-constexpr")
 
+if(ZK_CUDA_FUZZ_STUBS)
+  add_compile_definitions(ZK_CUDA_FUZZ_STUBS=1)
+  message(STATUS "ZK_CUDA_FUZZ_STUBS enabled: g{1,2}_msm_managed_wrapper short-circuit to infinity")
+endif()
+
 # Core source files
 set(FP_CORE_SOURCES src/primitives/fp.cu src/primitives/fp2.cu src/primitives/xyzz.cu src/curve.cu
                     src/msm/pippenger/msm_pippenger.cu src/msm/msm.cu)
