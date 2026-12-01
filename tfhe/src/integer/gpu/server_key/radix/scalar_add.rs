@@ -174,8 +174,7 @@ impl CudaServerKey {
         Scalar: DecomposableInto<u8> + CastInto<u64>,
         T: CudaIntegerRadixCiphertext,
     {
-        // FIXME(gpu): CPU default ops clean their inputs with `is_clean` (carries and noise level)
-        if !ct.block_carries_are_empty() {
+        if !ct.is_clean() {
             self.full_propagate_assign(ct, streams);
         }
 
@@ -191,7 +190,7 @@ impl CudaServerKey {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
 
-        let full_prop_mem = if ct.block_carries_are_empty() {
+        let full_prop_mem = if ct.is_clean() {
             0
         } else {
             cuda_backend_get_full_propagate_assign_size_on_gpu(
@@ -241,8 +240,7 @@ impl CudaServerKey {
     where
         Scalar: DecomposableInto<u8> + CastInto<u64>,
     {
-        // FIXME(gpu): CPU default ops clean their inputs with `is_clean` (carries and noise level)
-        if !ct_left.block_carries_are_empty() {
+        if !ct_left.is_clean() {
             self.full_propagate_assign(ct_left, stream);
         }
         self.unchecked_unsigned_overflowing_scalar_add_assign(ct_left, scalar, stream)
@@ -335,8 +333,7 @@ impl CudaServerKey {
     {
         let mut tmp_lhs;
         tmp_lhs = ct_left.duplicate(streams);
-        // FIXME(gpu): CPU default ops clean their inputs with `is_clean` (carries and noise level)
-        if !tmp_lhs.block_carries_are_empty() {
+        if !tmp_lhs.is_clean() {
             self.full_propagate_assign(&mut tmp_lhs, streams);
         }
 
