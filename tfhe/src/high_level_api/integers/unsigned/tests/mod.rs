@@ -1123,6 +1123,34 @@ fn test_case_scalar_shift_rotate_large_amount(cks: &ClientKey) {
     assert_eq!(rotated_right, expected_right);
 }
 
+/// Clear model of the rotation of a `num_bits` bits value: the amount is reduced modulo
+/// `num_bits`
+pub(in crate::high_level_api::integers) fn rotate_left_u256(
+    value: U256,
+    amount: U256,
+    num_bits: u32,
+) -> U256 {
+    let mask = (U256::ONE << num_bits) - U256::ONE;
+    let value = value & mask;
+    let amount = u32::cast_from(amount % U256::from(num_bits));
+    if amount == 0 {
+        return value;
+    }
+    ((value << amount) | (value >> (num_bits - amount))) & mask
+}
+
+/// Clear model of the rotation of a `num_bits` bits value: the amount is reduced modulo
+/// `num_bits`
+pub(in crate::high_level_api::integers) fn rotate_right_u256(
+    value: U256,
+    amount: U256,
+    num_bits: u32,
+) -> U256 {
+    let amount = u32::cast_from(amount % U256::from(num_bits));
+    // Rotating right by n is rotating left by num_bits - n
+    rotate_left_u256(value, U256::from(num_bits - amount), num_bits)
+}
+
 /// The clear amount's type can be a big int, wider than any primitive integer:
 /// The reduction of a rotation amount must be done in that type
 ///
@@ -1152,26 +1180,17 @@ fn test_case_scalar_shift_rotate_big_int_amount_type(cks: &ClientKey) {
         "right shift by 2²⁵⁵ + 3 should clear the value"
     );
 
-    // (2²⁵⁵ + 3) mod 160 = 131, the low limb alone gives 3
-    let reduced = 131u32;
-    assert_eq!(
-        amount % U256::from(u64::from(num_bits)),
-        U256::from(u64::from(reduced))
-    );
-
-    // Bits 0 and 2 move to 131 and 133, bit 159 wraps around to (159 + 131) mod 160 = 130
     let rotated_left: U256 = (&a).rotate_left(amount).decrypt(cks);
     assert_eq!(
         rotated_left,
-        bit(130) + bit(131) + bit(133),
-        "rotate left by 2²⁵⁵ + 3 should rotate by {reduced}"
+        rotate_left_u256(clear, amount, num_bits),
+        "rotate left by 2²⁵⁵ + 3 should rotate by (2²⁵⁵ + 3) mod {num_bits}"
     );
 
-    // Bit 159 moves to 159 - 131 = 28, bits 0 and 2 wrap around to 29 and 31
     let rotated_right: U256 = (&a).rotate_right(amount).decrypt(cks);
     assert_eq!(
         rotated_right,
-        bit(28) + bit(29) + bit(31),
-        "rotate right by 2²⁵⁵ + 3 should rotate by {reduced}"
+        rotate_right_u256(clear, amount, num_bits),
+        "rotate right by 2²⁵⁵ + 3 should rotate by (2²⁵⁵ + 3) mod {num_bits}"
     );
 }
