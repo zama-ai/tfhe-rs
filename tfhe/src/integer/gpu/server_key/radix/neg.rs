@@ -81,7 +81,7 @@ impl CudaServerKey {
     pub fn neg<T: CudaIntegerRadixCiphertext>(&self, ctxt: &T, streams: &CudaStreams) -> T {
         let mut tmp_ctxt;
 
-        let ct = if ctxt.block_carries_are_empty() {
+        let ct = if ctxt.is_clean() {
             ctxt
         } else {
             tmp_ctxt = ctxt.duplicate(streams);
@@ -105,7 +105,7 @@ impl CudaServerKey {
         let ct_size = self.get_ciphertext_size_on_gpu(ctxt);
         let num_blocks = ctxt.as_ref().d_blocks.lwe_ciphertext_count().0;
         // A dirty input is duplicated and propagated first; the copy stays alive while negating
-        let (ct_copy, full_prop_mem) = if ctxt.block_carries_are_empty() {
+        let (ct_copy, full_prop_mem) = if ctxt.is_clean() {
             (0, 0)
         } else {
             (
@@ -139,13 +139,10 @@ impl CudaServerKey {
     where
         T: CudaIntegerRadixCiphertext,
     {
-        let mut ct = if ctxt.block_carries_are_empty() {
-            ctxt.duplicate(streams)
-        } else {
-            let mut ct = ctxt.duplicate(streams);
+        let mut ct = ctxt.duplicate(streams);
+        if !ctxt.is_clean() {
             self.full_propagate_assign(&mut ct, streams);
-            ct
-        };
+        }
 
         self.bitnot_assign(&mut ct, streams);
 
