@@ -2,7 +2,12 @@
 
 use crate::curve_api::bls12_446::{Zp, G1, G2};
 use crate::curve_api::CurveGroupOps;
-use crate::gpu::{g1_affine_from_cuda, g1_affine_to_cuda, g2_affine_from_cuda, g2_affine_to_cuda};
+use crate::gpu::{
+    g1_affine_from_cuda, g1_affine_to_cuda, g1_msm_gpu, g2_affine_from_cuda, g2_affine_to_cuda,
+    g2_msm_gpu,
+};
+use rand::rngs::StdRng;
+use rand::{thread_rng, Rng, SeedableRng};
 use tfhe_cuda_common::cuda_bind::{cuda_create_stream_ffi, cuda_destroy_stream};
 use zk_cuda_backend::conversions::{g1_affine_from_montgomery, g2_affine_from_montgomery};
 use zk_cuda_backend::{
@@ -312,6 +317,53 @@ fn msm_infinity_input<T: MsmTestGroup>() {
     );
 }
 
+/// Compares the GPU MSM of the verifier (`gpu_msm`) with the CPU MSM for random points and
+/// random scalars in [0, r).
+///
+/// The sizes include one block and several blocks of 128 points per window, the sizes of the
+/// MSMs of the verifier (for example d + k = 2368 and d + k + 4 = 2372), and a size above 4096
+/// (larger G1 windows). Zero scalars, the scalar r - 1, a point and its negative with the same
+/// scalar, and the point at infinity are put in the first block and at the block limits.
+fn msm_random_against_cpu<G: CurveGroupOps<Zp>>(
+    label: &str,
+    gpu_msm: fn(&[G::Affine], &[Zp], u32) -> G,
+) {
+    const SIZES: [usize; 11] = [1, 127, 128, 129, 255, 256, 257, 1000, 2368, 2372, 4097];
+    let max_n = SIZES[SIZES.len() - 1];
+
+    let seed: u64 = thread_rng().gen();
+    println!("{label} MSM random test seed: {seed}");
+    let rng = &mut StdRng::seed_from_u64(seed);
+
+    let mut points: Vec<G> = (0..max_n)
+        .map(|_| G::GENERATOR.mul_scalar(Zp::rand(rng)))
+        .collect();
+    let mut scalars: Vec<Zp> = (0..max_n).map(|_| Zp::rand(rng)).collect();
+    // n = 128 ends on a zero scalar, n = 129 has r - 1 alone in the last block
+    for (zero_index, r_minus_1_index) in [(1, 2), (127, 128)] {
+        scalars[zero_index] = Zp::ZERO;
+        scalars[r_minus_1_index] = -Zp::ONE;
+    }
+    // P and -P with the same scalar, in the same block and in different blocks
+    for (index, negative_index) in [(3, 4), (126, 129)] {
+        points[negative_index] = -points[index];
+        scalars[negative_index] = scalars[index];
+    }
+    // n = 256 ends on the point at infinity
+    points[6] = G::ZERO;
+    points[255] = G::ZERO;
+
+    let points: Vec<_> = points.into_iter().map(|p| p.normalize()).collect();
+    for n in SIZES {
+        let cpu_result = G::multi_mul_scalar(&points[..n], &scalars[..n]);
+        let gpu_result = gpu_msm(&points[..n], &scalars[..n], 0);
+        assert_eq!(
+            gpu_result, cpu_result,
+            "{label} MSM differs from the CPU: n = {n}, seed = {seed}"
+        );
+    }
+}
+
 // =============================================================================
 // Test wrappers: instantiate generic tests for G1 and G2
 // =============================================================================
@@ -334,6 +386,16 @@ fn test_g1_msm_canceling_scalars_returns_infinity() {
 #[test]
 fn test_g1_msm_infinity_point_input() {
     msm_infinity_input::<G1MSM>();
+}
+
+#[test]
+fn test_g1_msm_random_against_cpu() {
+    msm_random_against_cpu::<G1>("G1", g1_msm_gpu);
+}
+
+#[test]
+fn test_g2_msm_random_against_cpu() {
+    msm_random_against_cpu::<G2>("G2", g2_msm_gpu);
 }
 
 #[test]

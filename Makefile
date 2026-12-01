@@ -116,6 +116,7 @@ TFHECUDA_SRC=backends/tfhe-cuda-backend/cuda
 TFHECUDA_BUILD=$(TFHECUDA_SRC)/build
 ZKCUDA_SRC=backends/zk-cuda-backend/cuda
 ZKCUDA_BUILD=$(ZKCUDA_SRC)/build
+ZKCUDA_BUILD_DEBUG=$(ZKCUDA_SRC)/cmake-build-debug
 ZKCUDARS_SRC=backends/zk-cuda-backend/src
 
 # tfhe-hpu-backend
@@ -890,7 +891,7 @@ clippy_cuda_backend: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
 		-p tfhe-cuda-backend -- --no-deps -D warnings
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
-		-p zk-cuda-backend -- --no-deps -D warnings
+		-p zk-cuda-backend --features validate_points -- --no-deps -D warnings
 
 .PHONY: clippy_hpu_backend # Run clippy lints on the tfhe-hpu-backend
 clippy_hpu_backend: install_rs_check_toolchain
@@ -1030,7 +1031,7 @@ test_zk_cuda_backend:
 		"$(MAKE)" -j "$(CPU_COUNT)" && \
 		"$(MAKE)" test
 	cd "$(ZKCUDARS_SRC)" && \
-		cargo test --release
+		cargo test --release --features validate_points
 
 .PHONY: test_zk_cuda_backend_race_check # Build and run ZK CUDA backend tests with Compute Sanitizer racecheck
 test_zk_cuda_backend_race_check:
@@ -1054,6 +1055,14 @@ test_zk_cuda_backend_memcheck:
 				--error-exitcode=1 --target-processes=all \
 				./tests_and_benchmarks/tests/$$t || exit 1; \
 		done
+
+.PHONY: test_zk_cuda_backend_debug # Build and run the ZK CUDA backend C++ tests with device debug code
+test_zk_cuda_backend_debug:
+	mkdir -p "$(ZKCUDA_BUILD_DEBUG)" && \
+		cd "$(ZKCUDA_BUILD_DEBUG)" && \
+		cmake .. -DCMAKE_BUILD_TYPE=Debug -DZK_CUDA_BACKEND_BUILD_TESTS=ON && \
+		"$(MAKE)" -j "$(CPU_COUNT)" test_fp test_fp2 test_msm test_point_ops && \
+		"$(MAKE)" test
 
 
 .PHONY: test_gpu # Run the tests of the core_crypto module including experimental on the gpu backend
