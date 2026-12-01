@@ -16,3 +16,8 @@ slow-timeout = "5m"
 # to avoid threads starving too much
 filter = "test(/^integer::/) and not test(/^integer::gpu::/) and test(~_multi_bit)"
 threads-required = 5
+
+[profile.gpu-noise-pfail]
+# The GPU noise and pfail tests run one at a time and each one can last for hours.
+fail-fast = true
+slow-timeout = "1h"
