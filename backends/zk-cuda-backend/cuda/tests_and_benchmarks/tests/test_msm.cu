@@ -62,8 +62,8 @@ protected:
     }
   }
 
-  uint32_t gpu_index;
-  cudaStream_t stream;
+  uint32_t gpu_index = 0;
+  cudaStream_t stream = nullptr;
 };
 
 // Helper function to compute N * (N+1) / 2
@@ -661,21 +661,20 @@ TEST_F(MSMTest, G2MSMLargeN) {
   cuda_drop_with_size_tracking_async(d_G, stream, gpu_index, true);
 }
 
-// u64_to_scalar hardcodes 5 limbs which matches only LIMB_BITS_CONFIG == 64
-// (ZP_LIMBS == 5). Guard it and its callers to prevent uninitialized limbs
-// or implicit narrowing when LIMB_BITS_CONFIG == 32.
-#if LIMB_BITS_CONFIG == 64
-
-// Helper function to convert uint64_t to Scalar (put value in first limb, zeros
-// in rest)
-Scalar u64_to_scalar(uint64_t val) {
+// Builds a Scalar from five 64-bit words, least significant word first. On a
+// little-endian host Scalar has the same bytes for 32-bit and 64-bit limbs, so
+// the copy gives the same value for both LIMB_BITS_CONFIG values.
+Scalar scalar_from_limbs(uint64_t l0, uint64_t l1, uint64_t l2, uint64_t l3,
+                         uint64_t l4) {
+  const uint64_t words[] = {l0, l1, l2, l3, l4};
+  static_assert(sizeof(Scalar) == sizeof(words), "Scalar must hold 320 bits");
   Scalar result;
-  result.limb[0] = val;
-  result.limb[1] = 0;
-  result.limb[2] = 0;
-  result.limb[3] = 0;
-  result.limb[4] = 0;
+  std::memcpy(&result, words, sizeof(words));
   return result;
+}
+
+Scalar u64_to_scalar(uint64_t val) {
+  return scalar_from_limbs(val, 0, 0, 0, 0);
 }
 
 // Test G1 MSM with bigint scalars
@@ -882,27 +881,6 @@ TEST_F(MSMTest, G2MSMWithBigIntScalars) {
   // Scratch freed by test helper
   cuda_drop_with_size_tracking_async(d_expected, stream, gpu_index, true);
   cuda_drop_with_size_tracking_async(d_G, stream, gpu_index, true);
-}
-
-#endif // LIMB_BITS_CONFIG == 64 (u64_to_scalar and callers)
-
-// ============================================================================
-// 64-bit limb specific helper and tests
-// These use hardcoded 64-bit limb values and are only valid when
-// LIMB_BITS_CONFIG == 64 (ZP_LIMBS == 5)
-// ============================================================================
-#if LIMB_BITS_CONFIG == 64
-
-// Helper function to create Scalar from multiple 64-bit limbs
-Scalar scalar_from_limbs(uint64_t l0, uint64_t l1, uint64_t l2, uint64_t l3,
-                         uint64_t l4) {
-  Scalar result;
-  result.limb[0] = l0;
-  result.limb[1] = l1;
-  result.limb[2] = l2;
-  result.limb[3] = l3;
-  result.limb[4] = l4;
-  return result;
 }
 
 // Test G1 MSM with BigInt scalar using 2-limb value (2^64)
@@ -2266,5 +2244,3 @@ TEST_F(MSMTest, G2MSMInfinityPointInput) {
   cuda_drop_with_size_tracking_async(d_expected, stream, gpu_index, true);
   cuda_drop_with_size_tracking_async(d_G, stream, gpu_index, true);
 }
-
-#endif // LIMB_BITS_CONFIG == 64
