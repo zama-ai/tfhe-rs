@@ -17,12 +17,28 @@ template <typename Torus> struct compact_lwe_body {
   Torus *body;
   uint64_t monomial_degree;
 
-  /* Body id is the index of the body in the compact ciphertext list.
-   *  It's used to compute the rotation.
+  /* The monomial degree is the index of the body in its group of
+   * lwe_dimension bodies. It's used to compute the rotation of the mask.
    */
-  compact_lwe_body(Torus *body, const uint64_t body_id)
-      : body{body}, monomial_degree{body_id} {}
+  compact_lwe_body(Torus *body, const uint64_t monomial_degree)
+      : body{body}, monomial_degree{monomial_degree} {}
 };
+
+// A compact LWE list has the same layout as on the CPU: one mask of
+// lwe_dimension values for each group of up to lwe_dimension LWEs, then one
+// body for each LWE. A list with no LWE has no mask.
+inline size_t compact_lwe_list_mask_count(uint32_t lwe_dimension,
+                                          uint32_t num_lwes) {
+  PANIC_IF_FALSE(lwe_dimension > 0, "Cuda error: lwe_dimension must not be 0");
+  return CEIL_DIV(static_cast<size_t>(num_lwes),
+                  static_cast<size_t>(lwe_dimension));
+}
+
+// Number of values of a compact LWE list
+inline size_t compact_lwe_list_size(uint32_t lwe_dimension, uint32_t num_lwes) {
+  return compact_lwe_list_mask_count(lwe_dimension, num_lwes) * lwe_dimension +
+         num_lwes;
+}
 
 template <typename Torus> struct compact_lwe_list {
   Torus *ptr;
@@ -33,15 +49,27 @@ template <typename Torus> struct compact_lwe_list {
       : ptr{ptr}, lwe_dimension{lwe_dimension}, total_num_lwes{total_num_lwes} {
   }
 
-  lwe_mask<Torus> get_mask() { return lwe_mask(ptr); }
+  // Returns the mask of the index-th LWE, which is the mask of its group
+  lwe_mask<Torus> get_mask(uint32_t index) {
+    if (index >= total_num_lwes) {
+      PANIC("index out of range in compact_lwe_list::get_mask");
+    }
 
-  // Returns the index-th body
+    return lwe_mask(
+        &ptr[static_cast<size_t>(index / lwe_dimension) * lwe_dimension]);
+  }
+
+  // Returns the index-th body. The bodies come after all the masks.
   compact_lwe_body<Torus> get_body(uint32_t index) {
     if (index >= total_num_lwes) {
       PANIC("index out of range in compact_lwe_list::get_body");
     }
 
-    return compact_lwe_body(&ptr[lwe_dimension + index], uint64_t(index));
+    auto first_body =
+        compact_lwe_list_mask_count(lwe_dimension, total_num_lwes) *
+        lwe_dimension;
+    return compact_lwe_body(&ptr[first_body + index],
+                            static_cast<uint64_t>(index % lwe_dimension));
   }
 };
 
@@ -66,7 +94,8 @@ template <typename Torus> struct flattened_compact_lwe_lists {
     for (auto i = 0; i < num_compact_lists; ++i) {
       total_num_lwes += h_num_lwes_per_compact_list[i];
       ptr_array_to_d_compact_list[i] = curr_list;
-      curr_list += lwe_dimension + h_num_lwes_per_compact_list[i];
+      curr_list +=
+          compact_lwe_list_size(lwe_dimension, h_num_lwes_per_compact_list[i]);
     }
   }
 

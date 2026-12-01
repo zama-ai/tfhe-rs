@@ -21,8 +21,8 @@
  * =============================================================================
  *
  * The expand algorithm transforms compact ciphertexts into standard LWE
- * ciphertexts. Compact ciphertexts save space by sharing a single mask across
- * multiple encrypted messages.
+ * ciphertexts. Compact ciphertexts save space: each group of up to
+ * lwe_dimension messages shares one mask.
  *
  * -----------------------------------------------------------------------------
  * INPUT STRUCTURE (lwe_flattened_compact_array_in)
@@ -37,20 +37,23 @@
  *  │      Compact List 0            │           Compact List 1 │...
  *  └────────────────────────────────┴────────────────────────────────────────┘
  *
- *  Each compact list structure:
- *  ┌─────────────────────────────────────────────┬────────┬────────┬─────────┐
- *  │  Shared Mask (lwe_dimension coefficients)   │ Body 0 │ Body 1 │ Body 2
- * │... │  [a_0, a_1, ..., a_{n-1}]                   │  b_0   │  b_1   │  b_2 │
- *  └─────────────────────────────────────────────┴────────┴────────┴─────────┘
- *  │<────────── lwe_dimension ──────────────────>│<── num_lwes_in_list ─────>│
+ *  Each compact list structure (n = lwe_dimension, m = ceil(num_lwes / n)):
+ *  ┌──────────┬──────────┬─────┬────────────┬────────┬────────┬─────────┐
+ *  │  Mask 0  │  Mask 1  │ ... │  Mask m-1  │ Body 0 │ Body 1 │   ...   │
+ *  └──────────┴──────────┴─────┴────────────┴────────┴────────┴─────────┘
+ *  │<──────────────── m * n ───────────────>│<──── num_lwes_in_list ──>│
+ *
+ *  Mask k is shared by the LWEs k * n to k * n + n - 1. A list with no LWE
+ *  has no mask.
  *
  * -----------------------------------------------------------------------------
  * EXPAND PROCESS
  * -----------------------------------------------------------------------------
  *
  * 1. LWE Expansion (lwe_expand kernel):
- *    Each (mask, body_i) pair becomes a standard LWE by rotating the mask
- *    by i positions: LWE_i = (rotate(mask, i), body_i)
+ *    Each (mask, body_i) pair becomes a standard LWE by rotating the mask of
+ *    its group by i % n positions: LWE_i = (rotate(mask_{i / n}, i % n),
+ *    body_i)
  *
  * 2. Message/Carry Extraction (PBS with LUTs):
  *    Each expanded LWE contains packed data. PBS extracts both parts:
@@ -109,7 +112,7 @@ __host__ void host_expand_without_verification(
     auto list = compact_lwe_lists.get_device_compact_list(list_index);
     for (auto lwe_index = 0; lwe_index < list.total_num_lwes; ++lwe_index) {
       h_expand_jobs[output_index] =
-          expand_job(list.get_mask(), list.get_body(lwe_index));
+          expand_job(list.get_mask(lwe_index), list.get_body(lwe_index));
       output_index++;
     }
   }
