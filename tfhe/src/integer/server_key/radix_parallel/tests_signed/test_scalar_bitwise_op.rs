@@ -59,6 +59,8 @@ where
     E: ExecuteOn<(SignedRadixCiphertext, i8), SignedRadixCiphertext>,
 {
     TestBuilder::new(ctx)
+        // Only fixed_cases: signed_default_scalar_bitand_test already draws random inputs,
+        // this test only adds the edges of a scalar narrower than the radix
         .fixed_cases_only()
         .fixed_cases(narrow_scalar_cases)
         .execute(executor, |(lhs, rhs): (Int, TestScalar<i8>)| {
@@ -107,6 +109,8 @@ where
     E: ExecuteOn<(SignedRadixCiphertext, i8), SignedRadixCiphertext>,
 {
     TestBuilder::new(ctx)
+        // Only fixed_cases: signed_default_scalar_bitor_test already draws random inputs,
+        // this test only adds the edges of a scalar narrower than the radix
         .fixed_cases_only()
         .fixed_cases(narrow_scalar_cases)
         .execute(executor, |(lhs, rhs): (Int, TestScalar<i8>)| {
@@ -155,6 +159,8 @@ where
     E: ExecuteOn<(SignedRadixCiphertext, i8), SignedRadixCiphertext>,
 {
     TestBuilder::new(ctx)
+        // Only fixed_cases: signed_default_scalar_bitxor_test already draws random inputs,
+        // this test only adds the edges of a scalar narrower than the radix
         .fixed_cases_only()
         .fixed_cases(narrow_scalar_cases)
         .execute(executor, |(lhs, rhs): (Int, TestScalar<i8>)| {
