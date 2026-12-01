@@ -78,7 +78,7 @@ impl CudaServerKey {
     pub fn neg<T: CudaIntegerRadixCiphertext>(&self, ctxt: &T, streams: &CudaStreams) -> T {
         let mut tmp_ctxt;
 
-        let ct = if ctxt.block_carries_are_empty() {
+        let ct = if ctxt.is_clean() {
             ctxt
         } else {
             tmp_ctxt = ctxt.duplicate(streams);
@@ -103,7 +103,7 @@ impl CudaServerKey {
     where
         T: CudaIntegerRadixCiphertext,
     {
-        let mut ct = if ctxt.block_carries_are_empty() {
+        let mut ct = if ctxt.is_clean() {
             ctxt.duplicate(streams)
         } else {
             let mut ct = ctxt.duplicate(streams);

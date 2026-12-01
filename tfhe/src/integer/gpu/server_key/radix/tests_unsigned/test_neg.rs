@@ -1,9 +1,11 @@
-use super::legacy_default_tests::{legacy_default_neg_test, legacy_default_overflowing_neg_test};
 use crate::integer::gpu::server_key::radix::tests_unsigned::{
     create_gpu_parameterized_test, GpuFunctionExecutor,
 };
 use crate::integer::gpu::CudaServerKey;
-use crate::integer::server_key::radix_parallel::tests_unsigned::test_neg::unchecked_neg_test;
+use crate::integer::server_key::radix_parallel::test_harness::TestContext;
+use crate::integer::server_key::radix_parallel::tests_unsigned::test_neg::{
+    default_neg_test, default_overflowing_neg_test, unchecked_neg_test,
+};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
 
@@ -23,11 +25,15 @@ fn integer_neg<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::neg);
-    legacy_default_neg_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::neg);
+    executor.setup_with_client_key(ctx.client_key());
+    default_neg_test(&ctx, executor);
 }
 
 fn integer_overflowing_neg(param: impl Into<TestParameters>) {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::overflowing_neg);
-    legacy_default_overflowing_neg_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::overflowing_neg);
+    executor.setup_with_client_key(ctx.client_key());
+    default_overflowing_neg_test(&ctx, executor);
 }
