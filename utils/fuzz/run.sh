@@ -12,9 +12,12 @@
 #   ./run.sh --total-cores 16         # simulate a 16-core machine
 #
 # Usage (GPU):
-#   ./run.sh --gpu                              # auto-detect GPUs, 24h
+#   ./run.sh --gpu                              # auto-detect GPUs, 24h, both harnesses
 #   ./run.sh --gpu --duration-seconds 3600      # 1-hour GPU run
 #   ./run.sh --gpu --compute-secondary 5        # force secondary count (overrides 2*NUM_GPUS-1)
+#   ./run.sh --gpu --cuda-verify-secondary 2    # scale cuda_verify beyond default
+#   ./run.sh --gpu --harness compute            # fuzz only cuda_compute
+#   ./run.sh --gpu --harness verify             # fuzz only cuda_verify
 #
 # CPU sizing model:
 #   3 masters (one per harness: deser, verify, compute), nproc-3 secondaries
@@ -23,7 +26,8 @@
 #   be improved over time based on campaign reports.
 #
 # GPU sizing model:
-#   1 master + (2*NUM_GPUS-1) secondaries for the cuda_compute harness.
+#   cuda_compute: 1 master + (2*NUM_GPUS-1) secondaries.
+#   cuda_verify:  1 master + (2*NUM_GPUS-1) secondaries (mirrors compute).
 #   Instances are pinned to GPUs via CUDA_VISIBLE_DEVICES (round-robin).
 #
 set -euo pipefail
@@ -54,12 +58,16 @@ DESER_SECONDARY=""
 VERIFY_SECONDARY=""
 COMPUTE_SECONDARY=""
 
+# ── GPU-specific defaults ────────────────────────────────────────────────────
+CUDA_VERIFY_SECONDARY=""  # empty → defaults to 2*NUM_GPUS-1 in GPU mode (mirrors compute)
+GPU_HARNESS_SELECT=""     # empty → defaults to "compute,verify" in GPU mode
+
 # ── Parse arguments ────────────────────────────────────────────────────────
 usage() {
     echo "Usage: $0 [OPTIONS]"
     echo ""
     echo "Mode:"
-    echo "  --gpu                    GPU mode: fuzz the cuda_compute harness (default: CPU)"
+    echo "  --gpu                    GPU mode: fuzz the cuda_compute + cuda_verify harnesses (default: CPU)"
     echo ""
     echo "CPU sizing options (ignored in --gpu mode):"
     echo "  --total-cores N          Override auto-detected core count (default: nproc)"
@@ -72,6 +80,11 @@ usage() {
     echo "Sizing options (both modes):"
     echo "  --compute-secondary N    Force compute/cuda_compute secondaries count"
     echo "                           CPU default: derived from weights; GPU default: 2*NUM_GPUS-1"
+    echo ""
+    echo "GPU-only sizing options:"
+    echo "  --cuda-verify-secondary N  Force cuda_verify secondaries count (GPU default: 2*NUM_GPUS-1)"
+    echo "  --harness LIST             Comma-separated GPU harness selection: compute, verify"
+    echo "                             (default: compute,verify; use to run only one)"
     echo ""
     echo "Other options:"
     echo "  --corpus-dir DIR         Initial corpus directory (default: $SCRIPT_DIR/corpus)"
@@ -96,6 +109,8 @@ while [[ $# -gt 0 ]]; do
         --deser-secondary)   DESER_SECONDARY="$2"; shift 2 ;;
         --verify-secondary)  VERIFY_SECONDARY="$2"; shift 2 ;;
         --compute-secondary) COMPUTE_SECONDARY="$2"; shift 2 ;;
+        --cuda-verify-secondary) CUDA_VERIFY_SECONDARY="$2"; shift 2 ;;
+        --harness)               GPU_HARNESS_SELECT="$2"; shift 2 ;;
         -h|--help)           usage; exit 0 ;;
         *)                   echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
@@ -121,8 +136,19 @@ if [[ "$GPU_MODE" == 1 ]]; then
         exit 1
     fi
     COMPUTE_SECONDARY="${COMPUTE_SECONDARY:-$(( 2 * NUM_GPUS - 1 ))}"
-    HARNESS_NAMES=( cuda_compute )
-    HARNESS_SECONDARY=( "$COMPUTE_SECONDARY" )
+    CUDA_VERIFY_SECONDARY="${CUDA_VERIFY_SECONDARY:-$(( 2 * NUM_GPUS - 1 ))}"
+    GPU_HARNESS_SELECT="${GPU_HARNESS_SELECT:-compute,verify}"
+    IFS=',' read -ra _selected <<< "$GPU_HARNESS_SELECT"
+    for sel in "${_selected[@]}"; do
+        case "$sel" in
+            compute) HARNESS_NAMES+=(cuda_compute); HARNESS_SECONDARY+=("$COMPUTE_SECONDARY") ;;
+            verify)  HARNESS_NAMES+=(cuda_verify); HARNESS_SECONDARY+=("$CUDA_VERIFY_SECONDARY") ;;
+            *) echo "ERROR: --harness unknown value '$sel' (valid: compute, verify)" >&2; exit 1 ;;
+        esac
+    done
+    if (( ${#HARNESS_NAMES[@]} == 0 )); then
+        echo "ERROR: --harness selected no harnesses" >&2; exit 1
+    fi
     EXTRA_AFL_FLAGS=(-t 100000)
 else
     [[ -z "$TOTAL_CORES" ]] && TOTAL_CORES="$(nproc)"

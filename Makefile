@@ -801,9 +801,11 @@ fuzz_gpu_precampaign: install_cargo_afl
 fuzz_gpu_build: install_cargo_afl
 	cd utils/fuzz && ./build.sh --gpu
 
-.PHONY: fuzz_gpu_run # Run GPU AFL harness: 2 instances per GPU, auto-detected via nvidia-smi
+.PHONY: fuzz_gpu_run # Run GPU AFL harnesses (cuda_compute + cuda_verify). FUZZ_GPU_HARNESS=compute|verify restricts to one.
 fuzz_gpu_run: check_fuzz_system_config
-	cd utils/fuzz && ./run.sh --gpu $(if $(FUZZ_DURATION_SECONDS),--duration-seconds $(FUZZ_DURATION_SECONDS))
+	cd utils/fuzz && ./run.sh --gpu \
+		$(if $(FUZZ_DURATION_SECONDS),--duration-seconds $(FUZZ_DURATION_SECONDS)) \
+		$(if $(FUZZ_GPU_HARNESS),--harness $(FUZZ_GPU_HARNESS))
 
 .PHONY: fuzz_gpu_reproduce # Reproduce GPU crashes from a CI artifact: GPU_FUZZ_ARTIFACT=<unpacked-artifact-dir>
 fuzz_gpu_reproduce:

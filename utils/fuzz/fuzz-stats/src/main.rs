@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use clap::Parser;
 use fuzz_utils::{ExecEndCause, FUZZ_DOMAIN_SEPARATOR, FuzzContext, INPUT_MAX_SIZE, use_list};
 #[cfg(feature = "gpu")]
-use fuzz_utils::{GpuCorpusCpuContext, use_list_gpu};
+use fuzz_utils::{GpuFuzzContext, use_list_gpu};
 use rayon::prelude::*;
 use serde::Serialize;
 use tfhe::ProvenCompactCiphertextList;
@@ -220,11 +220,16 @@ fn print_json(hist: &Histogram, dir: &Path) {
     println!("{}", serde_json::to_string(&report).unwrap());
 }
 
-/// GPU campaign classify: deserialize then expand+compute on CPU (no ZK verify step,
-/// mirroring what harness-cuda-compute does). Uses a CPU ServerKey so no CUDA backend
-/// is needed and the polynomial_size=32 CUDA restriction does not apply.
+/// GPU campaign classify: deserialize, then run verify and expand+compute independently.
+///
+/// Runs the full pipeline on GPU with a `CudaServerKey` installed and `tfhe/gpu-zk`
+/// enabled: deserialize deserializes against the GPU conformance params, verify dispatches
+/// through `tfhe-zk-pok/gpu`, and expand/compute go through the CUDA integer backend.
+/// This matches the code paths the live `harness-cuda-{compute,zk}` binaries execute, so a
+/// GPU-only crash (CUDA fault, g2_msm_gpu bug, device-side OOB) that AFL left in the queue
+/// is surfaced here instead of being silently classified as a clean outcome.
 #[cfg(feature = "gpu")]
-fn classify_gpu(input: &[u8], ctx: &GpuCorpusCpuContext) -> Histogram {
+fn classify_gpu(input: &[u8], ctx: &GpuFuzzContext) -> Histogram {
     let mut hist = Histogram {
         input_samples_count: 1,
         ..Default::default()
@@ -239,6 +244,14 @@ fn classify_gpu(input: &[u8], ctx: &GpuCorpusCpuContext) -> Histogram {
         return hist;
     };
 
+    let verify_ok = matches!(
+        ct_list.verify(&ctx.crs, &ctx.public_key, FUZZ_DOMAIN_SEPARATOR),
+        ZkVerificationOutcome::Valid
+    );
+    if !verify_ok {
+        hist.zk_verification_failed = 1;
+    }
+
     let compute_result = match ct_list.expand_without_verification() {
         Ok(exp) => use_list_gpu(&exp),
         Err(_) => ExecEndCause::ExpandFailed,
@@ -250,7 +263,11 @@ fn classify_gpu(input: &[u8], ctx: &GpuCorpusCpuContext) -> Histogram {
         ExecEndCause::CompressionFailed => hist.compression_failed = 1,
         ExecEndCause::ReRandomizationFailed => hist.re_randomization_failed = 1,
         ExecEndCause::SafeDeserializationFailed | ExecEndCause::ZkVerificationFailed => {}
-        ExecEndCause::ExecSuccess => hist.exec_success = 1,
+        ExecEndCause::ExecSuccess => {
+            if verify_ok {
+                hist.exec_success = 1;
+            }
+        }
     }
 
     hist
@@ -280,12 +297,19 @@ struct Args {
 }
 
 fn main() {
+    // ProvenCompactCiphertextList::verify (PKE v2) blows the default 2 MiB Rayon worker
+    // stack. Raise it before any rayon::* call, including the set_server_key broadcast.
+    rayon::ThreadPoolBuilder::new()
+        .stack_size(16 * 1024 * 1024)
+        .build_global()
+        .unwrap();
+
     let args = Args::parse();
     let dir = args.corpus_dir;
 
     #[cfg(feature = "gpu")]
     if args.gpu {
-        let ctx = GpuCorpusCpuContext::load();
+        let ctx = GpuFuzzContext::load();
         ctx.set_server_key();
         rayon::broadcast(|_| ctx.set_server_key());
 
