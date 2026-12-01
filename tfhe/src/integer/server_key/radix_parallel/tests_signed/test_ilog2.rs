@@ -1,5 +1,7 @@
 use crate::integer::keycache::KEY_CACHE;
-use crate::integer::server_key::radix_parallel::ilog2::{BitValue, Direction};
+use crate::integer::server_key::radix_parallel::ilog2::{
+    ilog2_output_num_blocks, BitValue, Direction,
+};
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
 use crate::integer::server_key::radix_parallel::tests_signed::{
     random_non_zero_value, signed_add_under_modulus, NB_CTXT,
@@ -103,10 +105,12 @@ pub(crate) fn signed_default_count_consecutive_bits_test<P, T>(
 
     executor.setup(&cks, sks.clone());
 
-    // message_modulus^vec_length
-    let modulus = (cks.parameters().message_modulus().0.pow(NB_CTXT as u32) / 2) as i64;
+    let message_modulus = cks.parameters().message_modulus();
 
-    let num_bits = NB_CTXT as u32 * cks.parameters().message_modulus().0.ilog2();
+    // message_modulus^vec_length
+    let modulus = (message_modulus.0.pow(NB_CTXT as u32) / 2) as i64;
+
+    let num_bits = NB_CTXT as u32 * message_modulus.0.ilog2();
 
     let compute_expected_clear = |x: i64| match (direction, bit_value) {
         (Direction::Trailing, BitValue::Zero) => {
@@ -256,10 +260,12 @@ where
 
     let mut rng = rand::thread_rng();
 
-    // message_modulus^vec_length
-    let modulus = (cks.parameters().message_modulus().0.pow(NB_CTXT as u32) / 2) as i64;
+    let message_modulus = cks.parameters().message_modulus();
 
-    let num_bits = NB_CTXT as u32 * cks.parameters().message_modulus().0.ilog2();
+    // message_modulus^vec_length
+    let modulus = (message_modulus.0.pow(NB_CTXT as u32) / 2) as i64;
+
+    let num_bits = NB_CTXT as u32 * message_modulus.0.ilog2();
 
     // Test with invalid input
     {
@@ -273,11 +279,8 @@ where
             let expected_result = if clear < 0 {
                 num_bits - 1
             } else {
-                let counter_num_blocks = ((num_bits - 1).ilog2() + 1 + 1)
-                    .div_ceil(cks.parameters().message_modulus().0.ilog2())
-                    as usize;
-                (1u32 << (counter_num_blocks as u32 * cks.parameters().message_modulus().0.ilog2()))
-                    - 1
+                let counter_num_blocks = ilog2_output_num_blocks(num_bits, message_modulus);
+                (1u32 << (counter_num_blocks as u32 * message_modulus.0.ilog2())) - 1
             };
             assert_eq!(
                 decrypted_result, expected_result,
@@ -391,10 +394,12 @@ where
     let sks = Arc::new(sks);
     executor.setup(&cks, sks.clone());
 
-    // message_modulus^vec_length
-    let modulus = (cks.parameters().message_modulus().0.pow(NB_CTXT as u32) / 2) as i64;
+    let message_modulus = cks.parameters().message_modulus();
 
-    let num_bits = NB_CTXT as u32 * cks.parameters().message_modulus().0.ilog2();
+    // message_modulus^vec_length
+    let modulus = (message_modulus.0.pow(NB_CTXT as u32) / 2) as i64;
+
+    let num_bits = NB_CTXT as u32 * message_modulus.0.ilog2();
 
     // Test with invalid input
     {
@@ -408,11 +413,8 @@ where
             let expected_result = if clear < 0 {
                 num_bits - 1
             } else {
-                let counter_num_blocks = ((num_bits - 1).ilog2() + 1 + 1)
-                    .div_ceil(cks.parameters().message_modulus().0.ilog2())
-                    as usize;
-                (1u32 << (counter_num_blocks as u32 * cks.parameters().message_modulus().0.ilog2()))
-                    - 1
+                let counter_num_blocks = ilog2_output_num_blocks(num_bits, message_modulus);
+                (1u32 << (counter_num_blocks as u32 * message_modulus.0.ilog2())) - 1
             };
             assert_eq!(
                 decrypted_result, expected_result,
