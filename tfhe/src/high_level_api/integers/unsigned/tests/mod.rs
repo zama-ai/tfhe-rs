@@ -2,11 +2,9 @@ use crate::core_crypto::prelude::UnsignedInteger;
 use crate::high_level_api::traits::BitSlice;
 use crate::integer::U256;
 use crate::prelude::*;
-#[cfg(feature = "gpu")]
-use crate::FheUint2;
 use crate::{
-    ClientKey, FheBool, FheIntegerType, FheUint10, FheUint16, FheUint160, FheUint256, FheUint32,
-    FheUint4, FheUint64, FheUint8, IntegerId, MatchValues,
+    ClientKey, FheBool, FheIntegerType, FheUint16, FheUint160, FheUint256, FheUint32, FheUint4,
+    FheUint64, FheUint8, IntegerId, MatchValues,
 };
 use rand::{thread_rng, Rng};
 use rand_distr::uniform::SampleUniform;
@@ -702,28 +700,6 @@ fn test_case_ilog2(cks: &ClientKey) {
     }
 }
 
-// FheUint2 is a single radix block with 2_2 parameters.
-#[cfg(feature = "gpu")]
-fn test_case_ilog2_one_block(cks: &ClientKey) {
-    for clear_a in 1..=3u32 {
-        let a = FheUint2::try_encrypt(clear_a, cks).unwrap();
-
-        let ilog2: u32 = a.ilog2().decrypt(cks);
-        assert_eq!(ilog2, clear_a.ilog2());
-
-        let leading_zeros: u32 = a.leading_zeros().decrypt(cks);
-        assert_eq!(leading_zeros, clear_a.leading_zeros() - 30);
-
-        let trailing_zeros: u32 = a.trailing_zeros().decrypt(cks);
-        assert_eq!(trailing_zeros, clear_a.trailing_zeros().min(2));
-    }
-
-    let a = FheUint2::try_encrypt(0u32, cks).unwrap();
-    let (_ilog2, is_ok) = a.checked_ilog2();
-    let is_ok = is_ok.decrypt(cks);
-    assert!(!is_ok);
-}
-
 fn test_case_bitslice(cks: &ClientKey) {
     let mut rng = rand::thread_rng();
     for _ in 0..5 {
@@ -1024,7 +1000,6 @@ fn test_case_fused_mul_div(cks: &ClientKey) {
     check_fused_mul_div::<FheUint4, u8, u16>(cks, 31, 255, 255);
     for _ in 0..5 {
         check_random_fused_mul_div::<FheUint4, u8, u16>(cks, &mut rng);
-        check_random_fused_mul_div::<FheUint10, u16, u32>(cks, &mut rng);
     }
 }
 
@@ -1099,52 +1074,86 @@ fn check_fused_mul_div<FheType, Clear, WideClear>(
 ///
 /// The integer tests cover these amounts, this checks every operator passes them through.
 fn test_case_scalar_shift_rotate_large_amount(cks: &ClientKey) {
-    let clear = 0b10_1100_1011u16;
-    let a = FheUint10::encrypt(clear, cks);
+    // On a width that is a power of two, rotating by the low bits of these amounts gives the
+    // same result as rotating by the full amount: 160 is the only width that is not one
+    let num_bits = FheUint160::num_bits() as u32;
+    let bit = |i: u32| U256::ONE << i;
+    // Bit 159 keeps the value non-zero when shifted right by 3, bits at both ends make rotations
+    // in both directions wrap some of them around
+    let clear = bit(0) + bit(2) + bit(159);
+    let a = FheUint160::encrypt(clear, cks);
 
     // Overshifts, while its low 64 bits read as a shift by 3
     let amount = (1u128 << 64) + 3;
 
-    let shifted_left: u16 = (&a << amount).decrypt(cks);
-    assert_eq!(shifted_left, 0);
+    let shifted_left: U256 = (&a << amount).decrypt(cks);
+    assert_eq!(shifted_left, U256::ZERO);
     let mut b = a.clone();
     b <<= amount;
-    let shifted_left: u16 = b.decrypt(cks);
-    assert_eq!(shifted_left, 0);
+    let shifted_left: U256 = b.decrypt(cks);
+    assert_eq!(shifted_left, U256::ZERO);
 
-    let shifted_right: u16 = (&a >> amount).decrypt(cks);
-    assert_eq!(shifted_right, 0);
+    let shifted_right: U256 = (&a >> amount).decrypt(cks);
+    assert_eq!(shifted_right, U256::ZERO);
     let mut b = a.clone();
     b >>= amount;
-    let shifted_right: u16 = b.decrypt(cks);
-    assert_eq!(shifted_right, 0);
+    let shifted_right: U256 = b.decrypt(cks);
+    assert_eq!(shifted_right, U256::ZERO);
 
-    // 2⁶⁴ ≡ 6 (mod 10), while its low 64 bits give a rotation by 0
+    // Its low 64 bits give a rotation by 0
     let amount = 1u128 << 64;
-    let expected_left = 0b10_1110_1100u16;
-    let expected_right = 0b00_1011_1011u16;
+    let expected_left = rotate_left_u256(clear, U256::from(amount), num_bits);
+    let expected_right = rotate_right_u256(clear, U256::from(amount), num_bits);
 
-    let rotated_left: u16 = (&a).rotate_left(amount).decrypt(cks);
+    let rotated_left: U256 = (&a).rotate_left(amount).decrypt(cks);
     assert_eq!(rotated_left, expected_left);
     let mut b = a.clone();
     b.rotate_left_assign(amount);
-    let rotated_left: u16 = b.decrypt(cks);
+    let rotated_left: U256 = b.decrypt(cks);
     assert_eq!(rotated_left, expected_left);
 
-    let rotated_right: u16 = (&a).rotate_right(amount).decrypt(cks);
+    let rotated_right: U256 = (&a).rotate_right(amount).decrypt(cks);
     assert_eq!(rotated_right, expected_right);
     let mut b = a.clone();
     b.rotate_right_assign(amount);
-    let rotated_right: u16 = b.decrypt(cks);
+    let rotated_right: U256 = b.decrypt(cks);
     assert_eq!(rotated_right, expected_right);
 
-    // 2³² ≡ 6 (mod 10) too, while its low 32 bits give a rotation by 0
+    // 2³² ≡ 2⁶⁴ (mod 160), while its low 32 bits give a rotation by 0
     let amount = 1u64 << 32;
 
-    let rotated_left: u16 = (&a).rotate_left(amount).decrypt(cks);
+    let rotated_left: U256 = (&a).rotate_left(amount).decrypt(cks);
     assert_eq!(rotated_left, expected_left);
-    let rotated_right: u16 = (&a).rotate_right(amount).decrypt(cks);
+    let rotated_right: U256 = (&a).rotate_right(amount).decrypt(cks);
     assert_eq!(rotated_right, expected_right);
+}
+
+/// Clear model of the rotation of a `num_bits` bits value: the amount is reduced modulo
+/// `num_bits`
+pub(in crate::high_level_api::integers) fn rotate_left_u256(
+    value: U256,
+    amount: U256,
+    num_bits: u32,
+) -> U256 {
+    let mask = (U256::ONE << num_bits) - U256::ONE;
+    let value = value & mask;
+    let amount = u32::cast_from(amount % U256::from(num_bits));
+    if amount == 0 {
+        return value;
+    }
+    ((value << amount) | (value >> (num_bits - amount))) & mask
+}
+
+/// Clear model of the rotation of a `num_bits` bits value: the amount is reduced modulo
+/// `num_bits`
+pub(in crate::high_level_api::integers) fn rotate_right_u256(
+    value: U256,
+    amount: U256,
+    num_bits: u32,
+) -> U256 {
+    let amount = u32::cast_from(amount % U256::from(num_bits));
+    // Rotating right by n is rotating left by num_bits - n
+    rotate_left_u256(value, U256::from(num_bits - amount), num_bits)
 }
 
 /// The clear amount's type can be a big int, wider than any primitive integer:
@@ -1176,26 +1185,17 @@ fn test_case_scalar_shift_rotate_big_int_amount_type(cks: &ClientKey) {
         "right shift by 2²⁵⁵ + 3 should clear the value"
     );
 
-    // (2²⁵⁵ + 3) mod 160 = 131, the low limb alone gives 3
-    let reduced = 131u32;
-    assert_eq!(
-        amount % U256::from(u64::from(num_bits)),
-        U256::from(u64::from(reduced))
-    );
-
-    // Bits 0 and 2 move to 131 and 133, bit 159 wraps around to (159 + 131) mod 160 = 130
     let rotated_left: U256 = (&a).rotate_left(amount).decrypt(cks);
     assert_eq!(
         rotated_left,
-        bit(130) + bit(131) + bit(133),
-        "rotate left by 2²⁵⁵ + 3 should rotate by {reduced}"
+        rotate_left_u256(clear, amount, num_bits),
+        "rotate left by 2²⁵⁵ + 3 should rotate by (2²⁵⁵ + 3) mod {num_bits}"
     );
 
-    // Bit 159 moves to 159 - 131 = 28, bits 0 and 2 wrap around to 29 and 31
     let rotated_right: U256 = (&a).rotate_right(amount).decrypt(cks);
     assert_eq!(
         rotated_right,
-        bit(28) + bit(29) + bit(31),
-        "rotate right by 2²⁵⁵ + 3 should rotate by {reduced}"
+        rotate_right_u256(clear, amount, num_bits),
+        "rotate right by 2²⁵⁵ + 3 should rotate by (2²⁵⁵ + 3) mod {num_bits}"
     );
 }

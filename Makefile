@@ -471,7 +471,7 @@ check_typos: install_typos_checker
 .PHONY: clippy_gpu # Run clippy lints on tfhe with "gpu" enabled
 clippy_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
-		--features=boolean,shortint,integer,internal-keycache,gpu,gpu-zk,pbs-stats,extended-types,zk-pok \
+		--features=boolean,shortint,integer,internal-keycache,gpu,gpu-zk,pbs-stats,zk-pok \
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
 
@@ -485,14 +485,14 @@ check_gpu: install_rs_check_toolchain
 .PHONY: clippy_hpu # Run clippy lints on tfhe with "hpu" enabled
 clippy_hpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
-		--features=boolean,shortint,integer,internal-keycache,hpu,pbs-stats,extended-types \
+		--features=boolean,shortint,integer,internal-keycache,hpu,pbs-stats \
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
 
 .PHONY: clippy_gpu_hpu # Run clippy lints on tfhe with "gpu" and "hpu" enabled
 clippy_gpu_hpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
-		--features=boolean,shortint,integer,internal-keycache,gpu,gpu-zk,hpu,pbs-stats,extended-types,zk-pok \
+		--features=boolean,shortint,integer,internal-keycache,gpu,gpu-zk,hpu,pbs-stats,zk-pok \
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
 
@@ -599,10 +599,6 @@ clippy_integer: install_rs_check_toolchain
 		--features=integer,experimental \
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
-	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
-		--features=integer,experimental,extended-types \
-		--all-targets \
-		-p tfhe -- --no-deps -D warnings
 
 .PHONY: clippy # Run clippy lints enabling the boolean, shortint, integer
 clippy: install_rs_check_toolchain
@@ -635,22 +631,22 @@ clippy_rustdoc_gpu: install_rs_check_toolchain
 .PHONY: clippy_c_api # Run clippy lints enabling the boolean, shortint and the C API
 clippy_c_api: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
-		--features=boolean-c-api,shortint-c-api,high-level-c-api,extended-types \
+		--features=boolean-c-api,shortint-c-api,high-level-c-api \
 		-p tfhe -- --no-deps -D warnings
 
 .PHONY: clippy_js_wasm_api # Run clippy lints enabling the boolean, shortint, integer and the js wasm API
 clippy_js_wasm_api: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
-		--features=boolean-js-wasm-api,integer-js-wasm-api,extended-types \
+		--features=boolean-js-wasm-api,integer-js-wasm-api \
 		-p tfhe -- --no-deps -D warnings
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
-		--features=boolean-js-wasm-api,integer-js-wasm-api,zk-pok,extended-types \
+		--features=boolean-js-wasm-api,integer-js-wasm-api,zk-pok \
 		-p tfhe -- --no-deps -D warnings
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
-		--features=boolean-js-wasm-api,integer-js-wasm-api,zk-pok,extended-types,parallel-wasm-api \
+		--features=boolean-js-wasm-api,integer-js-wasm-api,zk-pok,parallel-wasm-api \
 		-p tfhe -- --no-deps -D warnings
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
-		--features=boolean-js-wasm-api,integer-js-wasm-api,zk-pok,extended-types,cross-origin-wasm-api \
+		--features=boolean-js-wasm-api,integer-js-wasm-api,zk-pok,cross-origin-wasm-api \
 		-p tfhe -- --no-deps -D warnings
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
 		--features=boolean-js-wasm-api \
@@ -693,10 +689,10 @@ clippy_ws_tests: install_rs_check_toolchain
 .PHONY: clippy_all_targets # Run clippy lints on all targets (benches, examples, etc.)
 clippy_all_targets: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
-		--features=boolean,shortint,integer,internal-keycache,zk-pok,strings,pbs-stats,extended-types \
+		--features=boolean,shortint,integer,internal-keycache,zk-pok,strings,pbs-stats \
 		-p tfhe -- --no-deps -D warnings
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
-		--features=boolean,shortint,integer,internal-keycache,zk-pok,strings,pbs-stats,extended-types,experimental,experimental-graph \
+		--features=boolean,shortint,integer,internal-keycache,zk-pok,strings,pbs-stats,experimental,experimental-graph \
 		-p tfhe -- --no-deps -D warnings
 
 .PHONY: clippy_tfhe_csprng # Run clippy lints on tfhe-csprng
@@ -973,20 +969,20 @@ build_tfhe_coverage:
 .PHONY: build_tfhe_msrv # Build with msrv compiler
 build_tfhe_msrv:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo +$(MIN_RUST_VERSION) build --profile dev \
-		--features=boolean,extended-types,hpu,hpu-debug \
+		--features=boolean,hpu,hpu-debug \
 		--features=hpu-v80,integer,noise-asserts \
 		--features=pbs-stats,shortint,strings,zk-pok -p tfhe
 
 .PHONY: build_c_api # Build the C API for boolean, shortint and integer
 build_c_api: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo $(CARGO_RS_CHECK_TOOLCHAIN) build --profile $(CARGO_PROFILE) \
-		--features=boolean-c-api,shortint-c-api,high-level-c-api,zk-pok,extended-types \
+		--features=boolean-c-api,shortint-c-api,high-level-c-api,zk-pok \
 		-p tfhe
 
 .PHONY: build_c_api_gpu # Build the C API for boolean, shortint and integer
 build_c_api_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo $(CARGO_RS_CHECK_TOOLCHAIN) build --profile $(CARGO_PROFILE) \
-		--features=boolean-c-api,shortint-c-api,high-level-c-api,zk-pok,extended-types,gpu,gpu-zk \
+		--features=boolean-c-api,shortint-c-api,high-level-c-api,zk-pok,gpu,gpu-zk \
 		-p tfhe
 
 .PHONY: build_c_api_experimental_deterministic_fft # Build the C API for boolean, shortint and integer with experimental deterministic FFT
@@ -1945,7 +1941,7 @@ check_compile_tests_benches_gpu:
 .PHONY: test_rust_wasm_api # Run the Rust unit tests of the js on wasm API
 test_rust_wasm_api:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=boolean-js-wasm-api,integer-js-wasm-api,zk-pok,extended-types -p tfhe \
+		--features=boolean-js-wasm-api,integer-js-wasm-api,zk-pok -p tfhe \
 		--lib -- js_on_wasm_api::
 
 .PHONY: test_nodejs_wasm_api # Run tests for the nodejs on wasm API

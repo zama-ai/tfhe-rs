@@ -139,13 +139,8 @@ pub(crate) use impl_fused_mul_divs;
 //
 // Types without at least double-width FheUint (FheUint2048) are not supported.
 impl_fused_mul_divs!(
-    (super::FheUint2, super::FheUint16, u8, u16),
     (super::FheUint4, super::FheUint16, u8, u16),
-    (super::FheUint6, super::FheUint16, u8, u16),
     (super::FheUint8, super::FheUint16, u8, u16),
-    (super::FheUint10, super::FheUint32, u16, u32),
-    (super::FheUint12, super::FheUint32, u16, u32),
-    (super::FheUint14, super::FheUint32, u16, u32),
     (super::FheUint16, super::FheUint32, u16, u32),
     (super::FheUint32, super::FheUint64, u32, u64),
     (super::FheUint64, super::FheUint128, u64, u128),
@@ -154,33 +149,4 @@ impl_fused_mul_divs!(
     (super::FheUint256, super::FheUint512, U256, U512),
     (super::FheUint512, super::FheUint1024, U512, U1024),
     (super::FheUint1024, super::FheUint2048, U1024, U2048),
-);
-
-#[cfg(feature = "extended-types")]
-impl_fused_mul_divs!(
-    (super::FheUint24, super::FheUint64, u32, u64),
-    (super::FheUint40, super::FheUint128, u64, u128),
-    (super::FheUint48, super::FheUint128, u64, u128),
-    (super::FheUint56, super::FheUint128, u64, u128),
-    (super::FheUint72, super::FheUint256, u128, U256),
-    (super::FheUint80, super::FheUint256, u128, U256),
-    (super::FheUint88, super::FheUint256, u128, U256),
-    (super::FheUint96, super::FheUint256, u128, U256),
-    (super::FheUint104, super::FheUint256, u128, U256),
-    (super::FheUint112, super::FheUint256, u128, U256),
-    (super::FheUint120, super::FheUint256, u128, U256),
-    (super::FheUint136, super::FheUint512, U256, U512),
-    (super::FheUint144, super::FheUint512, U256, U512),
-    (super::FheUint152, super::FheUint512, U256, U512),
-    (super::FheUint168, super::FheUint512, U256, U512),
-    (super::FheUint176, super::FheUint512, U256, U512),
-    (super::FheUint184, super::FheUint512, U256, U512),
-    (super::FheUint192, super::FheUint512, U256, U512),
-    (super::FheUint200, super::FheUint512, U256, U512),
-    (super::FheUint208, super::FheUint512, U256, U512),
-    (super::FheUint216, super::FheUint512, U256, U512),
-    (super::FheUint224, super::FheUint512, U256, U512),
-    (super::FheUint232, super::FheUint512, U256, U512),
-    (super::FheUint240, super::FheUint512, U256, U512),
-    (super::FheUint248, super::FheUint512, U256, U512),
 );

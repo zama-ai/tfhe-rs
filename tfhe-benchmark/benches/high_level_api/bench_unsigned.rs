@@ -12,8 +12,8 @@ use std::ops::*;
 use tfhe::core_crypto::prelude::Numeric;
 use tfhe::prelude::*;
 use tfhe::{
-    ClientKey, CompressedServerKey, FheBool, FheUint128, FheUint16, FheUint2, FheUint32, FheUint4,
-    FheUint64, FheUint8,
+    ClientKey, CompressedServerKey, FheBool, FheUint128, FheUint16, FheUint32, FheUint4, FheUint64,
+    FheUint8,
 };
 
 mod oprf;
@@ -22,7 +22,6 @@ mod oprf;
 mod bench_common;
 
 // Generate benches for all FheUint types
-generate_typed_benches!(FheUint2, u128);
 generate_typed_benches!(FheUint4, u128);
 generate_typed_benches!(FheUint8, u128);
 generate_typed_benches!(FheUint16, u128);
@@ -30,8 +29,6 @@ generate_typed_benches!(FheUint32, u128);
 generate_typed_benches!(FheUint64, u128);
 generate_typed_benches!(FheUint128, u128);
 
-#[cfg(not(feature = "hpu"))]
-generate_typed_scalar_benches!(FheUint2, u128, u8, u8);
 #[cfg(not(feature = "hpu"))]
 generate_typed_scalar_benches!(FheUint4, u128, u8, u8);
 #[cfg(not(feature = "hpu"))]
@@ -110,24 +107,24 @@ fn main() {
                 // Call all benchmarks for all types
                 Ok("fast_default") => {
                     run_benches_dedup!(
-                        &mut c, &cks, FheUint2, FheUint4, FheUint8, FheUint16, FheUint32,
-                        FheUint64, FheUint128,
+                        &mut c, &cks, FheUint4, FheUint8, FheUint16, FheUint32, FheUint64,
+                        FheUint128,
                     );
                     #[cfg(not(feature = "hpu"))]
                     run_scalar_benches_dedup!(
-                        &mut c, &cks, FheUint2, FheUint4, FheUint8, FheUint16, FheUint32,
-                        FheUint64, FheUint128,
+                        &mut c, &cks, FheUint4, FheUint8, FheUint16, FheUint32, FheUint64,
+                        FheUint128,
                     );
                 }
                 _ => {
                     run_benches!(
-                        &mut c, &cks, FheUint2, FheUint4, FheUint8, FheUint16, FheUint32,
-                        FheUint64, FheUint128,
+                        &mut c, &cks, FheUint4, FheUint8, FheUint16, FheUint32, FheUint64,
+                        FheUint128,
                     );
                     #[cfg(not(feature = "hpu"))]
                     run_scalar_benches!(
-                        &mut c, &cks, FheUint2, FheUint4, FheUint8, FheUint16, FheUint32,
-                        FheUint64, FheUint128,
+                        &mut c, &cks, FheUint4, FheUint8, FheUint16, FheUint32, FheUint64,
+                        FheUint128,
                     );
                 }
             }

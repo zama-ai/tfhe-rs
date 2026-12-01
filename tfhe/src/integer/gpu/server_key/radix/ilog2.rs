@@ -5,7 +5,9 @@ use crate::integer::gpu::ciphertext::{
 };
 use crate::integer::gpu::server_key::{CudaDynamicKeyswitchingKey, CudaServerKey};
 use crate::integer::gpu::{cuda_backend_count_of_consecutive_bits, cuda_backend_ilog2};
-use crate::integer::server_key::radix_parallel::ilog2::{BitValue, Direction};
+use crate::integer::server_key::radix_parallel::ilog2::{
+    ilog2_output_num_blocks, BitValue, Direction,
+};
 
 impl CudaServerKey {
     /// Counts how many consecutive bits there are
@@ -143,8 +145,8 @@ impl CudaServerKey {
             return self.create_trivial_zero_radix(1, streams);
         }
 
-        let counter_num_blocks = ((num_bits_in_ciphertext - 1).ilog2() + 1 + 1)
-            .div_ceil(self.message_modulus.0.ilog2()) as usize;
+        let counter_num_blocks =
+            ilog2_output_num_blocks(num_bits_in_ciphertext, self.message_modulus);
 
         let trivial_ct_neg_n: CudaSignedRadixCiphertext = self.create_trivial_radix(
             -(num_bits_in_ciphertext as i32 - 1i32),
