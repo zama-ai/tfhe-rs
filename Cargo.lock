@@ -3618,6 +3618,7 @@ dependencies = [
  "blake3",
  "bytemuck",
  "cbindgen",
+ "ciborium",
  "clap",
  "clap-num",
  "combine",

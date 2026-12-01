@@ -53,6 +53,9 @@ jobs:
               - backends/zk-cuda-backend/**
               - tfhe/src/shortint/parameters/**
               - tfhe/src/zk/**
+              - utils/tfhe-backward-compat-data/data/0_11/high_level_api/**
+              - utils/tfhe-backward-compat-data/data/1_3/high_level_api/**
+              - utils/tfhe-backward-compat-data/data/1_5/high_level_api/**
               - tfhe-zk-pok/**
               - '.github/workflows/gpu_zk_tests.yml'
               - '.github/actions/gpu_setup/action.yml'
@@ -109,6 +112,25 @@ jobs:
           gcc-version: ${{ matrix.gcc }}
           cloud-provider: ${{ needs.setup-instance.outputs.cloud-provider }}
 
+      # The gpu_setup action already fetches the apt sources over HTTPS
+      - name: Install git LFS
+        run: |
+          bash ci/wait_for_apt_lock.sh
+          sudo apt-get install -y git-lfs
+          git lfs install
+
+      # The token is passed only to this step, so it is not stored in the git configuration of the runner
+      - name: Pull stored proofs data
+        env:
+          LFS_TOKEN: ${{ env.CHECKOUT_TOKEN }}
+        run: |
+          AUTH="$(printf 'x-access-token:%s' "${LFS_TOKEN}" | base64 -w0)"
+          echo "::add-mask::${AUTH}"
+          export GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${AUTH}"
+          make pull_zk_stored_proofs_data
+
       - name: Install latest stable
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # zizmor: ignore[stale-action-refs] this action doesn't create releases
         with:
@@ -124,6 +146,7 @@ jobs:
           make test_zk_pok_experimental_gpu
           make test_integer_zk_gpu
           make test_integer_zk_experimental_gpu
+          make test_zk_stored_proofs_gpu_ci
 
   slack-notify:
     name: gpu_zk_tests/slack-notify
