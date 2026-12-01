@@ -17,10 +17,20 @@
 #include <string>
 #include <vector>
 
+/** @brief Negates the blocks of a radix-ciphertext, adding a correcting term
+ * to each block so that the result stays positive.
+ * @param output destination blocks
+ * @param input input blocks
+ * @param num_blocks number of blocks to negate
+ * @param lwe_dimension LWE dimension of the blocks
+ * @param message_modulus message modulus of the blocks
+ * @param delta encoding scaling factor
+ */
 template <typename Torus>
-__global__ void device_negation(Torus *output, Torus const *input,
-                                int32_t num_blocks, uint64_t lwe_dimension,
-                                uint64_t message_modulus, uint64_t delta) {
+static __global__ void
+device_negation(Torus *output, Torus const *input, int32_t num_blocks,
+                uint64_t lwe_dimension, uint64_t message_modulus,
+                uint64_t delta) {
   int tid = blockIdx.x * blockDim.x + threadIdx.x;
   if (tid < lwe_dimension + 1) {
     bool is_body = (tid == lwe_dimension);

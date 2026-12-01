@@ -156,24 +156,6 @@ public:
   } while (0)
 #endif
 
-/// @brief Rotates the blocks of a radix ciphertext right by a given number of
-/// positions.
-///
-/// Each CUDA block copies one source radix block to the destination position
-/// shifted right by value modulo blocks_count, wrapping around the ends. The
-/// rotation is out of place, so dst and src must not alias.
-///
-/// @param dst           Destination buffer receiving the rotated radix blocks
-/// @param src           Source buffer holding the radix blocks to rotate
-/// @param value         Number of positions to rotate right (taken modulo
-///                      blocks_count)
-/// @param blocks_count  Number of radix blocks to rotate
-/// @param lwe_size      Number of Torus coefficients per block (lwe_dimension
-///                      + 1)
-template <typename Torus>
-__global__ void radix_blocks_rotate_right(Torus *dst, Torus *src,
-                                          uint32_t value, uint32_t blocks_count,
-                                          uint32_t lwe_size);
 /*
  *  generate bivariate accumulator (lut) for device pointer
  *    stream - cuda stream

@@ -84,7 +84,7 @@ host_cuda_closest_representable(cudaStream_t stream, uint32_t gpu_index,
  * -(-b + sum(a_i A_KSK))
  */
 template <typename Torus, typename KSTorus>
-__global__ void keyswitch_gemm_copy_negated_message_with_indices(
+static __global__ void keyswitch_gemm_copy_negated_message_with_indices(
     const Torus *__restrict__ lwe_in,
     const Torus *__restrict__ lwe_input_indices, KSTorus *__restrict__ lwe_out,
     const Torus *__restrict__ lwe_output_indices,
@@ -130,7 +130,7 @@ __global__ void keyswitch_gemm_copy_negated_message_with_indices(
 // array using output indices. The array contains -b + SUM(a_i x LWE_i) and this
 // final step computes b - SUM(a_i x LWE_i).
 template <typename Torus, typename KSTorus>
-__global__ void keyswitch_negate_with_output_indices(
+static __global__ void keyswitch_negate_with_output_indices(
     KSTorus *buffer_in, const Torus *__restrict__ lwe_output_indices,
     uint32_t lwe_size, uint32_t num_lwe) {
 
@@ -149,7 +149,7 @@ __global__ void keyswitch_negate_with_output_indices(
 }
 
 template <typename Torus, typename KSTorus>
-__global__ void keyswitch_zero_output_with_output_indices(
+static __global__ void keyswitch_zero_output_with_output_indices(
     KSTorus *buffer_in, const Torus *__restrict__ lwe_output_indices,
     uint32_t lwe_size, uint32_t num_lwe) {
 
@@ -197,7 +197,7 @@ __global__ void keyswitch_zero_output_with_output_indices(
 // parallelism. When LevelCount == 0 (default), the original runtime path is
 // used unchanged.
 template <typename Torus, typename KSTorus, int LevelCount = 0>
-__global__ void
+static __global__ void
 keyswitch(KSTorus *lwe_array_out, const Torus *__restrict__ lwe_output_indexes,
           const Torus *__restrict__ lwe_array_in,
           const Torus *__restrict__ lwe_input_indexes,
@@ -674,9 +674,9 @@ __device__ void packing_keyswitch_lwe_ciphertext_into_glwe_ciphertext(
 
 /// To-do: Rewrite this kernel for efficiency
 template <typename Torus>
-__global__ void accumulate_glwes(Torus *glwe_out, Torus *glwe_array_in,
-                                 uint32_t glwe_dimension,
-                                 uint32_t polynomial_size, uint32_t num_lwes) {
+static __global__ void
+accumulate_glwes(Torus *glwe_out, Torus *glwe_array_in, uint32_t glwe_dimension,
+                 uint32_t polynomial_size, uint32_t num_lwes) {
   const int tid = threadIdx.x + blockIdx.x * blockDim.x;
   if (tid < (glwe_dimension + 1) * polynomial_size) {
     glwe_out[tid] = glwe_array_in[tid];

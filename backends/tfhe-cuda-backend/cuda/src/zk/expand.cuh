@@ -11,8 +11,8 @@
 // Expand a LweCompactCiphertextList into a LweCiphertextList
 // - Each x-block computes one output ciphertext
 template <typename Torus, class params>
-__global__ void lwe_expand(const expand_job<Torus> *jobs,
-                           Torus *lwe_array_out) {
+static __global__ void lwe_expand(const expand_job<Torus> *jobs,
+                                  Torus *lwe_array_out) {
   const auto lwe_output_id = blockIdx.x;
   const auto lwe_dimension = params::degree;
 

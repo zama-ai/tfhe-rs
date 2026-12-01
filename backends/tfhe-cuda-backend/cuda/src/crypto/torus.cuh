@@ -162,10 +162,10 @@ __device__ uint32_t calculates_monomial_degree(const Torus *lwe_array_group,
 /// GLWE in a buffer where GLWEs are laid out at in_stride apart.
 /// Skips garbage elements beyond in_len in each GLWE.
 template <typename Torus>
-__global__ void modulus_switch_strided_inplace(Torus *array, uint32_t num_glwes,
-                                               uint32_t in_len,
-                                               uint32_t in_stride,
-                                               uint32_t log_modulus) {
+static __global__ void
+modulus_switch_strided_inplace(Torus *array, uint32_t num_glwes,
+                               uint32_t in_len, uint32_t in_stride,
+                               uint32_t log_modulus) {
   auto tid = threadIdx.x + blockIdx.x * blockDim.x;
   auto total = num_glwes * in_len;
   if (tid < total) {

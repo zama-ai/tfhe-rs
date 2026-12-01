@@ -131,7 +131,7 @@ __host__ void host_pack_chunk_eq_pairs(
  * @param lwe_size Coefficients per LWE block (lwe_dimension + 1), copy stride.
  */
 template <typename Torus>
-__global__ void
+static __global__ void
 scatter_to_ptr_array_kernel(Torus *const *dst_ptr_array,
                             const Torus *src_batched, uint32_t num_blocks,
                             const uint32_t *src_offsets, uint32_t lwe_size) {

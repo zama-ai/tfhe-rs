@@ -11,7 +11,8 @@
 #include "linear_algebra.h"
 
 template <typename T>
-__global__ void negation(T *output, T const *input, uint32_t num_entries) {
+static __global__ void negation(T *output, T const *input,
+                                uint32_t num_entries) {
 
   int tid = threadIdx.x;
   int index = blockIdx.x * blockDim.x + tid;

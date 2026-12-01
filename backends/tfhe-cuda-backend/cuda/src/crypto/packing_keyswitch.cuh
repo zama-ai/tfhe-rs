@@ -20,7 +20,8 @@
 // 2. Rotate each of the GLWE . KSK poly dot products to
 //    prepare them for accumulation into a single GLWE
 template <typename Torus>
-__global__ void polynomial_accumulate_monic_monomial_mul_many_neg_and_add_C(
+static __global__ void
+polynomial_accumulate_monic_monomial_mul_many_neg_and_add_C(
     Torus *in_glwe_buffer, Torus *out_glwe_buffer, Torus const *lwe_array,
     uint32_t lwe_dimension, uint32_t num_glwes, uint32_t polynomial_size,
     uint32_t glwe_dimension) {

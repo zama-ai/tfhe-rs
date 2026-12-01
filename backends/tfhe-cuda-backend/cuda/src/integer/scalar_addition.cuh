@@ -12,7 +12,7 @@
 #include <stdio.h>
 
 template <typename Torus>
-__global__ void
+static __global__ void
 device_scalar_addition_inplace(Torus *lwe_array, Torus const *scalar_input,
                                int32_t num_blocks, uint32_t lwe_dimension,
                                uint64_t delta) {
@@ -56,7 +56,7 @@ __host__ void host_scalar_addition_inplace(
 }
 
 template <typename Torus>
-__global__ void
+static __global__ void
 device_add_scalar_one_inplace(Torus *lwe_array, int32_t num_blocks,
                               uint32_t lwe_dimension, uint64_t delta) {
 
@@ -96,7 +96,7 @@ __host__ void host_add_scalar_one_inplace(CudaStreams streams,
 }
 
 template <typename Torus>
-__global__ void
+static __global__ void
 device_scalar_subtraction_inplace(Torus *lwe_array, Torus *scalar_input,
                                   int32_t num_blocks, uint32_t lwe_dimension,
                                   uint64_t delta) {

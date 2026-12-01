@@ -17,7 +17,7 @@
 // lwe_dimension + 1 threads
 // todo: This kernel MUST be refactored to a binary reduction
 template <typename Torus>
-__global__ void
+static __global__ void
 device_accumulate_all_blocks(Torus *output, Torus const *input_block,
                              uint32_t lwe_dimension, uint32_t num_blocks) {
   int idx = threadIdx.x + blockIdx.x * blockDim.x;
