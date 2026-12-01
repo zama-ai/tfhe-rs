@@ -240,6 +240,12 @@ impl G1Projective {
     /// Each coordinate of a point that is not at infinity must be below the base field modulus
     /// p. This applies to the limbs as passed, for both values of `points_in_montgomery`.
     ///
+    /// Each scalar is used as an integer. It is not reduced modulo the order r of the scalar
+    /// field. The term of a point `P` and a scalar `s` is `s * P`, also for `s >= r`. The
+    /// result is equal to the arkworks MSM result when every point is in the subgroup of order
+    /// r and every scalar is below r. For a point outside this subgroup the two results can be
+    /// different.
+    ///
     /// `stream` must be a valid CUDA stream of the GPU `gpu_index`. The caller is responsible
     /// for creating and destroying the stream.
     ///
