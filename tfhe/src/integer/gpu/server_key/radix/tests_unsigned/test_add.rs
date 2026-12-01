@@ -1,7 +1,4 @@
-use super::legacy_default_tests::{
-    legacy_default_add_test, legacy_default_overflowing_add_test,
-    legacy_default_sum_ciphertexts_vec_test,
-};
+use super::legacy_default_tests::legacy_default_sum_ciphertexts_vec_test;
 use crate::core_crypto::gpu::{get_number_of_gpus, CudaStreams};
 use crate::integer::bigint::U4096;
 use crate::integer::gpu::ciphertext::CudaUnsignedRadixCiphertext;
@@ -11,8 +8,12 @@ use crate::integer::gpu::server_key::radix::tests_unsigned::{
 };
 use crate::integer::gpu::CudaServerKey;
 use crate::integer::keycache::KEY_CACHE;
+use crate::integer::server_key::radix_parallel::test_harness::TestContext;
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::{
     unchecked_add_assign_test, unchecked_add_test,
+};
+use crate::integer::server_key::radix_parallel::tests_unsigned::test_add::{
+    default_add_test, default_overflowing_add_test,
 };
 use crate::integer::RadixClientKey;
 use crate::shortint::parameters::test_params::*;
@@ -74,18 +75,22 @@ fn integer_add<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::add);
-    legacy_default_add_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::add);
+    executor.setup_with_client_key(ctx.client_key());
+    default_add_test(&ctx, executor);
 }
 
 fn multi_device_integer_add<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = GpuMultiDeviceFunctionExecutor::new(&CudaServerKey::add);
     let num_gpus = get_number_of_gpus();
     if num_gpus > 1 {
-        legacy_default_add_test(param, executor);
+        let ctx = TestContext::from_env(param);
+        let mut executor = GpuMultiDeviceFunctionExecutor::new(&CudaServerKey::add);
+        executor.setup_with_client_key(ctx.client_key());
+        default_add_test(&ctx, executor);
     }
 }
 
@@ -141,17 +146,22 @@ fn integer_default_overflowing_add<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::unsigned_overflowing_add);
-    legacy_default_overflowing_add_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::unsigned_overflowing_add);
+    executor.setup_with_client_key(ctx.client_key());
+    default_overflowing_add_test(&ctx, executor);
 }
 
 fn multi_device_integer_default_overflowing_add<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = GpuMultiDeviceFunctionExecutor::new(&CudaServerKey::unsigned_overflowing_add);
     let num_gpus = get_number_of_gpus();
     if num_gpus > 1 {
-        legacy_default_overflowing_add_test(param, executor);
+        let ctx = TestContext::from_env(param);
+        let mut executor =
+            GpuMultiDeviceFunctionExecutor::new(&CudaServerKey::unsigned_overflowing_add);
+        executor.setup_with_client_key(ctx.client_key());
+        default_overflowing_add_test(&ctx, executor);
     }
 }

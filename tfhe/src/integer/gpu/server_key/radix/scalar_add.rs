@@ -175,8 +175,7 @@ impl CudaServerKey {
         Scalar: DecomposableInto<u8> + CastInto<u64>,
         T: CudaIntegerRadixCiphertext,
     {
-        // FIXME(gpu): CPU default ops clean their inputs with `is_clean` (carries and noise level)
-        if !ct.block_carries_are_empty() {
+        if !ct.is_clean() {
             self.full_propagate_assign(ct, streams);
         }
 
@@ -192,7 +191,7 @@ impl CudaServerKey {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
 
-        let full_prop_mem = if ct.block_carries_are_empty() {
+        let full_prop_mem = if ct.is_clean() {
             0
         } else {
             cuda_backend_get_full_propagate_assign_size_on_gpu(

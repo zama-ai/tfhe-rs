@@ -86,6 +86,21 @@ pub(crate) struct GpuContext {
     pub(crate) sks: CudaServerKey,
     pub(crate) oprf_key: Option<CudaOprfServerKey>,
 }
+
+impl GpuContext {
+    /// Context with the GPU server key generated from `cks` on `streams`, shared by the single-
+    /// and multi-device executors so that they are set up the same way.
+    pub(crate) fn from_client_key(cks: &ClientKey, streams: CudaStreams) -> Self {
+        let sks = CudaServerKey::new(cks, &streams);
+        streams.synchronize();
+        Self {
+            streams,
+            sks,
+            oprf_key: None,
+        }
+    }
+}
+
 pub(crate) struct GpuFunctionExecutor<F> {
     pub(crate) context: Option<GpuContext>,
     pub(crate) func: F,
@@ -111,16 +126,10 @@ impl<F> GpuFunctionExecutor<F> {
     /// The GPU server key is generated from the client key, the CPU server key of the context
     /// is not used.
     pub(crate) fn setup_with_client_key(&mut self, cks: &ClientKey) {
-        let streams = CudaStreams::new_multi_gpu();
-
-        let sks = CudaServerKey::new(cks, &streams);
-        streams.synchronize();
-        let context = GpuContext {
-            streams,
-            sks,
-            oprf_key: None,
-        };
-        self.context = Some(context);
+        self.context = Some(GpuContext::from_client_key(
+            cks,
+            CudaStreams::new_multi_gpu(),
+        ));
     }
 }
 
