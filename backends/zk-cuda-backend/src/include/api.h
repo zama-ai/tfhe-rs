@@ -102,6 +102,8 @@ bool g2_is_infinity_wrapper(const G2Point* point);
 // Unmanaged MSM wrappers (points/scalars/scratch on device, result on host)
 // Points MUST be in Montgomery form. Caller provides a scratch buffer.
 // Zero internal allocations — all device memory is caller-provided.
+// Each coordinate of a point that is not at infinity must be below the base
+// field modulus p. These wrappers do not check it. The caller must check it.
 void g1_msm_unmanaged_wrapper_async(
     cudaStream_t stream,
     uint32_t gpu_index,
@@ -129,6 +131,10 @@ size_t pippenger_scratch_size_g2_wrapper(uint32_t n, uint32_t gpu_index);
 
 // Managed MSM wrappers with BigInt scalars (320-bit scalars)
 // Handles memory allocation and transfers internally.
+// Each coordinate of a point that is not at infinity must be below the base
+// field modulus p. This applies to the limbs as passed, for both values of
+// points_in_montgomery. These wrappers do not check it. The Rust
+// G1Projective::msm and G2Projective::msm check it and return an error.
 void g1_msm_managed_wrapper(
     cudaStream_t stream,
     uint32_t gpu_index,
