@@ -645,7 +645,9 @@ template <typename Torus> struct int_comparison_buffer {
         // group (at the simulator position for the last group). The comparison
         // only applies this LUT to the first n_groups blocks, the other
         // indexes are set to 0: the LUT can no longer be used for the generic
-        // borrow propagation.
+        // borrow propagation. When the last block starts a group, the last
+        // slot is not used: the simulator of the last block is a trivial 1 (see
+        // host_compute_reduced_pgns_and_carries_for_comparison).
         auto group_pos = [=](uint32_t g) -> uint32_t {
           return (g + 1 < n_groups) ? (g + 1) * group_size - 1
                                     : num_radix_blocks - 2;
