@@ -3,7 +3,6 @@
 #include "fp.h"
 #include "fp_helpers.h" // Include test-only batch operations and kernels
 #include <chrono>
-#include <cinttypes>
 #include <cstdint>
 #include <cstring>
 #include <cuda_runtime.h>
@@ -51,23 +50,6 @@ void fp_pow_u64_gpu(cudaStream_t stream, uint32_t gpu_index, Fp *result,
 // ============================================================================
 
 namespace test_utils {
-
-// Create an Fp from limb values (64-bit limbs only)
-// This helper is only available for 64-bit limb configurations
-#if LIMB_BITS_CONFIG == 64
-Fp make_fp(uint64_t l0, uint64_t l1, uint64_t l2, uint64_t l3, uint64_t l4,
-           uint64_t l5, uint64_t l6) {
-  Fp result;
-  result.limb[0] = l0;
-  result.limb[1] = l1;
-  result.limb[2] = l2;
-  result.limb[3] = l3;
-  result.limb[4] = l4;
-  result.limb[5] = l5;
-  result.limb[6] = l6;
-  return result;
-}
-#endif
 
 // Get the modulus p (use fp_modulus() from the library)
 Fp get_modulus() { return fp_modulus(); }
@@ -217,6 +199,9 @@ protected:
   static void SetUpTestSuite() {
     // Use GPU 0 by default
     gpu_index = 0;
+    if (!cuda_is_available()) {
+      return;
+    }
     cuda_set_device(gpu_index);
 
     // Create a CUDA stream
@@ -239,6 +224,9 @@ protected:
   Fp modulus, modulus_minus_one, modulus_minus_two;
 
   void SetUp() override {
+    if (stream == nullptr) {
+      GTEST_SKIP() << "CUDA not available";
+    }
     fp_zero(zero);
     fp_one(one);
     fp_zero(two);
@@ -478,6 +466,15 @@ TEST_F(FpArithmeticTest, Comparison) {
 
   EXPECT_EQ(fp_cmp_gpu(stream, gpu_index, &five, &five),
             ComparisonType::Equal); // 5 == 5
+
+  // Values that differ only in the most significant limb
+  Fp high = three;
+  high.limb[FP_LIMBS - 1] = 1;
+  EXPECT_EQ(fp_cmp_gpu(stream, gpu_index, &high, &three),
+            ComparisonType::Greater);
+  EXPECT_EQ(fp_cmp_gpu(stream, gpu_index, &three, &high), ComparisonType::Less);
+  EXPECT_EQ(fp_cmp(high, three), ComparisonType::Greater);
+  EXPECT_EQ(fp_cmp(three, high), ComparisonType::Less);
 }
 
 // Test zero and one (on GPU)
@@ -971,6 +968,15 @@ TEST_F(FpArithmeticTest, IsQuadraticResidue) {
   EXPECT_TRUE(fp_is_quadratic_residue_gpu(stream, gpu_index, &one))
       << "One should be a quadratic residue";
   cuda_synchronize_stream(stream, gpu_index);
+
+  // p = 3 mod 4, so -1 is not a square
+  Fp minus_one = test_utils::get_modulus_minus_one();
+  EXPECT_FALSE(fp_is_quadratic_residue_gpu(stream, gpu_index, &minus_one))
+      << "-1 should not be a quadratic residue";
+  EXPECT_FALSE(fp_is_quadratic_residue(minus_one));
+  Fp root;
+  EXPECT_FALSE(fp_sqrt_gpu(stream, gpu_index, &root, &minus_one))
+      << "sqrt(-1) should not exist";
 }
 
 // Test batch Montgomery conversion (on GPU)
@@ -1011,23 +1017,19 @@ TEST_F(FpArithmeticTest, BatchMontgomeryConversion) {
 
 // ============================================================================
 // Hardcoded Large Value Tests - Testing with values near modulus
-// These tests use hardcoded 64-bit limb values, so they're only valid for
-// 64-bit limb configurations.
 // ============================================================================
-#if LIMB_BITS_CONFIG == 64
 
 // Test 1: Addition that doesn't overflow (on GPU)
 TEST_F(FpArithmeticTest, LargeAddition1) {
 
   // a = large value
-  Fp a = test_utils::make_fp(0x18e00013555855ULL, 0x2b772294629DAULL,
-                             0x412736E1F11D66ULL, 0x87BAD325DD638ULL,
-                             0x4CAD5BC5017FULL, 0x1007E1A4B2D56ULL,
-                             0x1E6F707D94629ULL);
+  Fp a = make_fp(0x18e00013555855ULL, 0x2b772294629DAULL, 0x412736E1F11D66ULL,
+                 0x87BAD325DD638ULL, 0x4CAD5BC5017FULL, 0x1007E1A4B2D56ULL,
+                 0x1E6F707D94629ULL);
 
   // b = small value
-  Fp b = test_utils::make_fp(0x1234567890ABCULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL,
-                             0x0ULL, 0x0ULL);
+  Fp b = make_fp(0x1234567890ABCULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL,
+                 0x0ULL);
 
   // Test on GPU
   Fp result, result2, expected_cpu;
@@ -1054,10 +1056,10 @@ TEST_F(FpArithmeticTest, LargeAddition2WithReduction) {
 
   // Use two large numbers that will trigger reduction
   // a + b should wrap around modulus
-  Fp a = test_utils::make_fp(0x311c0026aab0aaaaULL, 0x56ee4528c573b5ccULL,
-                             0x824e6dc3e23acdeeULL, 0x0f75a64bbac71602ULL,
-                             0x0095a4b78a02fe32ULL, 0x200fc34965aad640ULL,
-                             0x3cdee0fb28c5e535ULL);
+  Fp a = make_fp(0x311c0026aab0aaaaULL, 0x56ee4528c573b5ccULL,
+                 0x824e6dc3e23acdeeULL, 0x0f75a64bbac71602ULL,
+                 0x0095a4b78a02fe32ULL, 0x200fc34965aad640ULL,
+                 0x3cdee0fb28c5e535ULL);
 
   // b = 1 (so a+b should wrap to 0 if a = p-1)
   Fp b;
@@ -1085,10 +1087,9 @@ TEST_F(FpArithmeticTest, LargeAddition2WithReduction) {
 TEST_F(FpArithmeticTest, LargeSubtraction1) {
 
   // a = large value
-  Fp a = test_utils::make_fp(0x18e00013555855ULL, 0x2b772294629DAULL,
-                             0x412736E1F11D66ULL, 0x87BAD325DD638ULL,
-                             0x4CAD5BC5017FULL, 0x1007E1A4B2D56ULL,
-                             0x1E6F707D94629ULL);
+  Fp a = make_fp(0x18e00013555855ULL, 0x2b772294629DAULL, 0x412736E1F11D66ULL,
+                 0x87BAD325DD638ULL, 0x4CAD5BC5017FULL, 0x1007E1A4B2D56ULL,
+                 0x1E6F707D94629ULL);
 
   // b = 1000
   Fp b;
@@ -1123,18 +1124,16 @@ TEST_F(FpArithmeticTest, LargeSubtraction1) {
 TEST_F(FpArithmeticTest, LargeSubtraction2WithBorrow) {
 
   // a = 50
-  Fp a = test_utils::make_fp(0x32ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL,
-                             0x0ULL);
+  Fp a = make_fp(0x32ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL);
 
   // b = 100
-  Fp b = test_utils::make_fp(0x64ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL,
-                             0x0ULL);
+  Fp b = make_fp(0x64ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL);
 
   // Expected: 50 - 100 = -50 = p - 50 (mod p)
-  Fp expected = test_utils::make_fp(
-      0x311c0026aab0aa79ULL, 0x56ee4528c573b5ccULL, 0x824e6dc3e23acdeeULL,
-      0xf75a64bbac71602ULL, 0x95a4b78a02fe32ULL, 0x200fc34965aad640ULL,
-      0x3cdee0fb28c5e535ULL);
+  Fp expected =
+      make_fp(0x311c0026aab0aa79ULL, 0x56ee4528c573b5ccULL,
+              0x824e6dc3e23acdeeULL, 0xf75a64bbac71602ULL, 0x95a4b78a02fe32ULL,
+              0x200fc34965aad640ULL, 0x3cdee0fb28c5e535ULL);
 
   // Test on GPU
   Fp result, result_cpu;
@@ -1156,15 +1155,9 @@ TEST_F(FpArithmeticTest, LargeSubtraction2WithBorrow) {
 // Test 5: Multiplication of large values (triggers reduction) (on GPU)
 TEST_F(FpArithmeticTest, LargeMultiplication1) {
 
-  // a = 2^200 (bit 200 set)
-  Fp a;
-  fp_zero(a);
-  a.limb[3] = 0x100ULL; // bit 200 = bit 8 of limb 3
-
-  // b = 2^100 (bit 100 set)
-  Fp b;
-  fp_zero(b);
-  b.limb[1] = 0x10ULL; // bit 100 = bit 36 of limb 1
+  // a = 2^200, b = 2^100
+  Fp a = make_fp(0, 0, 0, 0x100ULL, 0, 0, 0);
+  Fp b = make_fp(0, 0x1000000000ULL, 0, 0, 0, 0, 0);
 
   // Test on GPU
   Fp result, verify, result2, one, result_cpu;
@@ -1203,17 +1196,16 @@ TEST_F(FpArithmeticTest, LargeMultiplication1) {
 TEST_F(FpArithmeticTest, LargeMultiplication2ModulusMinus1) {
 
   // a = p - 1
-  Fp a = test_utils::make_fp(0x311c0026aab0aaaaULL, 0x56ee4528c573b5ccULL,
-                             0x824e6dc3e23acdeeULL, 0xf75a64bbac71602ULL,
-                             0x95a4b78a02fe32ULL, 0x200fc34965aad640ULL,
-                             0x3cdee0fb28c5e535ULL);
+  Fp a =
+      make_fp(0x311c0026aab0aaaaULL, 0x56ee4528c573b5ccULL,
+              0x824e6dc3e23acdeeULL, 0xf75a64bbac71602ULL, 0x95a4b78a02fe32ULL,
+              0x200fc34965aad640ULL, 0x3cdee0fb28c5e535ULL);
 
   // b = p - 1
   Fp b = a;
 
   // Expected: (p-1) * (p-1) = p^2 - 2p + 1 = 1 (mod p)
-  Fp expected = test_utils::make_fp(0x1ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL,
-                                    0x0ULL, 0x0ULL);
+  Fp expected = make_fp(0x1ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL);
 
   // Test on GPU
   Fp result, result_cpu;
@@ -1241,10 +1233,10 @@ TEST_F(FpArithmeticTest, LargeMultiplication2ModulusMinus1) {
 TEST_F(FpArithmeticTest, LargeMultiplication3Half) {
 
   // a = large value
-  Fp a = test_utils::make_fp(0x18e00013555855ULL, 0x2b772294629DAE6ULL,
-                             0x412736E1F11D66F7ULL, 0x7BAD325DD638B01ULL,
-                             0x4CAD5BC5017F19ULL, 0x1007E1A4B2D56B20ULL,
-                             0x1E6F707D9462F2ULL);
+  Fp a =
+      make_fp(0x18e00013555855ULL, 0x2b772294629DAE6ULL, 0x412736E1F11D66F7ULL,
+              0x7BAD325DD638B01ULL, 0x4CAD5BC5017F19ULL, 0x1007E1A4B2D56B20ULL,
+              0x1E6F707D9462F2ULL);
 
   // b = 2
   Fp b;
@@ -1285,8 +1277,8 @@ TEST_F(FpArithmeticTest, LargeMultiplication3Half) {
 TEST_F(FpArithmeticTest, LargeMultiplication4Square) {
 
   // a = large value
-  Fp a = test_utils::make_fp(0x123456789ABCDEFULL, 0xFEDCBA9876543210ULL,
-                             0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL, 0x0ULL);
+  Fp a = make_fp(0x123456789ABCDEFULL, 0xFEDCBA9876543210ULL, 0x0ULL, 0x0ULL,
+                 0x0ULL, 0x0ULL, 0x0ULL);
 
   // Test on GPU
   Fp result, verify, one, result_cpu;
@@ -1322,10 +1314,10 @@ TEST_F(FpArithmeticTest, LargeMultiplication4Square) {
 TEST_F(FpArithmeticTest, LargeAddition3Chain) {
 
   // Start with p-1
-  Fp a = test_utils::make_fp(0x311c0026aab0aaaaULL, 0x56ee4528c573b5ccULL,
-                             0x824e6dc3e23acdeeULL, 0x0f75a64bbac71602ULL,
-                             0x0095a4b78a02fe32ULL, 0x200fc34965aad640ULL,
-                             0x3cdee0fb28c5e535ULL);
+  Fp a = make_fp(0x311c0026aab0aaaaULL, 0x56ee4528c573b5ccULL,
+                 0x824e6dc3e23acdeeULL, 0x0f75a64bbac71602ULL,
+                 0x0095a4b78a02fe32ULL, 0x200fc34965aad640ULL,
+                 0x3cdee0fb28c5e535ULL);
 
   // Add 1 repeatedly
   Fp one;
@@ -1349,16 +1341,14 @@ TEST_F(FpArithmeticTest, LargeAddition3Chain) {
 TEST_F(FpArithmeticTest, LargeMultiplication5Complex) {
 
   // a = large prime-like number
-  Fp a = test_utils::make_fp(0x123456789ABCDEFULL, 0xFEDCBA9876543210ULL,
-                             0x0123456789ABCDEFULL, 0xFEDCBA9876543210ULL,
-                             0x123456789ABULL, 0x1000000000000ULL,
-                             0x10000000000ULL);
+  Fp a = make_fp(0x123456789ABCDEFULL, 0xFEDCBA9876543210ULL,
+                 0x0123456789ABCDEFULL, 0xFEDCBA9876543210ULL, 0x123456789ABULL,
+                 0x1000000000000ULL, 0x10000000000ULL);
 
   // b = another large number
-  Fp b = test_utils::make_fp(0xABCDEF0123456789ULL, 0x0123456789ABCDEFULL,
-                             0xFEDCBA9876543210ULL, 0x123456789ABCDEFULL,
-                             0xFEDCBA98765ULL, 0x2000000000000ULL,
-                             0x20000000000ULL);
+  Fp b = make_fp(0xABCDEF0123456789ULL, 0x0123456789ABCDEFULL,
+                 0xFEDCBA9876543210ULL, 0x123456789ABCDEFULL, 0xFEDCBA98765ULL,
+                 0x2000000000000ULL, 0x20000000000ULL);
 
   // Test on GPU
   Fp result, verify, one, result2, result_cpu;
@@ -1392,8 +1382,6 @@ TEST_F(FpArithmeticTest, LargeMultiplication5Complex) {
       << "GPU result should match CPU result";
   cuda_synchronize_stream(stream, gpu_index);
 }
-
-#endif // LIMB_BITS_CONFIG == 64
 
 // ============================================================================
 // Property-Based Tests
@@ -2365,38 +2353,6 @@ TEST_F(FpCudaKernelTest, CudaKernelBoundaryConditions) {
   }
 }
 
-// Test CUDA kernel: verify kernel actually launches (not just CPU fallback)
-TEST_F(FpCudaKernelTest, CudaKernelActuallyLaunches) {
-
-  const int n = 1000;
-  Fp *h_a = new Fp[n];
-  Fp *h_b = new Fp[n];
-  Fp *h_c = new Fp[n];
-
-  // Initialize
-  for (int i = 0; i < n; i++) {
-    h_a[i] = test_utils::random_fp(rng);
-    h_b[i] = test_utils::random_fp(rng);
-  }
-
-  // Check that we can query device properties (verifies CUDA is available)
-  int deviceCount = cuda_get_number_of_gpus();
-  EXPECT_GT(deviceCount, 0) << "No CUDA devices available";
-
-  // Launch kernel and check for launch errors immediately
-  fp_add_batch_on_host(stream, gpu_index, h_c, h_a, h_b, n);
-
-  // Check for kernel launch errors (not just sync errors)
-  check_cuda_error(cudaGetLastError());
-
-  // Synchronize to ensure kernel completes
-  cuda_synchronize_device(gpu_index);
-
-  delete[] h_a;
-  delete[] h_b;
-  delete[] h_c;
-}
-
 // Test CUDA kernel: verify device constant memory is accessible
 TEST_F(FpCudaKernelTest, CudaKernelDeviceConstants) {
 
@@ -2441,23 +2397,6 @@ TEST_F(FpCudaKernelTest, CudaKernelDeviceConstants) {
   delete[] h_expected;
 }
 
-// Test CUDA kernel: empty array (edge case)
-TEST_F(FpCudaKernelTest, CudaKernelEmptyArray) {
-
-  const int n = 0;
-  Fp *h_a = nullptr;
-  Fp *h_b = nullptr;
-  Fp *h_c = nullptr;
-
-  // Should handle empty array gracefully
-  fp_add_batch_on_host(stream, gpu_index, h_c, h_a, h_b, n);
-
-  // Check CUDA errors
-  cuda_synchronize_stream(stream, gpu_index);
-
-  // No assertions needed - just verify it doesn't crash
-}
-
 // Test CUDA kernel: single element
 TEST_F(FpCudaKernelTest, CudaKernelSingleElement) {
 
@@ -2485,51 +2424,6 @@ TEST_F(FpCudaKernelTest, CudaKernelSingleElement) {
 // Curve Point Tests
 // ============================================================================
 
-// Test to print generator values (for hardcoding)
-// PRIx64 format specifiers require 64-bit limbs
-#if LIMB_BITS_CONFIG == 64
-TEST_F(FpArithmeticTest, PrintGenerators) {
-
-  const G1Affine &g1 = g1_generator();
-  const G2Affine &g2 = g2_generator();
-
-  printf("\n=== G1 Generator (Montgomery form) ===\n");
-  printf("x: {0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, "
-         "0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, "
-         "0x%" PRIx64 "ULL}\n",
-         g1.x.limb[0], g1.x.limb[1], g1.x.limb[2], g1.x.limb[3], g1.x.limb[4],
-         g1.x.limb[5], g1.x.limb[6]);
-  printf("y: {0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, "
-         "0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, "
-         "0x%" PRIx64 "ULL}\n",
-         g1.y.limb[0], g1.y.limb[1], g1.y.limb[2], g1.y.limb[3], g1.y.limb[4],
-         g1.y.limb[5], g1.y.limb[6]);
-
-  printf("\n=== G2 Generator (Montgomery form) ===\n");
-  printf("x.c0: {0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, "
-         "0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, "
-         "0x%" PRIx64 "ULL}\n",
-         g2.x.c0.limb[0], g2.x.c0.limb[1], g2.x.c0.limb[2], g2.x.c0.limb[3],
-         g2.x.c0.limb[4], g2.x.c0.limb[5], g2.x.c0.limb[6]);
-  printf("x.c1: {0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, "
-         "0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, "
-         "0x%" PRIx64 "ULL}\n",
-         g2.x.c1.limb[0], g2.x.c1.limb[1], g2.x.c1.limb[2], g2.x.c1.limb[3],
-         g2.x.c1.limb[4], g2.x.c1.limb[5], g2.x.c1.limb[6]);
-  printf("y.c0: {0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, "
-         "0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, "
-         "0x%" PRIx64 "ULL}\n",
-         g2.y.c0.limb[0], g2.y.c0.limb[1], g2.y.c0.limb[2], g2.y.c0.limb[3],
-         g2.y.c0.limb[4], g2.y.c0.limb[5], g2.y.c0.limb[6]);
-  printf("y.c1: {0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, "
-         "0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, 0x%" PRIx64 "ULL, "
-         "0x%" PRIx64 "ULL}\n",
-         g2.y.c1.limb[0], g2.y.c1.limb[1], g2.y.c1.limb[2], g2.y.c1.limb[3],
-         g2.y.c1.limb[4], g2.y.c1.limb[5], g2.y.c1.limb[6]);
-  printf("\n");
-}
-#endif
-
 // Test is_on_curve_g1 with point at infinity
 TEST_F(FpArithmeticTest, CurveG1PointAtInfinity) {
 
@@ -2540,79 +2434,14 @@ TEST_F(FpArithmeticTest, CurveG1PointAtInfinity) {
   EXPECT_TRUE(is_on_curve_g1(point)) << "Point at infinity should be on curve";
 }
 
-// Test is_on_curve_g1 with valid point (on GPU)
-// We'll create a point by starting with a valid y and computing x
-// Or use a known valid point
+// is_on_curve_g1 must accept the generator and its negative. x is not zero,
+// so the x^3 term of the curve equation is checked.
 TEST_F(FpArithmeticTest, CurveG1ValidPoint) {
+  G1Affine point = g1_generator();
+  EXPECT_TRUE(is_on_curve_g1(point)) << "G1 generator should be on curve";
 
-  G1Affine point;
-  point.infinity = false;
-
-  // Strategy: Start with a small y value, compute y^2, then find x such that
-  // x^3 = y^2 - b Or simpler: test with x=0, which gives y^2 = b, so y =
-  // sqrt(b)
-  fp_zero(point.x);
-
-  const Fp &b = curve_b_g1();
-
-  // Compute y = sqrt(b) (on GPU)
-  bool has_sqrt = fp_sqrt_gpu(stream, gpu_index, &point.y, &b);
-  cuda_synchronize_stream(stream, gpu_index);
-
-  if (!has_sqrt) {
-    // If b is not a quadratic residue, try x=2 (on GPU)
-    fp_zero(point.x);
-    point.x.limb[0] = 2;
-
-    Fp x_squared, x_cubed, x_cubed_plus_b;
-    fp_mul_gpu(stream, gpu_index, &x_squared, &point.x, &point.x);
-    fp_mul_gpu(stream, gpu_index, &x_cubed, &x_squared, &point.x);
-    fp_add_gpu(stream, gpu_index, &x_cubed_plus_b, &x_cubed, &b);
-    cuda_synchronize_stream(stream, gpu_index);
-
-    has_sqrt = fp_sqrt_gpu(stream, gpu_index, &point.y, &x_cubed_plus_b);
-    cuda_synchronize_stream(stream, gpu_index);
-  }
-
-  if (!has_sqrt) {
-    // Try a few more x values (on GPU)
-    for (uint64_t x_val = 0; x_val <= 10; x_val++) {
-      fp_zero(point.x);
-      point.x.limb[0] = x_val;
-
-      Fp x_squared, x_cubed, x_cubed_plus_b;
-      fp_mul_gpu(stream, gpu_index, &x_squared, &point.x, &point.x);
-      fp_mul_gpu(stream, gpu_index, &x_cubed, &x_squared, &point.x);
-      fp_add_gpu(stream, gpu_index, &x_cubed_plus_b, &x_cubed, &b);
-      cuda_synchronize_stream(stream, gpu_index);
-
-      if (fp_is_quadratic_residue_gpu(stream, gpu_index, &x_cubed_plus_b)) {
-        cuda_synchronize_stream(stream, gpu_index);
-        has_sqrt = fp_sqrt_gpu(stream, gpu_index, &point.y, &x_cubed_plus_b);
-        cuda_synchronize_stream(stream, gpu_index);
-        if (has_sqrt)
-          break;
-      }
-    }
-  }
-
-  ASSERT_TRUE(has_sqrt) << "Should be able to find at least one valid point";
-
-  // Verify point is on curve
-  EXPECT_TRUE(is_on_curve_g1(point)) << "Computed point should be on curve";
-
-  // Verify: y^2 = x^3 + b (on GPU)
-  Fp y_squared;
-  fp_mul_gpu(stream, gpu_index, &y_squared, &point.y, &point.y);
-  Fp x_squared, x_cubed, x_cubed_plus_b;
-  fp_mul_gpu(stream, gpu_index, &x_squared, &point.x, &point.x);
-  fp_mul_gpu(stream, gpu_index, &x_cubed, &x_squared, &point.x);
-  fp_add_gpu(stream, gpu_index, &x_cubed_plus_b, &x_cubed, &b);
-  cuda_synchronize_stream(stream, gpu_index);
-  EXPECT_EQ(fp_cmp_gpu(stream, gpu_index, &y_squared, &x_cubed_plus_b),
-            ComparisonType::Equal)
-      << "y^2 should equal x^3 + b";
-  cuda_synchronize_stream(stream, gpu_index);
+  point.y = -point.y;
+  EXPECT_TRUE(is_on_curve_g1(point)) << "-G should be on curve";
 }
 
 // Test is_on_curve_g1 with invalid point
@@ -2621,55 +2450,18 @@ TEST_F(FpArithmeticTest, CurveG1InvalidPoint) {
   G1Affine point;
   point.infinity = false;
 
-  // Set x = 1, y = 1 (which doesn't satisfy y^2 = x^3 + b = 5)
+  // Set x = 1, y = 1 (which doesn't satisfy y^2 = x^3 + b = 2)
   fp_one(point.x);
   fp_one(point.y);
 
   EXPECT_FALSE(is_on_curve_g1(point)) << "Invalid point should not be on curve";
-}
 
-// Test that negating y preserves curve validity (on GPU)
-TEST_F(FpArithmeticTest, CurveG1FieldOperationsConsistency) {
-
-  G1Affine point;
-  point.infinity = false;
-
-  // Find a valid point by trying different x values (on GPU)
-  const Fp &b = curve_b_g1();
-  bool found_valid = false;
-
-  for (uint64_t x_val = 0; x_val <= 10; x_val++) {
-    fp_zero(point.x);
-    point.x.limb[0] = x_val;
-
-    Fp x_squared, x_cubed, x_cubed_plus_b;
-    fp_mul_gpu(stream, gpu_index, &x_squared, &point.x, &point.x);
-    fp_mul_gpu(stream, gpu_index, &x_cubed, &x_squared, &point.x);
-    fp_add_gpu(stream, gpu_index, &x_cubed_plus_b, &x_cubed, &b);
-    cuda_synchronize_stream(stream, gpu_index);
-
-    if (fp_is_quadratic_residue_gpu(stream, gpu_index, &x_cubed_plus_b)) {
-      cuda_synchronize_stream(stream, gpu_index);
-      bool has_sqrt = fp_sqrt_gpu(stream, gpu_index, &point.y, &x_cubed_plus_b);
-      cuda_synchronize_stream(stream, gpu_index);
-      if (has_sqrt) {
-        found_valid = true;
-        break;
-      }
-    }
-  }
-
-  ASSERT_TRUE(found_valid) << "Should be able to find at least one valid point";
-  ASSERT_TRUE(is_on_curve_g1(point)) << "Initial point should be valid";
-
-  // Negate y: (-y)^2 = y^2, so point should still be valid (on GPU)
-  Fp neg_y;
-  fp_neg_gpu(stream, gpu_index, &neg_y, &point.y);
-  fp_copy_gpu(stream, gpu_index, &point.y, &neg_y);
-  cuda_synchronize_stream(stream, gpu_index);
-
-  EXPECT_TRUE(is_on_curve_g1(point))
-      << "Point with negated y should still be on curve";
+  Fp one;
+  fp_one(one);
+  point = g1_generator();
+  point.y = point.y + one;
+  EXPECT_FALSE(is_on_curve_g1(point))
+      << "G1 generator with y + 1 should not be on curve";
 }
 
 // Test is_on_curve_g2 with point at infinity

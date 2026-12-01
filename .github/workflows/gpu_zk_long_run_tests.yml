@@ -114,6 +114,11 @@ jobs:
             make test_zk_pok_experimental_long_run_gpu
           fi
 
+      - name: Run ZK CUDA backend tests with device debug code
+        if: ${{ !cancelled() }}
+        run: |
+          make test_zk_cuda_backend_debug
+
   slack-notify:
     name: gpu_zk_long_run_tests/slack-notify
     needs: [setup-instance, cuda-tests]

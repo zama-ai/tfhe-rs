@@ -352,6 +352,11 @@ mod tests {
                 assert_eq!(msg, decrypted);
             }
 
+            // The proof is not valid for other metadata: the verification must reject it
+            let result =
+                gpu_proven_ct.verify_and_expand(&crs, &pk, b"other metadata", &d_ksk, &streams);
+            assert!(matches!(result, Err(e) if *e.kind() == crate::ErrorKind::InvalidZkProof));
+
             let unverified_expander = gpu_proven_ct
                 .expand_without_verification(&d_ksk, &streams)
                 .unwrap();
