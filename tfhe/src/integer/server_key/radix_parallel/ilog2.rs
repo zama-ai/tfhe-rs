@@ -5,6 +5,15 @@ use crate::integer::{
 use crate::shortint::{CarryModulus, Ciphertext, MessageModulus};
 use rayon::prelude::*;
 
+/// Number of blocks of the ilog2 output for an input of `num_bits` bits
+///
+/// It holds the largest result, `num_bits - 1`, plus a sign bit used during the computation.
+pub(crate) fn ilog2_output_num_blocks(num_bits: u32, message_modulus: MessageModulus) -> usize {
+    assert!(num_bits > 0, "ilog2 input must have at least 1 bit");
+    let max_result = num_bits - 1;
+    (max_result.ilog2() + 1 + 1).div_ceil(message_modulus.0.ilog2()) as usize
+}
+
 /// A 'bit' value
 ///
 /// Used to improved readability over using a `bool`.
@@ -239,13 +248,8 @@ impl ServerKey {
             .checked_mul(original_num_blocks as u32)
             .expect("Number of bits encrypted exceeds u32::MAX");
 
-        // `num_bits_in_ciphertext-1` is the max value we want to represent
-        // its ilog2 + 1 gives use how many bits we need to be able to represent it.
-        // We add `1` to this number as we are going to use signed numbers later
-        //
-        // The ilog2 of a number that is on n bits, is in range 1..=n-1
-        let counter_num_blocks = ((num_bits_in_ciphertext - 1).ilog2() + 1 + 1)
-            .div_ceil(self.message_modulus().0.ilog2()) as usize;
+        let counter_num_blocks =
+            ilog2_output_num_blocks(num_bits_in_ciphertext, self.message_modulus());
 
         // 11111000
         // x.ilog2() = (x.num_bit() - 1) - x.leading_zeros()

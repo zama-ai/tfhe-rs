@@ -1,5 +1,7 @@
 use crate::integer::keycache::KEY_CACHE;
-use crate::integer::server_key::radix_parallel::ilog2::{BitValue, Direction};
+use crate::integer::server_key::radix_parallel::ilog2::{
+    ilog2_output_num_blocks, BitValue, Direction,
+};
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
 use crate::integer::server_key::radix_parallel::tests_unsigned::{
     nb_tests_smaller_for_params, random_non_zero_value, CpuFunctionExecutor, NB_CTXT,
@@ -277,8 +279,7 @@ where
             assert!(ct_res.block_carries_are_empty());
 
             let decrypted_result: u32 = cks.decrypt_radix(&ct_res);
-            let counter_num_blocks =
-                ((num_bits - 1).ilog2() + 1 + 1).div_ceil(message_modulus.0.ilog2()) as usize;
+            let counter_num_blocks = ilog2_output_num_blocks(num_bits, message_modulus);
             let expected_result =
                 (1u32 << (counter_num_blocks as u32 * message_modulus.0.ilog2())) - 1;
             assert_eq!(
@@ -415,8 +416,7 @@ where
             assert_eq!(is_ok.as_ref().degree.get(), 1);
 
             let decrypted_result: u32 = cks.decrypt_radix(&ct_res);
-            let counter_num_blocks =
-                ((num_bits - 1).ilog2() + 1 + 1).div_ceil(message_modulus.0.ilog2()) as usize;
+            let counter_num_blocks = ilog2_output_num_blocks(num_bits, message_modulus);
             let expected_result =
                 (1u32 << (counter_num_blocks as u32 * message_modulus.0.ilog2())) - 1;
             assert_eq!(
