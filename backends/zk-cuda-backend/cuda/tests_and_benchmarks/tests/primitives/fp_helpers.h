@@ -2,7 +2,20 @@
 
 #include "device.h"
 #include "fp.h"
+#include <cstring>
 #include <cuda_runtime.h>
+
+// Builds an Fp from seven 64-bit words, least significant word first. On a
+// little-endian host Fp has the same bytes for 32-bit and 64-bit limbs, so the
+// copy gives the same value for both LIMB_BITS_CONFIG values.
+inline Fp make_fp(uint64_t l0, uint64_t l1, uint64_t l2, uint64_t l3,
+                  uint64_t l4, uint64_t l5, uint64_t l6) {
+  const uint64_t words[] = {l0, l1, l2, l3, l4, l5, l6};
+  static_assert(sizeof(Fp) == sizeof(words), "Fp must hold 448 bits");
+  Fp result;
+  std::memcpy(&result, words, sizeof(words));
+  return result;
+}
 
 // ============================================================================
 // CUDA Kernels for parallel Fp operations (test-only)

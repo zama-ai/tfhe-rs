@@ -840,13 +840,20 @@ __device__ __noinline__ void fp_mont_mul_cios_ptx(Fp &c, const Fp &a,
 #endif // __CUDA_ARCH__
 
 // 32-bit dual MAD-chain Montgomery multiplication (device path)
+//
+// The code in this section keeps the hardware carry flag (CC) across separate
+// asm statements, macros and inlined helper functions. The asm statements do
+// not tell the compiler that they read or write CC. Thus, the code is correct
+// only if the compiler keeps these asm statements in source order and puts no
+// instruction that changes CC between them.
 
 #ifdef __CUDA_ARCH__
 
 // PTX carry-chain primitives for 32-bit Montgomery arithmetic.
 //
-// These are macros rather than __forceinline__ functions because the hardware
-// carry flag (CC register) does not survive a function-call boundary
+// These primitives must be inlined: a real function call does not keep the
+// hardware carry flag (CC).
+
 // (lo, hi) = a * b : 64-bit product, no carry in or out.
 // Initialises a fresh wide accumulator slot.
 #define FP_MUL_WIDE_32(lo, hi, a, b)                                           \

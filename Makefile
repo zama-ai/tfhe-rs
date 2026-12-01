@@ -890,7 +890,7 @@ clippy_cuda_backend: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
 		-p tfhe-cuda-backend -- --no-deps -D warnings
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
-		-p zk-cuda-backend -- --no-deps -D warnings
+		-p zk-cuda-backend --features validate_points -- --no-deps -D warnings
 
 .PHONY: clippy_hpu_backend # Run clippy lints on the tfhe-hpu-backend
 clippy_hpu_backend: install_rs_check_toolchain
@@ -1030,7 +1030,7 @@ test_zk_cuda_backend:
 		"$(MAKE)" -j "$(CPU_COUNT)" && \
 		"$(MAKE)" test
 	cd "$(ZKCUDARS_SRC)" && \
-		cargo test --release
+		cargo test --release --features validate_points
 
 .PHONY: test_zk_cuda_backend_race_check # Build and run ZK CUDA backend tests with Compute Sanitizer racecheck
 test_zk_cuda_backend_race_check:
