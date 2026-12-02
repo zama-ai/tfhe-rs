@@ -289,16 +289,19 @@ impl G2Projective {
         if points.is_empty() {
             return Ok(Self::infinity());
         }
-        if let Some(point_idx) = points.iter().position(|p| !p.coordinates_are_reduced()) {
-            return Err(format!(
-                "GPU MSM: a coordinate of point {point_idx} is not below the field modulus"
-            ));
-        }
         let n: u32 = points
             .len()
             .try_into()
             .map_err(|_| format!("GPU MSM: input length too large for u32: {}", points.len()))?;
-        let points_ffi: Vec<G2Point> = points.iter().map(|p| p.inner).collect();
+        let mut points_ffi: Vec<G2Point> = Vec::with_capacity(points.len());
+        for (point_idx, p) in points.iter().enumerate() {
+            if !p.coordinates_are_reduced() {
+                return Err(format!(
+                    "GPU MSM: a coordinate of point {point_idx} is not below the field modulus"
+                ));
+            }
+            points_ffi.push(p.inner);
+        }
         let scalars_ffi: Vec<ScalarFFI> = scalars.iter().map(|s| *s.inner()).collect();
         let mut result = G2ProjectivePoint::default();
         // NOTE: This method uses the managed API (g2_msm_managed_wrapper) which handles
