@@ -1,5 +1,7 @@
 use super::{RadixCiphertext, SignedRadixCiphertext};
+use crate::integer::RadixClear;
 use crate::shortint::Ciphertext;
+use num_bigint::{BigInt, BigUint};
 
 pub trait IntegerCiphertext: Clone {
     fn blocks(&self) -> &[Ciphertext];
@@ -13,6 +15,9 @@ pub trait IntegerCiphertext: Clone {
 }
 
 pub trait IntegerRadixCiphertext: IntegerCiphertext + Sync + Send + From<Vec<Ciphertext>> {
+    /// The clear integer type with the same signedness as this ciphertext.
+    type Clear: RadixClear;
+
     const IS_SIGNED: bool;
 
     fn block_carries_are_empty(&self) -> bool {
@@ -62,6 +67,8 @@ impl IntegerCiphertext for RadixCiphertext {
 }
 
 impl IntegerRadixCiphertext for RadixCiphertext {
+    type Clear = BigUint;
+
     const IS_SIGNED: bool = false;
 
     fn into_blocks(self) -> Vec<Ciphertext> {
@@ -84,6 +91,8 @@ impl IntegerCiphertext for SignedRadixCiphertext {
 }
 
 impl IntegerRadixCiphertext for SignedRadixCiphertext {
+    type Clear = BigInt;
+
     const IS_SIGNED: bool = true;
 
     fn into_blocks(self) -> Vec<Ciphertext> {

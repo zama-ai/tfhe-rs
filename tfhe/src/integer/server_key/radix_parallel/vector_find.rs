@@ -831,7 +831,7 @@ impl ServerKey {
                     .take(num_blocks)
                     .enumerate()
                     .map(|(block_index, block_value)| {
-                        blocks_cmps[block_index][block_value.cast_into()].clone()
+                        blocks_cmps[block_index][block_value as usize].clone()
                     })
                     .collect::<Vec<_>>();
 
