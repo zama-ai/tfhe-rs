@@ -951,6 +951,26 @@ impl CompactCiphertextListExpander {
             tag,
         }
     }
+
+    /// Calls `func` with the streams of the CUDA server key of the current thread, which a GPU
+    /// expander needs to read its items.
+    ///
+    /// Returns an error if no server key is set, or if it is not a CUDA server key
+    fn with_cuda_streams<T>(
+        func: impl FnOnce(&crate::core_crypto::gpu::CudaStreams) -> crate::Result<T>,
+    ) -> crate::Result<T> {
+        global_state::try_with_internal_keys(|maybe_key| match maybe_key {
+            Some(crate::high_level_api::keys::InternalServerKey::Cuda(cuda_key)) => {
+                func(&cuda_key.streams)
+            }
+            Some(key) => Err(crate::error!(
+                "Reading a CompactCiphertextListExpander expanded on GPU requires a CUDA server \
+                 key, but the server key is for {:?}",
+                key.device()
+            )),
+            None => Err(crate::high_level_api::errors::UninitializedServerKey.into()),
+        })
+    }
 }
 
 impl CiphertextList for CompactCiphertextListExpander {
@@ -989,10 +1009,9 @@ impl CiphertextList for CompactCiphertextListExpander {
         let mut expanded = match &self.inner {
             InnerCompactCiphertextListExpander::Cpu(inner) => inner.get::<T>(index),
             #[cfg(feature = "gpu")]
-            InnerCompactCiphertextListExpander::Cuda(inner) => with_cuda_internal_keys(|keys| {
-                let streams = &keys.streams;
-                inner.get::<T>(index, streams)
-            }),
+            InnerCompactCiphertextListExpander::Cuda(inner) => {
+                Self::with_cuda_streams(|streams| inner.get::<T>(index, streams))
+            }
         };
 
         if let Ok(Some(inner)) = &mut expanded {
@@ -1006,8 +1025,7 @@ impl CiphertextList for CompactCiphertextListExpander {
             match &self.inner {
                 InnerCompactCiphertextListExpander::Cpu(_) => Ok(Some(0)),
                 InnerCompactCiphertextListExpander::Cuda(inner) => {
-                    with_cuda_internal_keys(|keys| {
-                        let streams = &keys.streams;
+                    Self::with_cuda_streams(|streams| {
                         inner.get_decompression_size_on_gpu(index, streams)
                     })
                 }
@@ -1635,6 +1653,85 @@ mod tests {
             err.to_string().contains("does not require casting"),
             "{err}"
         );
+    }
+
+    /// A GPU expander reads its items with the streams of the CUDA server key of the thread: with
+    /// no CUDA server key on the thread, reading returns an error.
+    #[test]
+    #[cfg(feature = "gpu")]
+    fn test_gpu_compact_list_expander_requires_a_cuda_server_key() {
+        let config = crate::ConfigBuilder::with_custom_parameters(
+            PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        )
+        .use_dedicated_compact_public_key_parameters((
+            PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+            PARAM_KEYSWITCH_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        ))
+        .build();
+
+        let ck = crate::ClientKey::generate(config);
+        let compressed_sk = CompressedServerKey::new(&ck);
+        let gpu_sk = compressed_sk.decompress_to_gpu();
+        let cpu_sk = compressed_sk.decompress();
+        let pk = crate::CompactPublicKey::new(&ck);
+
+        let compact_list = CompactCiphertextList::builder(&pk)
+            .push(17u32)
+            .push(true)
+            .build_packed();
+
+        let check_read_is_refused = |expander: &CompactCiphertextListExpander| {
+            assert!(matches!(
+                expander.inner,
+                InnerCompactCiphertextListExpander::Cuda(_)
+            ));
+            assert!(expander.get::<FheUint32>(0).is_err());
+            assert!(expander.get::<FheBool>(1).is_err());
+            assert!(expander.get_decompression_size_on_gpu(0).is_err());
+        };
+
+        // No key on the thread after the expansion
+        set_server_key(gpu_sk.clone());
+        let expander = compact_list.expand().unwrap();
+        crate::unset_server_key();
+        check_read_is_refused(&expander);
+
+        // CPU key on the thread after the expansion
+        set_server_key(cpu_sk);
+        check_read_is_refused(&expander);
+        let Err(err) = expander.get::<FheUint32>(0) else {
+            panic!("reading a GPU expander with a CPU server key must fail");
+        };
+        assert!(
+            err.to_string().contains("requires a CUDA server key"),
+            "{err}"
+        );
+
+        // Expander read on another thread, which has no key
+        set_server_key(gpu_sk.clone());
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    crate::unset_server_key();
+                    check_read_is_refused(&expander);
+                })
+                .join()
+                .unwrap();
+        });
+
+        // Expansion with an explicit key, on a thread with no key
+        crate::unset_server_key();
+        let expander = compact_list.expand_with_key(&gpu_sk).unwrap();
+        check_read_is_refused(&expander);
+
+        // The same expander is read when the CUDA server key is set
+        set_server_key(gpu_sk);
+        let a: FheUint32 = expander.get(0).unwrap().unwrap();
+        let b: FheBool = expander.get(1).unwrap().unwrap();
+        let a: u32 = a.decrypt(&ck);
+        assert_eq!(a, 17);
+        assert!(b.decrypt(&ck));
+        assert!(expander.get_decompression_size_on_gpu(0).unwrap().is_some());
     }
 
     #[cfg(feature = "extended-types")]
