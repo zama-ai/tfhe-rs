@@ -328,6 +328,11 @@ impl CudaServerKey {
     /// CPU & GPU computations. When using trivial encryption it is then possible to track
     /// intermediate and final result values easily between CPU and GPU.
     ///
+    /// # Panics
+    ///
+    /// Panics if the GPU does not support the configuration of the key, for example if its PBS
+    /// order is not keyswitch then PBS.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -403,6 +408,14 @@ impl CudaServerKey {
                     bootstrapping_key,
                     pbs_order,
                 } = std_key;
+
+                if *pbs_order != PBSOrder::KeyswitchBootstrap {
+                    return Err(crate::error!(
+                        "Cannot create a CUDA server key: expected PBS order {:?}, got {:?}",
+                        PBSOrder::KeyswitchBootstrap,
+                        pbs_order,
+                    ));
+                }
 
                 let ciphertext_modulus = key_switching_key.ciphertext_modulus();
 

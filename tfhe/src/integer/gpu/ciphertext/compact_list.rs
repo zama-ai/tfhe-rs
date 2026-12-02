@@ -264,9 +264,17 @@ fn check_data_info_is_supported_on_gpu(data_info: &[DataKind]) -> crate::Result<
         })
 }
 
-/// Returns the computing keyswitch key of `sks`, the GPU expansion only supports the standard
-/// atomic pattern
+/// Returns the computing keyswitch key of `sks`. The GPU expansion only supports server keys with
+/// the standard atomic pattern and the keyswitch-then-PBS order.
 fn standard_computing_ks_key(sks: &CudaServerKey) -> crate::Result<&CudaLweKeyswitchKey<u64>> {
+    if sks.pbs_order != PBSOrder::KeyswitchBootstrap {
+        return Err(crate::error!(
+            "Expanding compact ciphertext lists on GPU requires a server key with PBS order {:?}, \
+             got {:?}",
+            PBSOrder::KeyswitchBootstrap,
+            sks.pbs_order,
+        ));
+    }
     match &sks.key_switching_key {
         CudaDynamicKeyswitchingKey::Standard(computing_ks_key) => Ok(computing_ks_key),
         CudaDynamicKeyswitchingKey::KeySwitch32(_) => Err(crate::error!(
@@ -507,6 +515,16 @@ impl CudaFlattenedVecCompactCiphertextList {
         })
     }
 
+    /// Expands the list with the casting key `key` and its destination server key.
+    ///
+    /// # Errors
+    ///
+    /// - `zk_type` is `Casting` and the list expansion kind is not `RequiresCasting`
+    /// - the destination server key PBS order is not KS-PBS, or its atomic pattern is not the
+    ///   standard one
+    /// - the errors of the shared expansion: unsupported data kinds, unpacked list, LWE dimension
+    ///   or moduli that do not match the server key, carry modulus different from the message
+    ///   modulus
     pub fn expand(
         &self,
         key: &CudaKeySwitchingKey,
@@ -579,15 +597,6 @@ impl CudaFlattenedVecCompactCiphertextList {
                 self.expansion_kind,
             ));
         }
-        if sks.pbs_order != PBSOrder::KeyswitchBootstrap {
-            return Err(crate::error!(
-                "Cannot expand a compact ciphertext list without a casting key on GPU: expected \
-                 a server key with PBS order {:?}, got {:?}",
-                PBSOrder::KeyswitchBootstrap,
-                sks.pbs_order,
-            ));
-        }
-
         let computing_ks_key = standard_computing_ks_key(sks)?;
 
         self.expand_with_casting_ksk(
