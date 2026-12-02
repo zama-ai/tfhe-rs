@@ -93,11 +93,7 @@ impl CudaServerKey {
     ) {
         let mut tmp_rhs;
 
-        // FIXME(gpu): CPU default ops clean their inputs with `is_clean` (carries and noise level)
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(streams);
@@ -145,10 +141,7 @@ impl CudaServerKey {
         );
         // A dirty lhs is propagated in place; a dirty rhs is duplicated first and the copy stays
         // alive during the addition
-        let (rhs_copy, actual_full_prop_mem) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (rhs_copy, actual_full_prop_mem) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (0, 0),
             (_, false) => (self.get_ciphertext_size_on_gpu(ct_right), full_prop_mem),
             (false, true) => (0, full_prop_mem),
@@ -482,11 +475,7 @@ impl CudaServerKey {
     ) -> (CudaUnsignedRadixCiphertext, CudaBooleanBlock) {
         let mut tmp_lhs;
         let mut tmp_rhs;
-        // FIXME(gpu): CPU default ops clean their inputs with `is_clean` (carries and noise level)
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(stream);
@@ -635,11 +624,7 @@ impl CudaServerKey {
     ) -> (CudaSignedRadixCiphertext, CudaBooleanBlock) {
         let mut tmp_lhs;
         let mut tmp_rhs;
-        // FIXME(gpu): CPU default ops clean their inputs with `is_clean` (carries and noise level)
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(stream);

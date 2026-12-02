@@ -31,7 +31,8 @@ use crate::integer::gpu::server_key::radix::tests_unsigned::{GpuContext, GpuFunc
 use crate::integer::gpu::CudaServerKey;
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
 use crate::integer::{
-    BooleanBlock, RadixCiphertext, RadixClientKey, ServerKey, SignedRadixCiphertext, U256,
+    BooleanBlock, ClientKey, RadixCiphertext, RadixClientKey, ServerKey, SignedRadixCiphertext,
+    U256,
 };
 use crate::GpuIndex;
 use rand::seq::SliceRandom;
@@ -735,6 +736,15 @@ impl<F> GpuMultiDeviceFunctionExecutor<F> {
 
 impl<F> GpuMultiDeviceFunctionExecutor<F> {
     pub(crate) fn setup_from_keys(&mut self, cks: &RadixClientKey, _sks: &Arc<ServerKey>) {
+        self.setup_with_client_key(cks.as_ref());
+    }
+
+    /// Setup for the tests written with the radix test harness, from the context's client key
+    /// (`TestContext::client_key`).
+    ///
+    /// The GPU server key is generated from the client key on a random subset of the GPUs, the
+    /// CPU server key of the context is not used.
+    pub(crate) fn setup_with_client_key(&mut self, cks: &ClientKey) {
         // Sample a random subset of 1-N gpus, where N is the number of available GPUs
         // A GPU index should not appear twice in the subset
         let num_gpus = get_number_of_gpus();
@@ -750,15 +760,7 @@ impl<F> GpuMultiDeviceFunctionExecutor<F> {
         println!("Setting up server key on GPUs: [{gpu_indexes_to_use:?}]");
 
         let streams = CudaStreams::new_multi_gpu_with_indexes(&gpu_indexes);
-
-        let sks = CudaServerKey::new(cks.as_ref(), &streams);
-        streams.synchronize();
-        let context = GpuContext {
-            streams,
-            sks,
-            oprf_key: None,
-        };
-        self.context = Some(context);
+        self.context = Some(GpuContext::from_client_key(cks, streams));
     }
 }
 
