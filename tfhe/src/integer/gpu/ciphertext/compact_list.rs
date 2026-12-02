@@ -35,6 +35,17 @@ impl CudaCompactCiphertextListInfo {
                 })
         })
     }
+
+    /// Info of each block of this item
+    fn block_info(&self) -> CudaBlockInfo {
+        CudaBlockInfo {
+            degree: match self.data_kind {
+                DataKind::Boolean => Degree(1),
+                _ => self.info.degree,
+            },
+            ..self.info
+        }
+    }
 }
 
 /// The key used to expand a compact ciphertext list, as `IntegerCompactCiphertextListExpansionMode`
@@ -134,19 +145,7 @@ impl CudaCompactCiphertextListExpander {
         let blocks = CudaRadixCiphertext {
             d_blocks: self.expanded_blocks.get(streams, block_range),
             info: CudaRadixCiphertextInfo {
-                blocks: vec![
-                    CudaBlockInfo {
-                        degree: match current_info.data_kind {
-                            DataKind::Boolean => Degree(1),
-                            _ => current_info.info.degree,
-                        },
-                        message_modulus: current_info.info.message_modulus,
-                        carry_modulus: current_info.info.carry_modulus,
-                        atomic_pattern: current_info.info.atomic_pattern,
-                        noise_level: current_info.info.noise_level,
-                    };
-                    block_count
-                ],
+                blocks: vec![current_info.block_info(); block_count],
             },
         };
         Ok(Some((blocks, current_info.data_kind)))
@@ -186,25 +185,49 @@ impl CudaCompactCiphertextListExpander {
         self.get_blocks_of_size_on_gpu(index, streams)
     }
 
+    /// # Errors
+    ///
+    /// If the items of the list describe more blocks than it holds
     pub fn to_compact_ciphertext_list_expander(
         &self,
         streams: &CudaStreams,
-    ) -> CompactCiphertextListExpander {
+    ) -> crate::Result<CompactCiphertextListExpander> {
+        // Checked before the allocation of the block infos, whose size comes from the items
+        let block_count = CudaCompactCiphertextListInfo::total_block_count(&self.blocks_info)?;
+        let expanded_block_count = self.expanded_blocks.lwe_ciphertext_count().0;
+        if block_count > expanded_block_count {
+            return Err(crate::error!(
+                "Invalid expanded list: its metadata describes more blocks than the \
+                {expanded_block_count} it holds"
+            ));
+        }
+
+        let mut block_infos = Vec::with_capacity(block_count);
+        for item_info in &self.blocks_info {
+            let item_block_count = item_info
+                .data_kind
+                .num_blocks(item_info.info.message_modulus)?;
+            block_infos.extend(std::iter::repeat_n(
+                item_info.block_info(),
+                item_block_count,
+            ));
+        }
+
         let lwe_ciphertext_list = self.expanded_blocks.to_lwe_ciphertext_list(streams);
         let ciphertext_modulus = self.expanded_blocks.ciphertext_modulus();
 
         let expanded_blocks = lwe_ciphertext_list
             .iter()
-            .zip(self.blocks_info.clone())
+            .zip(block_infos)
             .map(|(ct, info)| {
                 let lwe = LweCiphertext::from_container(ct.as_ref().to_vec(), ciphertext_modulus);
                 Ciphertext::new(
                     lwe,
-                    info.info.degree,
-                    info.info.noise_level,
-                    info.info.message_modulus,
-                    info.info.carry_modulus,
-                    info.info.atomic_pattern,
+                    info.degree,
+                    info.noise_level,
+                    info.message_modulus,
+                    info.carry_modulus,
+                    info.atomic_pattern,
                 )
             })
             .collect_vec();
@@ -214,7 +237,7 @@ impl CudaCompactCiphertextListExpander {
             .map(|ct_info| ct_info.data_kind)
             .collect_vec();
 
-        CompactCiphertextListExpander::new(expanded_blocks, info)
+        Ok(CompactCiphertextListExpander::new(expanded_blocks, info))
     }
 
     pub fn duplicate(&self, streams: &CudaStreams) -> Self {

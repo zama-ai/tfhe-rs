@@ -257,12 +257,12 @@ mod tests {
     use crate::integer::gpu::CudaServerKey;
     use crate::integer::key_switching_key::KeySwitchingKey;
     use crate::integer::{
-        ClientKey, CompactPrivateKey, CompactPublicKey, CompressedServerKey,
-        ProvenCompactCiphertextList,
+        BooleanBlock, ClientKey, CompactPrivateKey, CompactPublicKey, CompressedServerKey,
+        ProvenCompactCiphertextList, RadixCiphertext,
     };
     use crate::shortint::parameters::test_params::TEST_PARAM_PKE_TO_BIG_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128_ZKV2;
     use crate::shortint::parameters::{
-        CompactPublicKeyEncryptionParameters, ShortintKeySwitchingParameters,
+        CompactPublicKeyEncryptionParameters, Degree, ShortintKeySwitchingParameters,
         PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
         PARAM_KEYSWITCH_TO_BIG_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
         PARAM_KEYSWITCH_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
@@ -418,9 +418,12 @@ mod tests {
             let pk = CompactPublicKey::new(&compact_private_key);
 
             let msgs = (0..2).map(|_| random::<u64>()).collect::<Vec<_>>();
+            let bool_msg = random::<bool>();
+            let bool_index = msgs.len();
 
             let proven_ct = CompactCiphertextList::builder(&pk)
                 .extend_with_num_blocks(msgs.iter().copied(), encryption_num_blocks)
+                .push(bool_msg)
                 .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
                 .unwrap();
             let gpu_proven_ct =
@@ -440,6 +443,26 @@ mod tests {
                 let decrypted = cks.decrypt_radix::<u64>(&expanded);
                 assert_eq!(msg, decrypted);
             }
+            let gpu_bool: CudaBooleanBlock =
+                gpu_expander.get(bool_index, &streams).unwrap().unwrap();
+            assert_eq!(
+                cks.decrypt_bool(&gpu_bool.to_boolean_block(&streams)),
+                bool_msg
+            );
+
+            // Each block of the CPU expander has the info of its item
+            let cpu_expander = gpu_expander
+                .to_compact_ciphertext_list_expander(&streams)
+                .unwrap();
+            assert_eq!(cpu_expander.len(), gpu_expander.len());
+            for (idx, msg) in msgs.iter().copied().enumerate() {
+                let expanded: RadixCiphertext = cpu_expander.get(idx).unwrap().unwrap();
+                assert_eq!(expanded.blocks.len(), encryption_num_blocks);
+                assert_eq!(cks.decrypt_radix::<u64>(&expanded), msg);
+            }
+            let cpu_bool: BooleanBlock = cpu_expander.get(bool_index).unwrap().unwrap();
+            assert_eq!(cpu_bool.0.degree, Degree::new(1));
+            assert_eq!(cks.decrypt_bool(&cpu_bool), bool_msg);
 
             let unverified_expander = gpu_proven_ct
                 .expand_without_verification(&d_ksk, &streams)
