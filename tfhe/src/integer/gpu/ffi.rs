@@ -7445,7 +7445,6 @@ pub(crate) unsafe fn cuda_backend_unchecked_match_value<
         .flat_map(|input_value: Clear| {
             BlockDecomposer::new(input_value, num_bits_in_message)
                 .take(num_input_blocks as usize)
-                .map(|block_value: Clear| block_value.cast_into())
                 .collect::<Vec<u64>>()
         })
         .collect();
@@ -7479,7 +7478,6 @@ pub(crate) unsafe fn cuda_backend_unchecked_match_value<
         .flat_map(|output_value: Clear| {
             BlockDecomposer::new(output_value, 2 * num_bits_in_message)
                 .take(num_output_packed_blocks as usize)
-                .map(|block_value: Clear| block_value.cast_into())
                 .collect::<Vec<u64>>()
         })
         .collect();
@@ -7644,7 +7642,6 @@ pub(crate) unsafe fn cuda_backend_kv_store_get<
         .flat_map(|key| {
             BlockDecomposer::new(*key, num_bits_in_message)
                 .take(num_input_blocks as usize)
-                .map(|block_value: Clear| block_value.cast_into())
                 .collect::<Vec<u64>>()
         })
         .collect();
@@ -7837,7 +7834,6 @@ pub(crate) unsafe fn cuda_backend_kv_store_update<
         .flat_map(|key| {
             BlockDecomposer::new(*key, num_bits_in_message)
                 .take(num_input_blocks as usize)
-                .map(|block_value: Clear| block_value.cast_into())
                 .collect::<Vec<u64>>()
         })
         .collect();
@@ -8185,7 +8181,6 @@ pub(crate) unsafe fn cuda_backend_kv_store_contains_key<
         .flat_map(|key| {
             BlockDecomposer::new(*key, num_bits_in_message)
                 .take(num_input_blocks as usize)
-                .map(|block_value: Clear| block_value.cast_into())
                 .collect::<Vec<u64>>()
         })
         .collect();
@@ -8512,7 +8507,6 @@ pub(crate) unsafe fn cuda_backend_unchecked_match_value_or<
         .flat_map(|input_value: Clear| {
             BlockDecomposer::new(input_value, num_bits_in_message)
                 .take(num_input_blocks as usize)
-                .map(|block_value: Clear| block_value.cast_into())
                 .collect::<Vec<u64>>()
         })
         .collect();
@@ -8540,7 +8534,6 @@ pub(crate) unsafe fn cuda_backend_unchecked_match_value_or<
         .flat_map(|output_value: Clear| {
             BlockDecomposer::new(output_value, 2 * num_bits_in_message)
                 .take(num_match_packed_blocks as usize)
-                .map(|block_value: Clear| block_value.cast_into())
                 .collect::<Vec<u64>>()
         })
         .collect();
@@ -8550,7 +8543,6 @@ pub(crate) unsafe fn cuda_backend_unchecked_match_value_or<
 
     let h_or_value: Vec<u64> = BlockDecomposer::new(or_value, num_bits_in_message)
         .take(num_final_blocks as usize)
-        .map(|block_value: Clear| block_value.cast_into())
         .collect();
 
     let max_output_is_zero = max_output_value == Clear::ZERO;
@@ -8796,7 +8788,6 @@ pub(crate) unsafe fn cuda_backend_unchecked_contains_clear<
 
     let h_clear_blocks: Vec<u64> = BlockDecomposer::new(clear, num_bits_in_message)
         .take(num_blocks as usize)
-        .map(|block_value| block_value.cast_into())
         .collect();
 
     let mut output_degrees = vec![output.0.ciphertext.info.blocks[0].degree.get()];
@@ -8902,7 +8893,6 @@ pub(crate) unsafe fn cuda_backend_unchecked_is_in_clears<
         .flat_map(|input_value| {
             BlockDecomposer::new(*input_value, num_bits_in_message)
                 .take(num_blocks as usize)
-                .map(|block_value: Clear| block_value.cast_into())
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
@@ -8987,7 +8977,6 @@ pub(crate) unsafe fn cuda_backend_unchecked_index_in_clears<
         .flat_map(|input_value| {
             BlockDecomposer::new(*input_value, num_bits_in_message)
                 .take(num_blocks as usize)
-                .map(|block_value: Clear| block_value.cast_into())
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<_>>();
@@ -9098,7 +9087,6 @@ pub(crate) unsafe fn cuda_backend_unchecked_first_index_in_clears<
         .flat_map(|(_, input_value)| {
             BlockDecomposer::new(**input_value, num_bits_in_message)
                 .take(num_blocks as usize)
-                .map(|block_value: Clear| block_value.cast_into())
                 .collect::<Vec<_>>()
         })
         .collect();
@@ -9219,7 +9207,6 @@ pub(crate) unsafe fn cuda_backend_unchecked_first_index_of_clear<
 
     let h_clear_blocks: Vec<u64> = BlockDecomposer::new(clear, num_bits_in_message)
         .take(num_blocks as usize)
-        .map(|block_value| block_value.cast_into())
         .collect();
 
     let mut index_degrees = index_ct

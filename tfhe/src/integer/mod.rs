@@ -66,6 +66,7 @@ pub mod oprf;
 pub mod parameters;
 pub mod prelude;
 pub mod public_key;
+mod radix_scalar;
 pub mod server_key;
 
 #[cfg(feature = "gpu")]
@@ -90,6 +91,7 @@ pub use ciphertext::{
 };
 pub use client_key::{ClientKey, RadixClientKey};
 pub use public_key::{CompactPrivateKey, CompactPublicKey, CompressedCompactPublicKey};
+pub use radix_scalar::{RadixClear, RadixScalar};
 pub use server_key::{CheckError, CompressedServerKey, ServerKey};
 
 /// Generate a couple of client and server keys with given parameters
