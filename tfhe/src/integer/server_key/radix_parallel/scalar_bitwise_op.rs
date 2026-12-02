@@ -1,13 +1,12 @@
-use crate::integer::block_decomposition::{BlockDecomposer, DecomposableInto};
 use crate::integer::ciphertext::IntegerRadixCiphertext;
-use crate::integer::ServerKey;
+use crate::integer::{RadixClear, RadixScalar, ServerKey};
 use rayon::prelude::*;
 
 impl ServerKey {
     pub fn unchecked_scalar_bitand_parallelized<T, Scalar>(&self, lhs: &T, rhs: Scalar) -> T
     where
         T: IntegerRadixCiphertext,
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
     {
         let mut result = lhs.clone();
         self.unchecked_scalar_bitand_assign_parallelized(&mut result, rhs);
@@ -17,16 +16,17 @@ impl ServerKey {
     pub fn unchecked_scalar_bitand_assign_parallelized<T, Scalar>(&self, lhs: &mut T, rhs: Scalar)
     where
         T: IntegerRadixCiphertext,
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
     {
         let message_modulus = self.key.message_modulus.0;
         assert!(message_modulus.is_power_of_two());
 
         // Sign extended (or zero extended) to the radix width when the scalar is narrower
-        let clear_blocks =
-            BlockDecomposer::with_block_count(rhs, message_modulus.ilog2(), lhs.blocks().len())
-                .iter_as::<u8>()
-                .collect::<Vec<_>>();
+        let clear_blocks = rhs
+            .into_clear()
+            .radix_blocks(message_modulus.ilog2(), lhs.blocks().len())
+            .iter_as::<u8>()
+            .collect::<Vec<_>>();
 
         let all_ones = (message_modulus - 1) as u8;
         lhs.blocks_mut()
@@ -72,7 +72,7 @@ impl ServerKey {
     pub fn scalar_bitand_parallelized<T, Scalar>(&self, lhs: &T, rhs: Scalar) -> T
     where
         T: IntegerRadixCiphertext,
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
     {
         let mut result = lhs.clone();
         self.scalar_bitand_assign_parallelized(&mut result, rhs);
@@ -105,7 +105,7 @@ impl ServerKey {
     pub fn scalar_bitand_assign_parallelized<T, Scalar>(&self, lhs: &mut T, rhs: Scalar)
     where
         T: IntegerRadixCiphertext,
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
     {
         self.clean_inplace_for_default_op(lhs);
         self.unchecked_scalar_bitand_assign_parallelized(lhs, rhs);
@@ -114,7 +114,7 @@ impl ServerKey {
     pub fn unchecked_scalar_bitor_parallelized<T, Scalar>(&self, lhs: &T, rhs: Scalar) -> T
     where
         T: IntegerRadixCiphertext,
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
     {
         let mut result = lhs.clone();
         self.unchecked_scalar_bitor_assign_parallelized(&mut result, rhs);
@@ -124,16 +124,17 @@ impl ServerKey {
     pub fn unchecked_scalar_bitor_assign_parallelized<T, Scalar>(&self, lhs: &mut T, rhs: Scalar)
     where
         T: IntegerRadixCiphertext,
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
     {
         let message_modulus = self.key.message_modulus.0;
         assert!(message_modulus.is_power_of_two());
 
         // Sign extended (or zero extended) to the radix width when the scalar is narrower
-        let clear_blocks =
-            BlockDecomposer::with_block_count(rhs, message_modulus.ilog2(), lhs.blocks().len())
-                .iter_as::<u8>()
-                .collect::<Vec<_>>();
+        let clear_blocks = rhs
+            .into_clear()
+            .radix_blocks(message_modulus.ilog2(), lhs.blocks().len())
+            .iter_as::<u8>()
+            .collect::<Vec<_>>();
 
         let all_ones = (message_modulus - 1) as u8;
         lhs.blocks_mut()
@@ -179,7 +180,7 @@ impl ServerKey {
     pub fn scalar_bitor_parallelized<T, Scalar>(&self, lhs: &T, rhs: Scalar) -> T
     where
         T: IntegerRadixCiphertext,
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
     {
         let mut result = lhs.clone();
         self.scalar_bitor_assign_parallelized(&mut result, rhs);
@@ -212,7 +213,7 @@ impl ServerKey {
     pub fn scalar_bitor_assign_parallelized<T, Scalar>(&self, lhs: &mut T, rhs: Scalar)
     where
         T: IntegerRadixCiphertext,
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
     {
         self.clean_inplace_for_default_op(lhs);
         self.unchecked_scalar_bitor_assign_parallelized(lhs, rhs);
@@ -221,7 +222,7 @@ impl ServerKey {
     pub fn unchecked_scalar_bitxor_parallelized<T, Scalar>(&self, lhs: &T, rhs: Scalar) -> T
     where
         T: IntegerRadixCiphertext,
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
     {
         let mut result = lhs.clone();
         self.unchecked_scalar_bitxor_assign_parallelized(&mut result, rhs);
@@ -231,16 +232,17 @@ impl ServerKey {
     pub fn unchecked_scalar_bitxor_assign_parallelized<T, Scalar>(&self, lhs: &mut T, rhs: Scalar)
     where
         T: IntegerRadixCiphertext,
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
     {
         let message_modulus = self.key.message_modulus.0;
         assert!(message_modulus.is_power_of_two());
 
         // Sign extended (or zero extended) to the radix width when the scalar is narrower
-        let clear_blocks =
-            BlockDecomposer::with_block_count(rhs, message_modulus.ilog2(), lhs.blocks().len())
-                .iter_as::<u8>()
-                .collect::<Vec<_>>();
+        let clear_blocks = rhs
+            .into_clear()
+            .radix_blocks(message_modulus.ilog2(), lhs.blocks().len())
+            .iter_as::<u8>()
+            .collect::<Vec<_>>();
 
         let all_ones = (message_modulus - 1) as u8;
         lhs.blocks_mut()
@@ -286,7 +288,7 @@ impl ServerKey {
     pub fn scalar_bitxor_parallelized<T, Scalar>(&self, lhs: &T, rhs: Scalar) -> T
     where
         T: IntegerRadixCiphertext,
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
     {
         let mut result = lhs.clone();
         self.scalar_bitxor_assign_parallelized(&mut result, rhs);
@@ -319,7 +321,7 @@ impl ServerKey {
     pub fn scalar_bitxor_assign_parallelized<T, Scalar>(&self, lhs: &mut T, rhs: Scalar)
     where
         T: IntegerRadixCiphertext,
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
     {
         self.clean_inplace_for_default_op(lhs);
         self.unchecked_scalar_bitxor_assign_parallelized(lhs, rhs);
