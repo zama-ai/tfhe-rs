@@ -256,9 +256,10 @@ mod tests {
     use crate::integer::gpu::zk::CudaProvenCompactCiphertextList;
     use crate::integer::gpu::CudaServerKey;
     use crate::integer::key_switching_key::KeySwitchingKey;
+    use crate::integer::parameters::IntegerCompactCiphertextListExpansionMode;
     use crate::integer::{
-        ClientKey, CompactPrivateKey, CompactPublicKey, CompressedServerKey,
-        ProvenCompactCiphertextList,
+        BooleanBlock, ClientKey, CompactPrivateKey, CompactPublicKey, CompressedServerKey,
+        ProvenCompactCiphertextList, RadixCiphertext,
     };
     use crate::shortint::parameters::test_params::TEST_PARAM_PKE_TO_BIG_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128_ZKV2;
     use crate::shortint::parameters::{
@@ -867,6 +868,88 @@ mod tests {
                 "unexpected error: {err}"
             );
         }
+    }
+
+    /// The CPU expander converted from a GPU expander holds every block of every item, with the
+    /// info of the item it belongs to, as the CPU expander of the same list does
+    #[test]
+    fn test_gpu_expander_to_cpu_expander_matches_cpu_expander() {
+        let ksk_params = PARAM_KEYSWITCH_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+        let pke_params = PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+        let fhe_params: PBSParameters = PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128.into();
+        let metadata = b"integer";
+
+        let crs = CompactPkeCrs::from_shortint_params(pke_params, LweCiphertextCount(64)).unwrap();
+        let cks = ClientKey::new(fhe_params);
+        let compressed_server_key = CompressedServerKey::new_radix_compressed_server_key(&cks);
+        let sk = compressed_server_key.decompress();
+        let streams = CudaStreams::new_multi_gpu();
+        let gpu_sk = CudaServerKey::decompress_from_cpu(&compressed_server_key, &streams);
+
+        let compact_private_key = CompactPrivateKey::new(pke_params);
+        let ksk = KeySwitchingKey::new((&compact_private_key, None), (&cks, &sk), ksk_params);
+        let d_ksk_material = CudaKeySwitchingKeyMaterial::from_key_switching_key(&ksk, &streams);
+        let d_ksk =
+            CudaKeySwitchingKey::from_cuda_key_switching_key_material(&d_ksk_material, &gpu_sk);
+        let pk = CompactPublicKey::new(&compact_private_key);
+
+        // An item of several blocks followed by items of one block. The block count is odd, so
+        // the packed list holds one more block than the items use.
+        let proven_ct = CompactCiphertextList::builder(&pk)
+            .push(255u8)
+            .push(true)
+            .push(true)
+            .push(true)
+            .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
+            .unwrap();
+
+        let cpu_expander = proven_ct
+            .expand_without_verification(
+                IntegerCompactCiphertextListExpansionMode::CastAndUnpackIfNecessary(ksk.as_view()),
+            )
+            .unwrap();
+        let converted_expander =
+            CudaProvenCompactCiphertextList::from_proven_compact_ciphertext_list(
+                &proven_ct, &streams,
+            )
+            .unwrap()
+            .expand_without_verification(&d_ksk, &streams)
+            .unwrap()
+            .to_compact_ciphertext_list_expander(&streams)
+            .unwrap();
+
+        let info_of = |block: &crate::shortint::Ciphertext| {
+            (
+                block.degree,
+                block.noise_level(),
+                block.message_modulus,
+                block.carry_modulus,
+                block.atomic_pattern,
+            )
+        };
+
+        assert_eq!(converted_expander.len(), cpu_expander.len());
+
+        let cpu_integer: RadixCiphertext = cpu_expander.get(0).unwrap().unwrap();
+        let converted_integer: RadixCiphertext = converted_expander.get(0).unwrap().unwrap();
+        assert_eq!(
+            converted_integer
+                .blocks
+                .iter()
+                .map(info_of)
+                .collect::<Vec<_>>(),
+            cpu_integer.blocks.iter().map(info_of).collect::<Vec<_>>(),
+        );
+        assert_eq!(cks.decrypt_radix::<u8>(&converted_integer), 255);
+
+        for index in 1..4 {
+            let cpu_boolean: BooleanBlock = cpu_expander.get(index).unwrap().unwrap();
+            let converted_boolean: BooleanBlock = converted_expander.get(index).unwrap().unwrap();
+            assert_eq!(info_of(&converted_boolean.0), info_of(&cpu_boolean.0));
+            assert!(cks.decrypt_bool(&converted_boolean));
+        }
+
+        assert!(converted_expander.get::<BooleanBlock>(4).unwrap().is_none());
     }
 
     #[test]
