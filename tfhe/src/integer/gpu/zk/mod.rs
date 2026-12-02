@@ -270,7 +270,7 @@ mod tests {
         PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
         PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     };
-    use crate::shortint::PBSParameters;
+    use crate::shortint::{PBSOrder, PBSParameters};
     use crate::zk::{CompactPkeCrs, ZkComputeLoad};
     use rand::random;
     use std::num::NonZero;
@@ -1192,6 +1192,38 @@ mod tests {
                     let _ = expander.get::<CudaUnsignedRadixCiphertext>(index, &ctx.streams);
                 }
             }
+        }
+    }
+
+    /// The GPU expansion with a casting key supports only server keys with the keyswitch then PBS
+    /// order
+    #[test]
+    fn test_expand_with_casting_key_rejects_pbs_ks_order_on_gpu() {
+        let mut ctx = MalformedListTestContext::new();
+        let proven_ct = ctx.proven_list();
+        let gpu_proven_ct = ctx.move_to_gpu(&proven_ct).unwrap();
+
+        ctx.gpu_sk.pbs_order = PBSOrder::BootstrapKeyswitch;
+        let ksk = ctx.cuda_ksk();
+
+        let results = [
+            gpu_proven_ct.verify_and_expand(
+                &ctx.crs,
+                &ctx.pk,
+                MalformedListTestContext::METADATA,
+                &ksk,
+                &ctx.streams,
+            ),
+            gpu_proven_ct.expand_without_verification(&ksk, &ctx.streams),
+        ];
+        for result in results {
+            let Err(err) = result else {
+                panic!("a server key with the PBS then keyswitch order must be rejected");
+            };
+            assert!(
+                err.to_string().contains("PBS order"),
+                "unexpected error: {err}"
+            );
         }
     }
 
