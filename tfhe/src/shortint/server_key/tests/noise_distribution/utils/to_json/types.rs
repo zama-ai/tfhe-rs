@@ -24,7 +24,6 @@ pub enum Backend {
 pub enum TestResult {
     NoiseCheck(Box<NoiseCheckResult>),
     Pfail(Box<PfailTestResultJson>),
-    Empty {},
 }
 
 #[derive(Serialize, Clone)]
@@ -198,7 +197,7 @@ pub struct TestJsonOutput<P> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) run: Option<RunContext>,
     pub(super) parameters: P,
-    pub(super) results: TestResult,
+    pub(super) results: Option<TestResult>,
 }
 
 /// Where the test ran, only known in CI.

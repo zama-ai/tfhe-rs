@@ -63,16 +63,11 @@ impl<'a> TestJsonGuard<'a> {
             backend,
             run: run_context_from_env(),
         };
-        guard.write_results(false, None, TestResult::Empty {});
+        guard.write_without_result(false, None);
         guard
     }
 
-    pub fn write_results(
-        &self,
-        pass: bool,
-        warning: Option<String>,
-        results: impl Into<TestResult>,
-    ) {
+    fn write(&self, pass: bool, warning: Option<String>, results: Option<TestResult>) {
         let mut path = PathBuf::from("tests_results");
         fs::create_dir_all(&path).expect("failed to create the test results directory");
         path.push(format!("{}.json", self.file_name()));
@@ -87,12 +82,25 @@ impl<'a> TestJsonGuard<'a> {
             warning,
             run: self.run.clone(),
             parameters: self.meta_param,
-            results: results.into(),
+            results,
         };
         let serialized_output =
             serde_json::to_string_pretty(&output_data).expect("failed to serialize test results");
         fs::write(&path, serialized_output)
             .unwrap_or_else(|err| panic!("failed to write {}: {err}", path.display()));
+    }
+
+    pub fn write_results(
+        &self,
+        pass: bool,
+        warning: Option<String>,
+        results: impl Into<TestResult>,
+    ) {
+        self.write(pass, warning, Some(results.into()));
+    }
+
+    pub fn write_without_result(&self, pass: bool, warning: Option<String>) {
+        self.write(pass, warning, None);
     }
 
     fn test_id(&self) -> String {
