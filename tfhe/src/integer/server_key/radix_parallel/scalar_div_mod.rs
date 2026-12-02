@@ -15,7 +15,8 @@ use crate::integer::bigint::{StaticUnsignedBigInt, I1024, I2048, I4096, U1024, U
 use crate::integer::block_decomposition::DecomposableInto;
 use crate::integer::ciphertext::{RadixCiphertext, SignedRadixCiphertext};
 use crate::integer::server_key::radix::scalar_mul::ScalarMultiplier;
-use crate::integer::{IntegerCiphertext, ServerKey, I256, I512, U256, U512};
+use crate::integer::{IntegerCiphertext, RadixScalar, ServerKey, I256, I512, U256, U512};
+use num_bigint::BigUint;
 use std::ops::{Add, AddAssign, BitAnd, Div, Mul, Neg, Shl, Shr, Sub};
 
 #[inline(always)]
@@ -753,8 +754,9 @@ impl ServerKey {
             self.unchecked_bitor_assign_parallelized(&mut nsign, numerator);
             self.scalar_right_shift_assign_parallelized(&mut nsign, numerator_bits - 1);
 
-            // qsign = EOR(nsign, dsign).
-            let qsign = self.unchecked_scalar_bitxor_parallelized(&nsign, dsign);
+            // dsign is -1 (all bits set to 1 due to the arith shift done),
+            // so XOR with dsign complements every bit.
+            let qsign = self.bitnot(&nsign);
 
             // new_n = n + dsign - nsign
             //       = n + dsign + (!nsign + 1)
@@ -868,7 +870,7 @@ impl ServerKey {
         divisor: T,
     ) -> (RadixCiphertext, RadixCiphertext)
     where
-        T: Reciprocable + ScalarMultiplier + DecomposableInto<u8>,
+        T: Reciprocable + ScalarMultiplier + DecomposableInto<u8> + RadixScalar<Clear = BigUint>,
     {
         if self.divisor_exceeds_numerator(numerator, divisor) {
             let quotient = self.create_trivial_zero_radix(numerator.blocks.len());
@@ -894,7 +896,7 @@ impl ServerKey {
         divisor: T,
     ) -> RadixCiphertext
     where
-        T: Reciprocable + ScalarMultiplier + DecomposableInto<u8>,
+        T: Reciprocable + ScalarMultiplier + DecomposableInto<u8> + RadixScalar<Clear = BigUint>,
     {
         if self.divisor_exceeds_numerator(numerator, divisor) {
             return numerator.clone();
@@ -934,7 +936,7 @@ impl ServerKey {
 
     pub fn scalar_rem_assign_parallelized<T>(&self, numerator: &mut RadixCiphertext, divisor: T)
     where
-        T: Reciprocable + ScalarMultiplier + DecomposableInto<u8>,
+        T: Reciprocable + ScalarMultiplier + DecomposableInto<u8> + RadixScalar<Clear = BigUint>,
     {
         self.clean_inplace_for_default_op(numerator);
         *numerator = self.unchecked_scalar_rem_parallelized(numerator, divisor);
@@ -1023,7 +1025,7 @@ impl ServerKey {
         divisor: T,
     ) -> RadixCiphertext
     where
-        T: Reciprocable + ScalarMultiplier + DecomposableInto<u8>,
+        T: Reciprocable + ScalarMultiplier + DecomposableInto<u8> + RadixScalar<Clear = BigUint>,
     {
         let mut result = numerator.clone();
         self.scalar_rem_assign_parallelized(&mut result, divisor);
@@ -1065,7 +1067,7 @@ impl ServerKey {
         divisor: T,
     ) -> (RadixCiphertext, RadixCiphertext)
     where
-        T: Reciprocable + ScalarMultiplier + DecomposableInto<u8>,
+        T: Reciprocable + ScalarMultiplier + DecomposableInto<u8> + RadixScalar<Clear = BigUint>,
     {
         let numerator = self.clean_for_default_op(numerator);
         self.unchecked_scalar_div_rem_parallelized(&numerator, divisor)
