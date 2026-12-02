@@ -170,8 +170,7 @@ pub fn keyswitch_lwe_ciphertext_into_glwe_ciphertext<Scalar, KeyCont, InputCont,
         lwe_pksk.iter().zip(input_lwe_ciphertext.as_ref().iter())
     {
         // We decompose
-        let rounded = decomposer.closest_representable(input_lwe_element);
-        let decomp = decomposer.decompose(rounded);
+        let decomp = decomposer.decompose(input_lwe_element);
 
         // Loop over the number of levels:
         // We compute the multiplication of a ciphertext from the private functional
