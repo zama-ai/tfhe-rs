@@ -133,6 +133,35 @@ pub struct StreamCiphertext {
 }
 
 impl StreamCiphertext {
+    /// Builds a ciphertext from `bytes`, holding `n_bits` bits encrypted with a cipher of `kind`
+    /// from the keystream bit position `encryption_counter`.
+    ///
+    /// This is useful to transcipher data that was encrypted by another implementation of the
+    /// stream cipher. Bits of the last byte past `n_bits` are ignored.
+    ///
+    /// Returns an error if `bytes` does not hold exactly `n_bits.div_ceil(8)` bytes.
+    pub fn try_new(
+        kind: StreamCipherKind,
+        encryption_counter: u64,
+        n_bits: usize,
+        bytes: Vec<u8>,
+    ) -> crate::Result<Self> {
+        if bytes.len() != n_bits.div_ceil(8) {
+            return Err(crate::error!(
+                "A stream ciphertext of {n_bits} bits must hold {} bytes (got {})",
+                n_bits.div_ceil(8),
+                bytes.len()
+            ));
+        }
+
+        Ok(Self {
+            kind,
+            encryption_counter,
+            n_bits,
+            bytes,
+        })
+    }
+
     pub fn kind(&self) -> StreamCipherKind {
         self.kind
     }

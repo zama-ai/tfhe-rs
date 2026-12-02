@@ -1,9 +1,10 @@
-use super::TranscipherSession;
+use super::{cpu_transcipher, StreamCiphertext, TranscipherSession};
 use crate::conformance::ParameterSetConformant;
 use crate::high_level_api::backward_compatibility::transciphering::{
     CompressedOneTimePadFheSecretMaskVersions,
     CompressedSquashedNoiseOneTimePadFheSecretMaskVersions, OneTimePadFheSecretMaskVersions,
 };
+use crate::high_level_api::compressed_ciphertext_list::HlExpandable;
 use crate::high_level_api::details::MaybeCloned;
 use crate::high_level_api::errors::{UninitializedNoiseSquashing, UninitializedServerKey};
 #[cfg(feature = "gpu")]
@@ -30,9 +31,11 @@ use crate::transciphering::{
     CompressedOneTimePadFheSecretMaskConformanceParams as TranscipheringCompressedOneTimePadFheSecretMaskConformanceParams,
     CompressedSquashedNoiseOneTimePadFheSecretMask as TranscipheringCompressedSquashedNoiseOneTimePadFheSecretMask,
     CompressedSquashedNoiseOneTimePadFheSecretMaskConformanceParams as TranscipheringCompressedSquashedNoiseOneTimePadFheSecretMaskConformanceParams,
-    KeyStreamLayout, OneTimePadFheSecretMask as TranscipheringOneTimePadFheSecretMask,
-    OneTimePadFheState, OneTimePadPlainSecretMask,
+    FheKeyStream, FheKeyStreamError, KeyStreamLayout,
+    OneTimePadFheSecretMask as TranscipheringOneTimePadFheSecretMask, OneTimePadFheState,
+    OneTimePadPlainSecretMask,
     SquashedNoiseOneTimePadFheSecretMask as TranscipheringSquashedNoiseOneTimePadFheSecretMask,
+    StreamCipherKind, Transcipherer,
 };
 use crate::{ClientKey, ServerKey, Tag};
 use serde::{Deserialize, Serialize};
@@ -160,6 +163,36 @@ impl OneTimePadFheSecretMask {
         })
     }
 
+    /// Transcipher `input` with the pad bits at its encryption counter, using the current server
+    /// key.
+    ///
+    /// Unlike a [`TranscipherSession`], this does not consume the pad: the inputs encrypted with
+    /// different parts of the same pad can be transciphered from it, in any order, each with its
+    /// own bits of the pad.
+    ///
+    /// Transciphering the same input several times uses the same pad bits, which is not an issue.
+    /// But the pad bits must never be used to encrypt different data, this is the responsibility
+    /// of the encryption side.
+    pub fn transcipher<T>(&self, input: &StreamCiphertext) -> crate::Result<T>
+    where
+        T: HlExpandable + Tagged,
+    {
+        try_with_internal_keys(|keys| match (&self.inner, keys) {
+            (InnerOneTimePadFheSecretMask::Cpu(mask), Some(InternalServerKey::Cpu(cpu_key))) => {
+                let mut state = BorrowedOneTimePadFheState {
+                    secret_mask: mask,
+                    current_counter: input.encryption_counter(),
+                };
+                cpu_transcipher(&mut state, input.integer(), cpu_key)
+            }
+            (_, None) => Err(UninitializedServerKey.into()),
+            #[cfg(any(feature = "gpu", feature = "hpu"))]
+            _ => Err(crate::error!(
+                "OneTimePadFheSecretMask::transcipher is only supported on CPU",
+            )),
+        })
+    }
+
     /// Compress the pad using the compression key of the current server key, so that it can be
     /// stored and decompressed later to be used for transciphering.
     ///
@@ -185,6 +218,47 @@ impl OneTimePadFheSecretMask {
                 "OneTimePadFheSecretMask::compress is only supported on CPU",
             )),
         })
+    }
+}
+
+/// Same as [`OneTimePadFheState`], but borrows the mask, so that several inputs can read the same
+/// mask from different positions.
+struct BorrowedOneTimePadFheState<'a> {
+    secret_mask: &'a TranscipheringOneTimePadFheSecretMask,
+    /// Current keystream bit position.
+    current_counter: u64,
+}
+
+impl Transcipherer for BorrowedOneTimePadFheState<'_> {
+    fn kind(&self) -> StreamCipherKind {
+        StreamCipherKind::OneTimePad
+    }
+
+    fn next_keystream_bits(
+        &mut self,
+        _sks: &crate::shortint::ServerKey,
+        n_bits: usize,
+    ) -> Result<FheKeyStream, FheKeyStreamError> {
+        let keystream = self
+            .secret_mask
+            .keystream_at(self.current_counter, n_bits)?;
+
+        self.current_counter = self
+            .current_counter
+            .checked_add(u64::try_from(n_bits).unwrap())
+            .unwrap();
+
+        Ok(keystream)
+    }
+
+    fn seek(&mut self, _sks: &crate::shortint::ServerKey, target_counter: u64) {
+        // setting a counter that is greater than the pad size will return an error at keystream
+        // generation time
+        self.current_counter = target_counter;
+    }
+
+    fn current_counter(&self) -> u64 {
+        self.current_counter
     }
 }
 
