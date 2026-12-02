@@ -215,11 +215,5 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn is_on_curve_g1_wrapper(point: *const G1Point) -> bool;
-}
-unsafe extern "C" {
-    pub fn is_on_curve_g2_wrapper(point: *const G2Point) -> bool;
-}
-unsafe extern "C" {
     pub fn scalar_modulus_limbs_wrapper(limbs: *mut u64);
 }

@@ -337,17 +337,6 @@ void g2_projective_from_montgomery_normalized_wrapper(G2Projective* result, cons
     normalize_from_montgomery_g2(*result);
 }
 
-// Point validation wrappers - check if point is on the curve
-bool is_on_curve_g1_wrapper(const G1Affine* point) {
-    PANIC_IF_FALSE(point != nullptr, "is_on_curve_g1 error: point is null");
-    return is_on_curve_g1(*point);
-}
-
-bool is_on_curve_g2_wrapper(const G2Affine* point) {
-    PANIC_IF_FALSE(point != nullptr, "is_on_curve_g2 error: point is null");
-    return is_on_curve_g2(*point);
-}
-
 // Scalar modulus accessor - returns the scalar field modulus (group order)
 // Output is always 5 x 64-bit limbs (40 bytes) regardless of internal LIMB_BITS
 void scalar_modulus_limbs_wrapper(uint64_t* limbs) {

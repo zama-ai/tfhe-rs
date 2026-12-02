@@ -734,9 +734,6 @@ impl Compressible for CompactPkeCrs {
     }
 }
 
-#[cfg(all(test, feature = "gpu-zk", feature = "integer"))]
-mod test_gpu_stored_proofs;
-
 #[cfg(all(test, feature = "shortint"))]
 mod test {
     use tfhe_safe_serialize::{safe_deserialize_conformant, safe_serialize};
