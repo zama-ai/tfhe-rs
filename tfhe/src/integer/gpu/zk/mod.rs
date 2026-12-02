@@ -536,6 +536,182 @@ mod tests {
         }
     }
 
+    /// A proven list can hold an inner list with no LWE ciphertext between two other inner lists.
+    /// Such a list is not conformant, but it can be deserialized without the conformance check. An
+    /// inner list with no LWE ciphertext has no mask and no body. Thus the next inner list starts
+    /// at the position where the empty inner list starts. This test expands a list with inner
+    /// lists of 4, 0 and 4 LWE ciphertexts and compares the GPU result with the CPU result.
+    #[test]
+    fn test_proven_list_with_empty_inner_list() {
+        use crate::core_crypto::prelude::LweCompactCiphertextList;
+        use crate::integer::parameters::IntegerCompactCiphertextListExpansionMode;
+        use crate::integer::RadixCiphertext;
+
+        // A 16-bit value has 8 blocks of 2 bits, packed into 4 LWE ciphertexts
+        const NUM_BLOCKS: usize = 8;
+        const LWES_PER_VALUE: usize = NUM_BLOCKS / 2;
+        let msgs = [0x1234u64, 0xBEEFu64];
+
+        let ksk_params = PARAM_KEYSWITCH_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+        let pke_params = PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+        let fhe_params = PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+        let metadata = b"integer";
+
+        let crs_blocks_for_64_bits =
+            64 / ((pke_params.message_modulus.0 * pke_params.carry_modulus.0).ilog2() as usize);
+        let crs = CompactPkeCrs::from_shortint_params(
+            pke_params,
+            LweCiphertextCount(crs_blocks_for_64_bits),
+        )
+        .unwrap();
+
+        let cks = ClientKey::new(fhe_params);
+        let compressed_server_key = CompressedServerKey::new_radix_compressed_server_key(&cks);
+        let sk = compressed_server_key.decompress();
+        let streams = CudaStreams::new_multi_gpu();
+        let gpu_sk = CudaServerKey::decompress_from_cpu(&compressed_server_key, &streams);
+
+        let compact_private_key = CompactPrivateKey::new(pke_params);
+        let ksk = KeySwitchingKey::new((&compact_private_key, None), (&cks, &sk), ksk_params);
+        let d_ksk_material = CudaKeySwitchingKeyMaterial::from_key_switching_key(&ksk, &streams);
+        let d_ksk =
+            CudaKeySwitchingKey::from_cuda_key_switching_key_material(&d_ksk_material, &gpu_sk);
+
+        let pk = CompactPublicKey::new(&compact_private_key);
+
+        // Two proven lists of one value each, each with one inner list
+        let lists = msgs
+            .iter()
+            .map(|msg| {
+                CompactCiphertextList::builder(&pk)
+                    .extend_with_num_blocks(std::iter::once(*msg), NUM_BLOCKS)
+                    .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
+                    .unwrap()
+            })
+            .collect::<Vec<_>>();
+        for list in &lists {
+            assert_eq!(list.ct_list.proved_lists.len(), 1);
+            assert_eq!(
+                list.ct_list.proved_lists[0]
+                    .0
+                    .ct_list
+                    .lwe_ciphertext_count(),
+                LweCiphertextCount(LWES_PER_VALUE)
+            );
+        }
+
+        // Make one proven list with the inner list of the first list, an empty inner list and the
+        // inner list of the second list. The empty inner list gets a copy of the first proof.
+        let mut proven_ct = lists[0].clone();
+        let (mut empty_inner_list, first_proof) = proven_ct.ct_list.proved_lists[0].clone();
+        empty_inner_list.ct_list = LweCompactCiphertextList::new(
+            0u64,
+            empty_inner_list.ct_list.lwe_size(),
+            LweCiphertextCount(0),
+            empty_inner_list.ct_list.ciphertext_modulus(),
+        );
+        proven_ct
+            .ct_list
+            .proved_lists
+            .push((empty_inner_list, first_proof));
+        proven_ct
+            .ct_list
+            .proved_lists
+            .extend(lists[1].ct_list.proved_lists.iter().cloned());
+        proven_ct
+            .infos_mut_gpu()
+            .extend(lists[1].info.iter().copied());
+
+        let inner_lwe_counts = proven_ct
+            .ct_list
+            .proved_lists
+            .iter()
+            .map(|(list, _)| list.ct_list.lwe_ciphertext_count().0)
+            .collect::<Vec<_>>();
+        assert_eq!(inner_lwe_counts, [LWES_PER_VALUE, 0, LWES_PER_VALUE]);
+        let conformance_params =
+            IntegerProvenCompactCiphertextListConformanceParams::from_crs_and_parameters(
+                pke_params, &crs,
+            );
+        assert!(!proven_ct.is_conformant(&conformance_params));
+
+        // The CPU result is the reference
+        let cpu_expander = proven_ct
+            .expand_without_verification(
+                IntegerCompactCiphertextListExpansionMode::CastAndUnpackIfNecessary(ksk.as_view()),
+            )
+            .unwrap();
+        let cpu_values = (0..msgs.len())
+            .map(|idx| cpu_expander.get::<RadixCiphertext>(idx).unwrap().unwrap())
+            .collect::<Vec<_>>();
+        for (idx, (msg, cpu_value)) in msgs.iter().zip(cpu_values.iter()).enumerate() {
+            assert_eq!(cks.decrypt_radix::<u64>(cpu_value), *msg, "CPU value {idx}");
+        }
+
+        let gpu_proven_ct = CudaProvenCompactCiphertextList::from_proven_compact_ciphertext_list(
+            &proven_ct, &streams,
+        )
+        .unwrap();
+
+        let gpu_expander = gpu_proven_ct
+            .expand_without_verification(&d_ksk, &streams)
+            .unwrap();
+
+        let message_modulus = fhe_params.message_modulus.0;
+        for (idx, (msg, cpu_value)) in msgs.iter().zip(cpu_values.iter()).enumerate() {
+            let gpu_expanded: CudaUnsignedRadixCiphertext =
+                gpu_expander.get(idx, &streams).unwrap().unwrap();
+            let gpu_value = gpu_expanded.to_radix_ciphertext(&streams);
+            assert_eq!(
+                cks.decrypt_radix::<u64>(&gpu_value),
+                *msg,
+                "GPU value {idx}"
+            );
+
+            assert_eq!(gpu_value.blocks.len(), cpu_value.blocks.len());
+            for (block_idx, (gpu_block, cpu_block)) in gpu_value
+                .blocks
+                .iter()
+                .zip(cpu_value.blocks.iter())
+                .enumerate()
+            {
+                assert_eq!(
+                    gpu_block.degree, cpu_block.degree,
+                    "degree of value {idx}, block {block_idx}"
+                );
+                assert_eq!(
+                    gpu_block.noise_level(),
+                    cpu_block.noise_level(),
+                    "noise level of value {idx}, block {block_idx}"
+                );
+                let message_and_carry = cks.key.decrypt_message_and_carry(gpu_block);
+                assert!(
+                    message_and_carry < message_modulus,
+                    "carry of value {idx}, block {block_idx}: {message_and_carry}"
+                );
+            }
+        }
+
+        // The proof of the empty inner list does not match it, so the CPU and the GPU must refuse
+        // the list
+        let cpu_err = proven_ct
+            .verify_and_expand(
+                &crs,
+                &pk,
+                metadata,
+                IntegerCompactCiphertextListExpansionMode::CastAndUnpackIfNecessary(ksk.as_view()),
+            )
+            .err()
+            .expect("the CPU must refuse a proof that does not match its list");
+        assert_eq!(*cpu_err.kind(), crate::ErrorKind::InvalidZkProof);
+
+        let gpu_err = gpu_proven_ct
+            .verify_and_expand(&crs, &pk, metadata, &d_ksk, &streams)
+            .err()
+            .expect("the GPU must refuse a proof that does not match its list");
+        assert_eq!(*gpu_err.kind(), crate::ErrorKind::InvalidZkProof);
+    }
+
     #[test]
     fn test_malicious_boolean_proven_lists() {
         use crate::integer::ciphertext::DataKind;
