@@ -32,8 +32,11 @@ uint32_t cuda_get_device() {
   check_cuda_error(cudaGetDevice(&device));
   return static_cast<uint32_t>(device);
 }
-std::mutex pool_mutex;
-bool mem_pools_enabled = false;
+// An atomic flag checked with acquire order before std::call_once, and stored
+// with release order at the end of the setup, would avoid the call_once cost on
+// each call after the setup. It is more complex, so use it only if that cost
+// matters.
+static std::once_flag mem_pool_setup_flag;
 static bool all_gpus_support_cc80 = false;
 
 bool cuda_all_gpus_support_sm80() { return all_gpus_support_cc80; }
@@ -54,14 +57,11 @@ bool cuda_all_gpus_support_sm80() { return all_gpus_support_cc80; }
 // better results.
 // nosemgrep: cuda-function-sync-not-last
 void cuda_setup_mempool(uint32_t caller_gpu_index) {
-  if (!mem_pools_enabled) {
-    std::lock_guard lock(pool_mutex);
-    if (mem_pools_enabled) // double-check - mem_pools_enabled might have been
-                           // changed in a different thread
-      return; // If mem pools are already enabled, we don't need to do anything
-
+  // The setup must not call a function that calls cuda_set_device.
+  // cuda_set_device calls this function again on the same thread, and a
+  // recursive std::call_once on the same flag deadlocks.
+  std::call_once(mem_pool_setup_flag, [caller_gpu_index]() {
     // We do it only once for all GPUs
-    mem_pools_enabled = true;
     uint32_t num_gpus = cuda_get_number_of_gpus();
     // Cache once whether every GPU has compute capability >= 8.0,to avoid
     // calling cudaGetDeviceProperties within the building blocks.
@@ -76,7 +76,7 @@ void cuda_setup_mempool(uint32_t caller_gpu_index) {
     }
     all_gpus_support_cc80 = all_sm80;
     for (uint32_t gpu_index = 0; gpu_index < num_gpus; gpu_index++) {
-      cuda_set_device(gpu_index);
+      check_cuda_error(cudaSetDevice(gpu_index));
 
       size_t total_mem, free_mem;
       check_cuda_error(cudaMemGetInfo(&free_mem, &total_mem));
@@ -102,21 +102,23 @@ void cuda_setup_mempool(uint32_t caller_gpu_index) {
 
         // Warm up the pool by allocating and freeing a large block
         cudaStream_t stream;
-        stream = cuda_create_stream(gpu_index);
+        check_cuda_error(
+            cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
         void *warmup_ptr = nullptr;
-        warmup_ptr = cuda_malloc_async(mem_pool_threshold, stream, gpu_index);
-        cuda_drop_async(warmup_ptr, stream, gpu_index);
+        check_cuda_error(
+            cudaMallocAsync(&warmup_ptr, mem_pool_threshold, stream));
+        check_cuda_error(cudaFreeAsync(warmup_ptr, stream));
 
         // Sync to ensure pool is grown
-        cuda_synchronize_stream(stream, gpu_index);
+        check_cuda_error(cudaStreamSynchronize(stream));
 
         // Clean up
-        cuda_destroy_stream(stream, gpu_index);
+        check_cuda_error(cudaStreamDestroy(stream));
       }
     }
     // We return to the original gpu_index
-    cuda_set_device(caller_gpu_index);
-  }
+    check_cuda_error(cudaSetDevice(caller_gpu_index));
+  });
 }
 
 void cuda_set_device(uint32_t gpu_index) {
