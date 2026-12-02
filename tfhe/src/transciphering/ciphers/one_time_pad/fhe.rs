@@ -570,6 +570,43 @@ impl OneTimePadFheState {
     }
 }
 
+impl OneTimePadFheSecretMask {
+    /// The `n_bits` bits of keystream starting at the bit position `counter` of the mask
+    pub(crate) fn keystream_at(
+        &self,
+        counter: u64,
+        n_bits: usize,
+    ) -> Result<FheKeyStream, FheKeyStreamError> {
+        let bits_per_ct = u64::from(self.layout.bits_per_ct().get());
+        if !counter.is_multiple_of(bits_per_ct) {
+            return Err(FheKeyStreamError::UnalignedCounter);
+        }
+
+        if n_bits == 0 {
+            return FheKeyStream::try_new(vec![], self.layout().clone());
+        }
+
+        let n_bits = u64::try_from(n_bits).unwrap();
+        let n_blocks = n_bits.div_ceil(bits_per_ct);
+
+        let bit_count_u64: u64 = self.bit_count().try_into().unwrap();
+        let remaining_bits = bit_count_u64.saturating_sub(counter);
+        if remaining_bits < n_bits {
+            return Err(InsufficientKeystream.into());
+        }
+
+        // We checked above that we will not start in the middle of a ciphertext, and that the mask
+        // holds enough ciphertexts
+        let start_ciphertext_idx = usize::try_from(counter / bits_per_ct).unwrap();
+        let stop_ciphertext_idx = start_ciphertext_idx + usize::try_from(n_blocks).unwrap();
+
+        FheKeyStream::try_new(
+            self.secret_mask[start_ciphertext_idx..stop_ciphertext_idx].to_vec(),
+            self.layout.clone(),
+        )
+    }
+}
+
 impl Transcipherer for OneTimePadFheState {
     fn kind(&self) -> StreamCipherKind {
         StreamCipherKind::OneTimePad
@@ -580,33 +617,14 @@ impl Transcipherer for OneTimePadFheState {
         _sks: &ServerKey,
         n_bits: usize,
     ) -> Result<FheKeyStream, FheKeyStreamError> {
-        let bits_per_ct = u64::from(self.secret_mask.layout.bits_per_ct().get());
-        if !self.current_counter.is_multiple_of(bits_per_ct) {
-            return Err(FheKeyStreamError::UnalignedCounter);
-        }
+        let keystream = self
+            .secret_mask
+            .keystream_at(self.current_counter, n_bits)?;
 
-        if n_bits == 0 {
-            return FheKeyStream::try_new(vec![], self.secret_mask.layout().clone());
-        }
-
-        let n_bits = u64::try_from(n_bits).unwrap();
-        let n_blocks = n_bits.div_ceil(bits_per_ct);
-
-        let remaining_bits = self.remaining_bits();
-        if remaining_bits < n_bits {
-            return Err(InsufficientKeystream.into());
-        }
-
-        // We checked above that we will not start in the middle of an already produced ciphertext
-        let start_ciphertext_idx = usize::try_from(self.current_counter / bits_per_ct).unwrap();
-        let stop_ciphertext_idx = start_ciphertext_idx + usize::try_from(n_blocks).unwrap();
-
-        let keystream = FheKeyStream::try_new(
-            self.secret_mask.secret_mask[start_ciphertext_idx..stop_ciphertext_idx].to_vec(),
-            self.secret_mask.layout.clone(),
-        )?;
-
-        self.current_counter = self.current_counter.checked_add(n_bits).unwrap();
+        self.current_counter = self
+            .current_counter
+            .checked_add(u64::try_from(n_bits).unwrap())
+            .unwrap();
 
         Ok(keystream)
     }

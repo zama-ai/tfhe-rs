@@ -3,9 +3,10 @@ use tfhe_safe_serialize::{safe_deserialize, safe_serialize};
 use super::{
     classical_config, test_case_empty_stream_ciphertext_list,
     test_case_mixed_stream_ciphertext_list, test_case_one_time_pad_rejected_inputs,
-    test_case_one_time_pad_using_oprf, test_case_several_stream_ciphertext_lists,
-    test_case_stream_ciphertext_list, test_case_stream_ciphertext_list_past_the_pad,
-    test_case_tampered_stream_ciphertext_list, SIZE_LIMIT,
+    test_case_one_time_pad_transcipher_from_shared_pad, test_case_one_time_pad_using_oprf,
+    test_case_several_stream_ciphertext_lists, test_case_stream_ciphertext_list,
+    test_case_stream_ciphertext_list_past_the_pad, test_case_tampered_stream_ciphertext_list,
+    SIZE_LIMIT,
 };
 use crate::shortint::parameters::{OprfParameters, TranscipheringParameters};
 use crate::shortint::prelude::LweDimension;
@@ -586,6 +587,13 @@ fn test_one_time_pad_rejected_inputs() {
     let client_key = set_cpu_server_key();
 
     test_case_one_time_pad_rejected_inputs(&client_key);
+}
+
+#[test]
+fn test_one_time_pad_transcipher_from_shared_pad() {
+    let client_key = set_cpu_server_key();
+
+    test_case_one_time_pad_transcipher_from_shared_pad(&client_key);
 }
 
 #[test]

@@ -221,6 +221,103 @@ fn test_case_one_time_pad_rejected_inputs(client_key: &crate::ClientKey) {
     assert_eq!(recovered, input);
 }
 
+/// Inputs masked by another implementation of the one-time pad are transciphered from a shared
+/// pad, each with the pad bits at its own counter, in any order.
+fn test_case_one_time_pad_transcipher_from_shared_pad(client_key: &crate::ClientKey) {
+    use super::{OneTimePadFheSecretMask, StreamCiphertext};
+    use crate::integer::transciphering::IntegerStreamCiphertextKind;
+    use crate::prelude::*;
+    use crate::transciphering::{OneTimePadPlainSecretMask, StreamCipherKind};
+    use crate::{FheBool, FheUint16, FheUint8};
+    use rand::Rng;
+
+    let mut rng = rand::thread_rng();
+    let pad_bytes: [u8; 4] = rng.gen();
+    let fhe_mask = OneTimePadFheSecretMask::try_encrypt(
+        OneTimePadPlainSecretMask::new(pad_bytes.to_vec(), 32),
+        client_key,
+    )
+    .unwrap();
+
+    // A u16 at bit 0, a bool at bit 16 and a u8 at bit 24, each XORed with its pad bytes. The
+    // bool takes a whole byte, its bits past the first one are left masked.
+    let a: u16 = rng.gen();
+    let b: bool = rng.gen();
+    let c: u8 = rng.gen();
+    let masked = [
+        a.to_le_bytes()[0] ^ pad_bytes[0],
+        a.to_le_bytes()[1] ^ pad_bytes[1],
+        u8::from(b) ^ pad_bytes[2],
+        c ^ pad_bytes[3],
+    ];
+    let input_a = StreamCiphertext::try_new(
+        IntegerStreamCiphertextKind::Unsigned,
+        StreamCipherKind::OneTimePad,
+        0,
+        16,
+        masked[0..2].to_vec(),
+    )
+    .unwrap();
+    let input_b = StreamCiphertext::try_new(
+        IntegerStreamCiphertextKind::Boolean,
+        StreamCipherKind::OneTimePad,
+        16,
+        1,
+        masked[2..3].to_vec(),
+    )
+    .unwrap();
+    let input_c = StreamCiphertext::try_new(
+        IntegerStreamCiphertextKind::Unsigned,
+        StreamCipherKind::OneTimePad,
+        24,
+        8,
+        masked[3..4].to_vec(),
+    )
+    .unwrap();
+
+    // Out of order, and the same input twice
+    let fhe_c: FheUint8 = fhe_mask.transcipher(&input_c).unwrap();
+    let fhe_a: FheUint16 = fhe_mask.transcipher(&input_a).unwrap();
+    let fhe_b: FheBool = fhe_mask.transcipher(&input_b).unwrap();
+    let fhe_a_again: FheUint16 = fhe_mask.transcipher(&input_a).unwrap();
+
+    let fhe_c: u8 = fhe_c.decrypt(client_key);
+    let fhe_a: u16 = fhe_a.decrypt(client_key);
+    let fhe_b: bool = fhe_b.decrypt(client_key);
+    let fhe_a_again: u16 = fhe_a_again.decrypt(client_key);
+    assert_eq!((fhe_a, fhe_b, fhe_c, fhe_a_again), (a, b, c, a));
+
+    // An input past the end of the pad, or starting inside a pad ciphertext, is refused
+    let past_end = StreamCiphertext::try_new(
+        IntegerStreamCiphertextKind::Unsigned,
+        StreamCipherKind::OneTimePad,
+        32,
+        8,
+        masked[3..4].to_vec(),
+    )
+    .unwrap();
+    assert!(fhe_mask.transcipher::<FheUint8>(&past_end).is_err());
+    let unaligned = StreamCiphertext::try_new(
+        IntegerStreamCiphertextKind::Unsigned,
+        StreamCipherKind::OneTimePad,
+        1,
+        8,
+        masked[3..4].to_vec(),
+    )
+    .unwrap();
+    assert!(fhe_mask.transcipher::<FheUint8>(&unaligned).is_err());
+
+    // The bytes must match the bit count
+    assert!(StreamCiphertext::try_new(
+        IntegerStreamCiphertextKind::Unsigned,
+        StreamCipherKind::OneTimePad,
+        0,
+        16,
+        masked[0..1].to_vec(),
+    )
+    .is_err());
+}
+
 /// Clear values of [mixed_stream_ciphertext_list] that are drawn at random
 struct MixedClearValues {
     address: crate::integer::U256,
