@@ -137,19 +137,7 @@ impl CudaCompactCiphertextListExpander {
         let blocks = CudaRadixCiphertext {
             d_blocks: self.expanded_blocks.get(streams, block_range),
             info: CudaRadixCiphertextInfo {
-                blocks: vec![
-                    CudaBlockInfo {
-                        degree: match current_info.data_kind {
-                            DataKind::Boolean => Degree(1),
-                            _ => current_info.info.degree,
-                        },
-                        message_modulus: current_info.info.message_modulus,
-                        carry_modulus: current_info.info.carry_modulus,
-                        atomic_pattern: current_info.info.atomic_pattern,
-                        noise_level: current_info.info.noise_level,
-                    };
-                    block_count
-                ],
+                blocks: vec![current_info.info; block_count],
             },
         };
         Ok(Some((blocks, current_info.data_kind)))
@@ -189,25 +177,44 @@ impl CudaCompactCiphertextListExpander {
         self.get_blocks_of_size_on_gpu(index, streams)
     }
 
+    /// Copies the expanded blocks to the CPU and returns a CPU expander that holds the blocks of
+    /// every item, each with the info of its item.
+    ///
+    /// The GPU expansion checks that the metadata of the items matches the blocks of the list.
+    /// `CompactCiphertextListExpander::new` does not check it again. If an item describes blocks
+    /// that are not in the list, the `get` of the CPU expander returns an error for that item.
     pub fn to_compact_ciphertext_list_expander(
         &self,
         streams: &CudaStreams,
     ) -> CompactCiphertextListExpander {
+        // `blocks_info` has one entry per item, which is repeated for each block of the item. The
+        // iterator is lazy, so the block counts of the items cannot cause a large allocation. The
+        // `zip` below stops at the last described block, so the unused block of an odd packed
+        // list is dropped, as on the CPU.
+        let info_of_each_block = self
+            .blocks_info
+            .iter()
+            .map_while(|item| {
+                let block_count = item.data_kind.num_blocks(item.info.message_modulus).ok()?;
+                Some(std::iter::repeat_n(item.info, block_count))
+            })
+            .flatten();
+
         let lwe_ciphertext_list = self.expanded_blocks.to_lwe_ciphertext_list(streams);
         let ciphertext_modulus = self.expanded_blocks.ciphertext_modulus();
 
         let expanded_blocks = lwe_ciphertext_list
             .iter()
-            .zip(self.blocks_info.clone())
+            .zip(info_of_each_block)
             .map(|(ct, info)| {
                 let lwe = LweCiphertext::from_container(ct.as_ref().to_vec(), ciphertext_modulus);
                 Ciphertext::new(
                     lwe,
-                    info.info.degree,
-                    info.info.noise_level,
-                    info.info.message_modulus,
-                    info.info.carry_modulus,
-                    info.info.atomic_pattern,
+                    info.degree,
+                    info.noise_level,
+                    info.message_modulus,
+                    info.carry_modulus,
+                    info.atomic_pattern,
                 )
             })
             .collect_vec();
@@ -300,8 +307,8 @@ impl CudaFlattenedVecCompactCiphertextList {
     /// Moves compact lists sharing the `data_info` metadata to the GPU.
     ///
     /// The lists may be user provided data, so nothing here may panic or make the backend access
-    /// memory out of bounds. Checking that the `data_info` metadata matches the ciphertexts is
-    /// left to conformance: a list that does not would only expand to meaningless blocks.
+    /// memory out of bounds. As on the CPU, the expansion checks that the metadata matches the
+    /// ciphertexts.
     pub(crate) fn from_vec_shortint_compact_ciphertext_list(
         vec_compact_list: &[crate::shortint::ciphertext::CompactCiphertextList],
         data_info: Vec<DataKind>,
@@ -549,7 +556,8 @@ impl CudaFlattenedVecCompactCiphertextList {
     ///   standard one
     /// - the errors of the shared expansion: unsupported data kinds, unpacked list, LWE dimension
     ///   or moduli that do not match the server key, carry modulus different from the message
-    ///   modulus
+    ///   modulus, block count of the metadata that does not match the LWE count of the list (2
+    ///   blocks per LWE for a packed list)
     pub fn expand(
         &self,
         key: &CudaKeySwitchingKey,
@@ -606,7 +614,8 @@ impl CudaFlattenedVecCompactCiphertextList {
     /// - the server key PBS order is not KS-PBS, or its atomic pattern is not the standard one
     /// - the errors of the shared expansion: unsupported data kinds, unpacked list, LWE dimension
     ///   or moduli that do not match the server key, carry modulus different from the message
-    ///   modulus
+    ///   modulus, block count of the metadata that does not match the LWE count of the list (2
+    ///   blocks per LWE for a packed list)
     pub(crate) fn expand_without_casting(
         &self,
         sks: &CudaServerKey,
@@ -645,6 +654,22 @@ impl CudaFlattenedVecCompactCiphertextList {
     ) -> crate::Result<CudaCompactCiphertextListExpander> {
         // Already checked on construction, but `data_info` is mutable within the crate
         check_data_info_is_supported_on_gpu(&self.data_info)?;
+
+        // As on the CPU, the metadata must describe the blocks of all the LWEs of the list, which
+        // hold 2 blocks each when the list is packed
+        let block_count = DataKind::total_block_count(&self.data_info, self.message_modulus)?;
+        let expected_lwe_count = if self.is_packed() {
+            block_count.div_ceil(2)
+        } else {
+            block_count
+        };
+        if expected_lwe_count != self.lwe_ciphertext_count.0 {
+            return Err(crate::error!(
+                "Invalid compact ciphertext list: its metadata describes {expected_lwe_count} \
+                 ciphertexts, got {}",
+                self.lwe_ciphertext_count.0
+            ));
+        }
 
         // Casting unpacks the message and carry of each LWE into 2 blocks and sanitizes them using
         // `is_boolean`, whose flags are laid out per block: this only lines up for packed lists
