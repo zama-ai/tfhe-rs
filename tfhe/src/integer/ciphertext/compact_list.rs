@@ -320,7 +320,7 @@ impl CompactCiphertextListBuilder {
 }
 
 pub struct CompactCiphertextListExpander {
-    expanded_blocks: Vec<Ciphertext>,
+    pub(crate) expanded_blocks: Vec<Ciphertext>,
     info: Vec<DataKind>,
 }
 
