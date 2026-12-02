@@ -221,13 +221,19 @@ mod tests {
 
     #[test]
     fn g1_msm_empty_returns_infinity() {
-        let result = G1Projective::msm(&[], &[], std::ptr::null_mut(), 0, false).unwrap();
+        let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
+        let result = G1Projective::msm(&[], &[], stream, 0, false);
+        unsafe { tfhe_cuda_common::cuda_bind::cuda_destroy_stream(stream, 0) };
+        let result = result.unwrap();
         assert!(result.to_affine().is_infinity());
     }
 
     #[test]
     fn g2_msm_empty_returns_infinity() {
-        let result = G2Projective::msm(&[], &[], std::ptr::null_mut(), 0, false).unwrap();
+        let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
+        let result = G2Projective::msm(&[], &[], stream, 0, false);
+        unsafe { tfhe_cuda_common::cuda_bind::cuda_destroy_stream(stream, 0) };
+        let result = result.unwrap();
         assert!(result.to_affine().is_infinity());
     }
 
@@ -308,19 +314,58 @@ mod tests {
     #[test]
     fn msm_rejects_gpu_index_not_below_gpu_count() {
         let g1_gen = G1Affine::new(Fp::new(G1_GENERATOR_X), Fp::new(G1_GENERATOR_Y), false);
+        let g2_gen = g2_generator();
         let one = Scalar::from_u64(1);
         let num_gpus = unsafe { tfhe_cuda_common::cuda_bind::cuda_get_number_of_gpus() };
         let gpu_index = u32::try_from(num_gpus).unwrap();
         println!("gpu_index = {gpu_index}");
 
         let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
-        let g1_result = G1Projective::msm(&[g1_gen], &[one], stream, gpu_index, false);
-        let g2_result = G2Projective::msm(&[g2_generator()], &[one], stream, gpu_index, false);
+        let mut results = Vec::new();
+        // The empty input must also be rejected, although it needs no computation.
+        for num_points in [0, 1] {
+            let g1_points = &[g1_gen][..num_points];
+            let g2_points = &[g2_gen][..num_points];
+            let scalars = &[one][..num_points];
+            let g1_result = G1Projective::msm(g1_points, scalars, stream, gpu_index, false);
+            let g2_result = G2Projective::msm(g2_points, scalars, stream, gpu_index, false);
+            let g1_case = format!("G1, num_points = {num_points}");
+            let g2_case = format!("G2, num_points = {num_points}");
+            results.push((g1_case, g1_result.map(|_| ())));
+            results.push((g2_case, g2_result.map(|_| ())));
+        }
         unsafe { tfhe_cuda_common::cuda_bind::cuda_destroy_stream(stream, 0) };
 
-        for result in [g1_result.map(|_| ()), g2_result.map(|_| ())] {
-            let err = result.expect_err("expected an error for an invalid gpu_index");
-            assert!(err.contains("gpu_index"), "unexpected error: {err}");
+        for (case, result) in results {
+            let Err(err) = result else {
+                panic!("{case}: expected an error for an invalid gpu_index");
+            };
+            assert!(err.contains("gpu_index"), "{case}: unexpected error: {err}");
+        }
+    }
+
+    #[test]
+    fn msm_rejects_null_stream() {
+        let g1_gen = G1Affine::new(Fp::new(G1_GENERATOR_X), Fp::new(G1_GENERATOR_Y), false);
+        let g2_gen = g2_generator();
+        let one = Scalar::from_u64(1);
+        let stream = std::ptr::null_mut();
+
+        // The empty input must also be rejected, although it needs no computation.
+        for num_points in [0, 1] {
+            println!("num_points = {num_points}");
+            let g1_points = &[g1_gen][..num_points];
+            let g2_points = &[g2_gen][..num_points];
+            let scalars = &[one][..num_points];
+            let g1_result = G1Projective::msm(g1_points, scalars, stream, 0, false).map(|_| ());
+            let g2_result = G2Projective::msm(g2_points, scalars, stream, 0, false).map(|_| ());
+            for result in [g1_result, g2_result] {
+                let err = result.expect_err("expected an error for a null stream");
+                assert!(
+                    err.contains("stream pointer is null"),
+                    "unexpected error: {err}"
+                );
+            }
         }
     }
 }

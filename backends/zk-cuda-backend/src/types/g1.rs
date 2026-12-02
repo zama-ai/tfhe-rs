@@ -272,13 +272,13 @@ impl G1Projective {
             scalars.len(),
             "GPU MSM: points and scalars must have the same length"
         );
-        if points.is_empty() {
-            return Ok(Self::infinity());
-        }
         if stream.is_null() {
             return Err("GPU MSM: stream pointer is null".to_string());
         }
         super::check_gpu_index(gpu_index)?;
+        if points.is_empty() {
+            return Ok(Self::infinity());
+        }
         if let Some(point_idx) = points.iter().position(|p| !p.coordinates_are_reduced()) {
             return Err(format!(
                 "GPU MSM: a coordinate of point {point_idx} is not below the field modulus"
