@@ -115,7 +115,6 @@ jobs:
           fi
 
       - name: Run ZK CUDA backend tests with device debug code
-        if: ${{ !cancelled() }}
         run: |
           make test_zk_cuda_backend_debug
 
