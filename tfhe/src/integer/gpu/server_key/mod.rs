@@ -189,6 +189,19 @@ pub struct CudaServerKey {
     pub pbs_order: PBSOrder,
 }
 
+/// Returns an error if `pbs_order` is not [`PBSOrder::KeyswitchBootstrap`], the only order that
+/// the GPU backend supports.
+pub(crate) fn check_pbs_order_is_keyswitch_bootstrap(pbs_order: PBSOrder) -> crate::Result<()> {
+    if pbs_order != PBSOrder::KeyswitchBootstrap {
+        return Err(crate::error!(
+            "The GPU backend requires PBS order {:?}, got {:?}",
+            PBSOrder::KeyswitchBootstrap,
+            pbs_order,
+        ));
+    }
+    Ok(())
+}
+
 impl CudaServerKey {
     /// Generates a server key that stores keys in the device memory.
     ///
@@ -328,6 +341,11 @@ impl CudaServerKey {
     /// CPU & GPU computations. When using trivial encryption it is then possible to track
     /// intermediate and final result values easily between CPU and GPU.
     ///
+    /// # Panics
+    ///
+    /// Panics if the GPU does not support the configuration of the key, for example if its PBS
+    /// order is not keyswitch then PBS.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -403,6 +421,8 @@ impl CudaServerKey {
                     bootstrapping_key,
                     pbs_order,
                 } = std_key;
+
+                check_pbs_order_is_keyswitch_bootstrap(*pbs_order)?;
 
                 let ciphertext_modulus = key_switching_key.ciphertext_modulus();
 
