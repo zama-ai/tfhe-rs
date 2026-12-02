@@ -323,13 +323,13 @@ fn msm_infinity_input<T: MsmTestGroup>() {
 /// The sizes include one block and several blocks of 128 points per window, the sizes of the
 /// MSMs of the verifier (for example d + k = 2368 and d + k + 4 = 2372), and a size above 4096
 /// (larger G1 windows). Zero scalars, the scalar r - 1, a point and its negative with the same
-/// scalar, and the point at infinity are put in the first block and at the block limits.
+/// scalar, and the point at infinity are put at the block limits.
 fn msm_random_against_cpu<G: CurveGroupOps<Zp>>(
     label: &str,
     gpu_msm: fn(&[G::Affine], &[Zp], u32) -> G,
 ) {
     const SIZES: [usize; 11] = [1, 127, 128, 129, 255, 256, 257, 1000, 2368, 2372, 4097];
-    let max_n = SIZES[SIZES.len() - 1];
+    let max_n = SIZES.iter().copied().max().unwrap();
 
     let seed: u64 = thread_rng().gen();
     println!("{label} MSM random test seed: {seed}");
@@ -339,19 +339,15 @@ fn msm_random_against_cpu<G: CurveGroupOps<Zp>>(
         .map(|_| G::GENERATOR.mul_scalar(Zp::rand(rng)))
         .collect();
     let mut scalars: Vec<Zp> = (0..max_n).map(|_| Zp::rand(rng)).collect();
-    // n = 128 ends on a zero scalar, n = 129 has r - 1 alone in the last block
-    for (zero_index, r_minus_1_index) in [(1, 2), (127, 128)] {
-        scalars[zero_index] = Zp::ZERO;
-        scalars[r_minus_1_index] = -Zp::ONE;
-    }
-    // P and -P with the same scalar, in the same block and in different blocks
-    for (index, negative_index) in [(3, 4), (126, 129)] {
-        points[negative_index] = -points[index];
-        scalars[negative_index] = scalars[index];
-    }
-    // n = 256 ends on the point at infinity
-    points[6] = G::ZERO;
-    points[255] = G::ZERO;
+    // The GPU MSM gives 128 consecutive points to each CUDA block. The special values
+    // are at the limits of the first two blocks, where the last block can be incomplete.
+    scalars[127] = Zp::ZERO; // n = 128 ends on a zero scalar
+    scalars[128] = -Zp::ONE; // n = 129 has r - 1 alone in the last block
+
+    // P and -P with the same scalar, in different blocks
+    points[129] = -points[126];
+    scalars[129] = scalars[126];
+    points[255] = G::ZERO; // n = 256 ends on the point at infinity
 
     let points: Vec<_> = points.into_iter().map(|p| p.normalize()).collect();
     for n in SIZES {

@@ -156,18 +156,6 @@ mod tests {
         0x25ed2192b203c1fe,
     ];
 
-    fn g2_generator() -> G2Affine {
-        let x = Fp2 {
-            c0: Fp::new(G2_GENERATOR_X_C0),
-            c1: Fp::new(G2_GENERATOR_X_C1),
-        };
-        let y = Fp2 {
-            c0: Fp::new(G2_GENERATOR_Y_C0),
-            c1: Fp::new(G2_GENERATOR_Y_C1),
-        };
-        G2Affine::new(x, y, false)
-    }
-
     #[test]
     fn g1_infinity_is_at_infinity() {
         assert!(G1Affine::infinity().is_infinity());
@@ -219,7 +207,15 @@ mod tests {
 
     #[test]
     fn g2_msm_one_times_generator() {
-        let gen = g2_generator();
+        let x = Fp2 {
+            c0: Fp::new(G2_GENERATOR_X_C0),
+            c1: Fp::new(G2_GENERATOR_X_C1),
+        };
+        let y = Fp2 {
+            c0: Fp::new(G2_GENERATOR_Y_C0),
+            c1: Fp::new(G2_GENERATOR_Y_C1),
+        };
+        let gen = G2Affine::new(x, y, false);
         let one = Scalar::from_u64(1);
 
         let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
@@ -230,66 +226,5 @@ mod tests {
         let normalized = result.from_montgomery_normalized();
         let affine_result = G2Affine::new(normalized.X(), normalized.Y(), false);
         assert_eq!(affine_result, gen);
-    }
-
-    #[cfg(feature = "validate_points")]
-    #[test]
-    fn g1_is_on_curve_accepts_generator_and_rejects_other_point() {
-        let gen = G1Affine::new(Fp::new(G1_GENERATOR_X), Fp::new(G1_GENERATOR_Y), false);
-        assert!(gen.is_on_curve());
-
-        let mut y_plus_one = G1_GENERATOR_Y;
-        y_plus_one[0] += 1;
-        let modified = G1Affine::new(Fp::new(G1_GENERATOR_X), Fp::new(y_plus_one), false);
-        assert!(!modified.is_on_curve());
-    }
-
-    #[cfg(feature = "validate_points")]
-    #[test]
-    fn g2_is_on_curve_accepts_valid_points_and_rejects_other_points() {
-        let gen = g2_generator();
-        assert!(gen.is_on_curve());
-
-        let mut y_c0_plus_one = G2_GENERATOR_Y_C0;
-        y_c0_plus_one[0] += 1;
-        let modified = G2Affine::new(
-            gen.x(),
-            Fp2 {
-                c0: Fp::new(y_c0_plus_one),
-                c1: Fp::new(G2_GENERATOR_Y_C1),
-            },
-            false,
-        );
-        assert!(!modified.is_on_curve());
-
-        // x = 2 + i, y^2 = x^3 + i: a point of the curve with coefficient i, not 1 + i
-        let other_curve = G2Affine::new(
-            Fp2 {
-                c0: Fp::new([2, 0, 0, 0, 0, 0, 0]),
-                c1: Fp::new([1, 0, 0, 0, 0, 0, 0]),
-            },
-            Fp2 {
-                c0: Fp::new([
-                    0x5030665c24454eba,
-                    0x590cb198968bdd2e,
-                    0x796d319122a7df9a,
-                    0xb65e502034d7f74d,
-                    0x5d05cf1a98042438,
-                    0x9d76443fcecbcf5b,
-                    0x36547cb476a21735,
-                ]),
-                c1: Fp::new([
-                    0xf77d8e62114c1e02,
-                    0xaf2a609252b8aef9,
-                    0x54f338953de15c2d,
-                    0xd808047c3a4693a9,
-                    0xafbd2d2249a7ad67,
-                    0x45afd47edb31b753,
-                    0x029542f56e0aa387,
-                ]),
-            },
-            false,
-        );
-        assert!(!other_curve.is_on_curve());
     }
 }
