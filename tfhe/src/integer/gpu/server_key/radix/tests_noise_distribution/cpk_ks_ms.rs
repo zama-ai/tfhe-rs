@@ -16,7 +16,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     NoiseSimulationModulusSwitchConfig,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonGuard, TestKind, TestResult,
+    TestJsonGuard, TestKind,
 };
 use crate::this_function_name;
 use crate::integer::gpu::server_key::radix::LweCiphertextList;
@@ -714,7 +714,7 @@ fn sanity_check_encrypt_cpk_ks_ms_pbs_gpu(meta_params: MetaParameters, filename_
 
     let res_cond = results.iter().all(|(lhs, rhs)| lhs == rhs);
 
-    guard.write_results(res_cond, None, TestResult::Empty {});
+    guard.write_without_result(res_cond, None);
 
     // We check each step to preserve failure details and print the invalid case if one occurs
     for (pbs_result_list, shortint_res) in results.iter() {

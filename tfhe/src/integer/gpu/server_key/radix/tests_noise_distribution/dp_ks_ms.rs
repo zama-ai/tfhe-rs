@@ -25,7 +25,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     DynLwe, NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonGuard, TestKind, TestResult,
+    TestJsonGuard, TestKind,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     mean_and_variance_check, noise_check, normality_check, pfail_check, update_ap_params_for_pfail,
@@ -169,7 +169,7 @@ fn sanity_check_encrypt_dp_ks_pbs_gpu(meta_params: MetaParameters, filename_suff
         .iter()
         .all(|(lhs, rhs)| lhs.as_view() == rhs.as_view());
 
-    guard.write_results(res_cond, None, TestResult::Empty {});
+    guard.write_without_result(res_cond, None);
 
     // We check each step to preserve failure details and print the invalid case if one occurs
     for (after_pbs_ct, shortint_res_ct) in results.iter() {

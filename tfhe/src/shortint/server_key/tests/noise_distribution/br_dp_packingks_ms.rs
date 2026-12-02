@@ -1,5 +1,5 @@
 use super::utils::noise_simulation::*;
-use super::utils::to_json::{TestKind, TestResult};
+use super::utils::to_json::TestKind;
 use super::utils::traits::*;
 use super::utils::{
     expected_pfail_for_precision, mean_and_variance_check, noise_check, normality_check,
@@ -168,7 +168,7 @@ fn sanity_check_encrypt_br_dp_packing_ks_ms(meta_params: MetaParameters, filenam
 
     let sanity_check_valid = after_ms.as_view() == extracted.as_view();
 
-    guard.write_results(sanity_check_valid, None, TestResult::Empty {});
+    guard.write_without_result(sanity_check_valid, None);
 
     assert_eq!(after_ms.as_view(), extracted.as_view());
 }

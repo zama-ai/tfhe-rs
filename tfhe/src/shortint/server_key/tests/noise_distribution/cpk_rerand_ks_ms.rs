@@ -3,7 +3,7 @@ use super::utils::noise_simulation::{
     DynLwe, DynLweSecretKeyView, NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey,
     NoiseSimulationModulusSwitchConfig,
 };
-use super::utils::to_json::{TestJsonGuard, TestKind, TestResult};
+use super::utils::to_json::{TestJsonGuard, TestKind};
 use super::utils::traits::*;
 use super::utils::{
     mean_and_variance_check, noise_check, normality_check, pfail_check, update_ap_params_for_pfail,
@@ -955,7 +955,7 @@ fn sanity_check_encrypt_cpk_rerand_ks_any_ms_worst_case(
         },
     );
 
-    guard.write_results(all_decryptions_are_correct, None, TestResult::Empty {});
+    guard.write_without_result(all_decryptions_are_correct, None);
 
     let mut all_ok = true;
 
@@ -1186,7 +1186,7 @@ fn sanity_check_encrypt_cpk_rerand_ks_any_ms_pbs(
         .iter()
         .all(|(lhs, rhs)| lhs.as_lwe_64() == rhs.ct.as_view());
 
-    guard.write_results(all_result_match, None, TestResult::Empty {});
+    guard.write_without_result(all_result_match, None);
 
     // We check each step to preserve failure details and print the invalid case if one occurs
     for (pbs_result, shortint_res) in results.iter() {

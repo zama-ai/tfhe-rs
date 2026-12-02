@@ -300,8 +300,16 @@ fn noise_check_encrypt_dp_ks_pbs128_noise(meta_params: MetaParameters, filename_
 
     let post_noise_squashing_bound_is_ok =
         post_squashing_noise_check(&noise_samples_after_pbs128, noise_squashing_params);
-    noise_check(&guard, mean_variance_result, None);
-    assert!(post_noise_squashing_bound_is_ok);
+    let (mean_variance_ok, variance, mean) = mean_variance_result;
+    noise_check(
+        &guard,
+        (
+            mean_variance_ok && post_noise_squashing_bound_is_ok,
+            variance,
+            mean,
+        ),
+        None,
+    );
 }
 
 create_parameterized_stringified_test!(noise_check_encrypt_dp_ks_pbs128_noise {

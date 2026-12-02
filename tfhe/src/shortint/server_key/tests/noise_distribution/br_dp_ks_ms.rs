@@ -3,7 +3,7 @@ use super::utils::noise_simulation::{
     NoiseSimulationGenericBootstrapKey, NoiseSimulationGlwe, NoiseSimulationLwe,
     NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
 };
-use super::utils::to_json::{TestKind, TestResult};
+use super::utils::to_json::TestKind;
 use super::utils::traits::*;
 use super::utils::{
     mean_and_variance_check, noise_check, normality_check, pfail_check, update_ap_params_for_pfail,
@@ -190,7 +190,7 @@ pub(crate) fn sanity_check_encrypt_br_dp_ks_pbs(
         .iter()
         .all(|(lhs, rhs)| lhs.as_lwe_64() == rhs.ct.as_view());
 
-    guard.write_results(all_results_match, None, TestResult::Empty {});
+    guard.write_without_result(all_results_match, None);
 
     // We check each step to preserve failure details and print the invalid case if one occurs
     for (pbs_result, shortint_res) in results.iter() {

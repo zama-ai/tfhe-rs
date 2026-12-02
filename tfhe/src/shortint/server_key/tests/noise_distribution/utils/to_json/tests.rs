@@ -13,7 +13,7 @@ fn output(
     kind: TestKind,
     pass: bool,
     warning: Option<&str>,
-    results: TestResult,
+    results: Option<TestResult>,
 ) -> TestJsonOutput<Value> {
     TestJsonOutput {
         name: NAME.to_string(),
@@ -48,49 +48,36 @@ fn assert_format(output: &TestJsonOutput<Value>, expected: &Value) {
     assert_eq!(&written, expected, "written JSON changed");
 }
 
-fn bounded(measured: &str, expected: &str, lower: &str, upper: &str) -> BoundedMeasurement<String> {
-    let interval = Interval::new(lower.to_string(), upper.to_string());
-    BoundedMeasurement::new(
-        measured.to_string(),
-        expected.to_string(),
-        ConfidenceInterval::Bounded(interval),
-    )
+/// Exact powers of two, so that their log2 is the exponent.
+fn pow2(exponent: i32) -> f64 {
+    2f64.powi(exponent)
 }
 
-fn with_log2(raw: &str, log2: &str) -> ValueWithLog2 {
-    ValueWithLog2::new(raw.to_string(), log2.to_string())
+fn pow2_json(exponent: i32) -> Value {
+    json!({ "raw": 2f64.powi(exponent).to_string(), "log2": exponent.to_string() })
 }
 
-fn noise_results() -> (
-    BoundedMeasurement<String>,
-    BoundedMeasurement<String>,
-    Value,
-) {
-    let variance = bounded("2.1e-12", "2.0e-12", "1.9e-12", "2.3e-12");
-    let mean = bounded("1.0e-8", "0", "-2.0e-8", "4.0e-8");
+fn noise_results() -> (BoundedMeasurement, BoundedMeasurement, Value) {
+    let variance = BoundedMeasurement::new(2.1e-12, 2.0e-12, Some((1.9e-12, 2.3e-12)));
+    let mean = BoundedMeasurement::new(1.0e-8, 0.0, Some((-2.0e-8, 4.0e-8)));
     let json = json!({
         "after_ms_variance": {
-            "value": { "measured": "2.1e-12", "expected": "2.0e-12" },
-            "confidence_interval": { "lower": "1.9e-12", "upper": "2.3e-12" },
+            "value": { "measured": 2.1e-12.to_string(), "expected": 2.0e-12.to_string() },
+            "confidence_interval": { "lower": 1.9e-12.to_string(), "upper": 2.3e-12.to_string() },
         },
         "after_ms_mean": {
-            "value": { "measured": "1.0e-8", "expected": "0" },
-            "confidence_interval": { "lower": "-2.0e-8", "upper": "4.0e-8" },
+            "value": { "measured": 1.0e-8.to_string(), "expected": "0" },
+            "confidence_interval": { "lower": (-2.0e-8).to_string(), "upper": 4.0e-8.to_string() },
         },
     });
     (variance, mean, json)
 }
 
 fn pfail_metadata() -> (PfailMetadata, Value) {
-    let metadata = PfailMetadata::new(
-        with_log2("2.9e-39", "-128"),
-        with_log2("1.5e-5", "-16"),
-        "15".to_string(),
-        "1000000".to_string(),
-    );
+    let metadata = PfailMetadata::new(pow2(-128), pow2(-16), 15, 1_000_000);
     let json = json!({
-        "pfail_with_original_precision": { "raw": "2.9e-39", "log2": "-128" },
-        "pfail_with_test_precision": { "raw": "1.5e-5", "log2": "-16" },
+        "pfail_with_original_precision": pow2_json(-128),
+        "pfail_with_test_precision": pow2_json(-16),
         "expected_fails_with_test_precision": "15",
         "total_runs": "1000000",
     });
@@ -99,15 +86,15 @@ fn pfail_metadata() -> (PfailMetadata, Value) {
 
 #[test]
 fn test_sanity_ci_run_filter() {
-    let output = output(TestKind::Sanity, true, None, TestResult::Empty {});
-    let expected = expected("sanity", true, None, &json!({}));
+    let output = output(TestKind::Sanity, true, None, None);
+    let expected = expected("sanity", true, None, &Value::Null);
     assert_format(&output, &expected);
 }
 
 #[test]
 fn test_crash_before_measurements_ci_run_filter() {
-    let output = output(TestKind::Pfail, false, None, TestResult::Empty {});
-    let expected = expected("pfail", false, None, &json!({}));
+    let output = output(TestKind::Pfail, false, None, None);
+    let expected = expected("pfail", false, None, &Value::Null);
     assert_format(&output, &expected);
 }
 
@@ -115,7 +102,7 @@ fn test_crash_before_measurements_ci_run_filter() {
 fn test_noise_with_normality_check_ci_run_filter() {
     let (variance, mean, mut results_json) = noise_results();
     results_json["before_ms_normality_check"] = json!(true);
-    let results = NoiseCheckResult::new(variance, mean, Some(true)).into();
+    let results = Some(NoiseCheckResult::new(variance, mean, Some(true)).into());
 
     let output = output(TestKind::Noise, true, None, results);
     let expected = expected("noise", true, None, &results_json);
@@ -125,7 +112,7 @@ fn test_noise_with_normality_check_ci_run_filter() {
 #[test]
 fn test_noise_without_normality_check_ci_run_filter() {
     let (variance, mean, results_json) = noise_results();
-    let results = NoiseCheckResult::new(variance, mean, None).into();
+    let results = Some(NoiseCheckResult::new(variance, mean, None).into());
 
     let output = output(TestKind::Noise, false, None, results);
     let expected = expected("noise", false, None, &results_json);
@@ -135,21 +122,15 @@ fn test_noise_without_normality_check_ci_run_filter() {
 #[test]
 fn test_pfail_with_bounds_ci_run_filter() {
     let (metadata, metadata_json) = pfail_metadata();
-    let equivalent_interval = Interval::new(
-        with_log2("9.8e-40", "-129.6"),
-        with_log2("4.7e-39", "-127.3"),
+    let results = Some(
+        PfailTestResultJson::new(
+            metadata,
+            Measurement::new(12.0, 15.0),
+            BoundedMeasurement::new(1.2e-5, 1.5e-5, Some((5.1e-6, 2.4e-5))),
+            BoundedMeasurement::with_log2(pow2(-129), pow2(-128), Some((pow2(-130), pow2(-127)))),
+        )
+        .into(),
     );
-    let results = PfailTestResultJson::new(
-        metadata,
-        Measurement::new("12".to_string(), "15".to_string()),
-        bounded("1.2e-5", "1.5e-5", "5.1e-6", "2.4e-5"),
-        BoundedMeasurement::new(
-            with_log2("2.3e-39", "-128.3"),
-            with_log2("2.9e-39", "-128"),
-            ConfidenceInterval::Bounded(equivalent_interval),
-        ),
-    )
-    .into();
     let warning = Some("measured pfail is smaller than expected pfail");
 
     let output = output(TestKind::Pfail, true, warning, results);
@@ -161,18 +142,12 @@ fn test_pfail_with_bounds_ci_run_filter() {
             "pfail_parameters": metadata_json,
             "fails": { "measured": "12", "expected": "15" },
             "pfail_with_test_precision": {
-                "value": { "measured": "1.2e-5", "expected": "1.5e-5" },
-                "confidence_interval": { "lower": "5.1e-6", "upper": "2.4e-5" },
+                "value": { "measured": 1.2e-5.to_string(), "expected": 1.5e-5.to_string() },
+                "confidence_interval": { "lower": 5.1e-6.to_string(), "upper": 2.4e-5.to_string() },
             },
             "equivalent_pfail_with_original_precision": {
-                "value": {
-                    "measured": { "raw": "2.3e-39", "log2": "-128.3" },
-                    "expected": { "raw": "2.9e-39", "log2": "-128" },
-                },
-                "confidence_interval": {
-                    "lower": { "raw": "9.8e-40", "log2": "-129.6" },
-                    "upper": { "raw": "4.7e-39", "log2": "-127.3" },
-                },
+                "value": { "measured": pow2_json(-129), "expected": pow2_json(-128) },
+                "confidence_interval": { "lower": pow2_json(-130), "upper": pow2_json(-127) },
             },
         }),
     );
@@ -182,21 +157,15 @@ fn test_pfail_with_bounds_ci_run_filter() {
 #[test]
 fn test_pfail_with_zero_fails_ci_run_filter() {
     let (metadata, metadata_json) = pfail_metadata();
-    let results = PfailTestResultJson::new(
-        metadata,
-        Measurement::new("0".to_string(), "15".to_string()),
-        BoundedMeasurement::new(
-            "0".to_string(),
-            "1.5e-5".to_string(),
-            ConfidenceInterval::NoBounds(NoBounds::new(NO_BOUNDS_REASON)),
-        ),
-        BoundedMeasurement::new(
-            with_log2("0", "-inf"),
-            with_log2("2.9e-39", "-128"),
-            ConfidenceInterval::NoBounds(NoBounds::new(NO_BOUNDS_REASON)),
-        ),
-    )
-    .into();
+    let results = Some(
+        PfailTestResultJson::new(
+            metadata,
+            Measurement::new(0.0, 15.0),
+            BoundedMeasurement::new(0.0, 1.5e-5, None),
+            BoundedMeasurement::with_log2(0.0, pow2(-128), None),
+        )
+        .into(),
+    );
 
     let output = output(TestKind::Pfail, true, None, results);
     let expected = expected(
@@ -207,13 +176,13 @@ fn test_pfail_with_zero_fails_ci_run_filter() {
             "pfail_parameters": metadata_json,
             "fails": { "measured": "0", "expected": "15" },
             "pfail_with_test_precision": {
-                "value": { "measured": "0", "expected": "1.5e-5" },
+                "value": { "measured": "0", "expected": 1.5e-5.to_string() },
                 "confidence_interval": { "reason": NO_BOUNDS_REASON },
             },
             "equivalent_pfail_with_original_precision": {
                 "value": {
                     "measured": { "raw": "0", "log2": "-inf" },
-                    "expected": { "raw": "2.9e-39", "log2": "-128" },
+                    "expected": pow2_json(-128),
                 },
                 "confidence_interval": { "reason": NO_BOUNDS_REASON },
             },
@@ -224,7 +193,7 @@ fn test_pfail_with_zero_fails_ci_run_filter() {
 
 #[test]
 fn test_with_run_context_ci_run_filter() {
-    let mut output = output(TestKind::Sanity, true, None, TestResult::Empty {});
+    let mut output = output(TestKind::Sanity, true, None, None);
     output.run = Some(RunContext {
         commit_sha: "0123abcd".to_string(),
         commit_date: "2026-11-27T10:00:00+01:00".to_string(),
@@ -234,7 +203,7 @@ fn test_with_run_context_ci_run_filter() {
         machine: "hpc7a.96xlarge".to_string(),
     });
 
-    let mut expected = expected("sanity", true, None, &json!({}));
+    let mut expected = expected("sanity", true, None, &Value::Null);
     expected["run"] = json!({
         "commit_sha": "0123abcd",
         "commit_date": "2026-11-27T10:00:00+01:00",
@@ -244,4 +213,53 @@ fn test_with_run_context_ci_run_filter() {
         "machine": "hpc7a.96xlarge",
     });
     assert_format(&output, &expected);
+}
+
+#[test]
+fn test_equal_bounds_are_accepted_ci_run_filter() {
+    let measurement = BoundedMeasurement::new(1.5e-5, 1.5e-5, Some((1.5e-5, 1.5e-5)));
+    let value = 1.5e-5.to_string();
+    assert_eq!(
+        serde_json::to_value(measurement).unwrap(),
+        json!({
+            "value": { "measured": value, "expected": value },
+            "confidence_interval": { "lower": value, "upper": value },
+        }),
+    );
+}
+
+#[test]
+#[should_panic(expected = "invalid interval")]
+fn test_reversed_bounds_are_rejected_ci_run_filter() {
+    BoundedMeasurement::new(1.2e-5, 1.5e-5, Some((2.4e-5, 5.1e-6)));
+}
+
+#[test]
+#[should_panic(expected = "invalid interval")]
+fn test_reversed_log2_bounds_are_rejected_ci_run_filter() {
+    BoundedMeasurement::with_log2(pow2(-129), pow2(-128), Some((pow2(-127), pow2(-130))));
+}
+
+#[test]
+#[should_panic(expected = "not finite")]
+fn test_nan_bound_is_rejected_ci_run_filter() {
+    BoundedMeasurement::new(1.2e-5, 1.5e-5, Some((f64::NAN, 2.4e-5)));
+}
+
+#[test]
+#[should_panic(expected = "not finite")]
+fn test_nan_measurement_is_rejected_ci_run_filter() {
+    Measurement::new(f64::NAN, 15.0);
+}
+
+#[test]
+#[should_panic(expected = "not finite")]
+fn test_infinite_measurement_is_rejected_ci_run_filter() {
+    BoundedMeasurement::new(f64::INFINITY, 1.5e-5, None);
+}
+
+#[test]
+#[should_panic(expected = "is negative")]
+fn test_negative_log2_value_is_rejected_ci_run_filter() {
+    BoundedMeasurement::with_log2(-pow2(-129), pow2(-128), None);
 }

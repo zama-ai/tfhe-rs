@@ -33,7 +33,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonGuard, TestKind, TestResult,
+    TestJsonGuard, TestKind,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     mean_and_variance_check, noise_check, post_squashing_and_packing_noise_check,
@@ -202,11 +202,7 @@ fn sanity_check_encrypt_dp_ks_standard_pbs128_packing_ks_gpu(
     // Bodies that were not filled are discarded
     after_packing.get_mut_body().as_mut()[lwe_per_glwe.0..].fill(0);
 
-    guard.write_results(
-        after_packing.as_view() == extracted_glwe.as_view(),
-        None,
-        TestResult::Empty {},
-    );
+    guard.write_without_result(after_packing.as_view() == extracted_glwe.as_view(), None);
 
     assert_eq!(after_packing.as_view(), extracted_glwe.as_view());
 }
@@ -399,11 +395,7 @@ fn sanity_check_encrypt_dp_ks_standard_pbs128_gpu(
         })
         .collect();
 
-    guard.write_results(
-        vector_pattern_cpu == vector_non_pattern_cpu,
-        None,
-        TestResult::Empty {},
-    );
+    guard.write_without_result(vector_pattern_cpu == vector_non_pattern_cpu, None);
 
     // Compare that all the results are equivalent
     assert_eq!(vector_pattern_cpu, vector_non_pattern_cpu);
@@ -944,8 +936,16 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_noise_gpu(
         &noise_samples_after_packing_flattened,
         noise_squashing_compression_params,
     );
-    noise_check(&guard, mean_variance_result, None);
-    assert!(post_noise_squashing_bound_is_ok)
+    let (mean_variance_ok, variance, mean) = mean_variance_result;
+    noise_check(
+        &guard,
+        (
+            mean_variance_ok && post_noise_squashing_bound_is_ok,
+            variance,
+            mean,
+        ),
+        None,
+    );
 }
 
 create_gpu_parameterized_stringified_test!(

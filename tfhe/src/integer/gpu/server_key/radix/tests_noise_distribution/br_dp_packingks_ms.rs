@@ -24,7 +24,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     NoiseSimulationLwePackingKeyswitchKey, NoiseSimulationModulus,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonGuard, TestKind, TestResult,
+    TestJsonGuard, TestKind,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     expected_pfail_for_precision, mean_and_variance_check, noise_check, normality_check,
@@ -149,11 +149,7 @@ fn sanity_check_encrypt_br_dp_packing_ks_ms(meta_params: MetaParameters, filenam
     // Bodies that were not filled are discarded
     after_ms.get_mut_body().as_mut()[lwe_per_glwe.0..].fill(0);
 
-    guard.write_results(
-        after_ms.as_view() == extracted_glwe.as_view(),
-        None,
-        TestResult::Empty {},
-    );
+    guard.write_without_result(after_ms.as_view() == extracted_glwe.as_view(), None);
 
     assert_eq!(after_ms.as_view(), extracted_glwe.as_view());
 }

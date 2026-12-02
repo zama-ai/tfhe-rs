@@ -70,7 +70,7 @@ use crate::core_crypto::gpu::lwe_compact_ciphertext_list::CudaLweCompactCipherte
 use crate::core_crypto::prelude::LweCiphertext;
 use crate::integer::ClientKey;
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonGuard, TestKind, TestResult,
+    TestJsonGuard, TestKind,
 };
 
 use crate::this_function_name;
@@ -1215,7 +1215,7 @@ fn sanity_check_encrypt_br_rerand_dp_ks_ms_pbs_gpu(
         .iter()
         .all(|(lhs, rhs)| lhs.as_view() == rhs.as_view());
 
-    guard.write_results(res_cond, None, TestResult::Empty {});
+    guard.write_without_result(res_cond, None);
     // We check each step to preserve failure details and print the invalid case if one occurs
     for (after_pbs_ct, shortint_res_ct) in results.iter() {
         assert_eq!(after_pbs_ct.as_view(), shortint_res_ct.as_view());

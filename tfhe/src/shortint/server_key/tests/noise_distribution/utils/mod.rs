@@ -44,8 +44,8 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     DynLwe, DynLweSecretKeyView, DynModSwitchedLwe, DynStandardMultiBitModulusSwitchedCt,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    BoundedMeasurement, ConfidenceInterval, Interval, Measurement, NoBounds, NoiseCheckResult,
-    PfailMetadata, PfailTestResultJson, TestJsonGuard, ValueWithLog2,
+    BoundedMeasurement, Measurement, NoiseCheckResult, PfailMetadata, PfailTestResultJson,
+    TestJsonGuard,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,7 +78,7 @@ pub fn mean_and_variance_check<Scalar: UnsignedInteger>(
     noise_distribution_used_for_encryption: DynamicDistribution<Scalar>,
     decryption_key_lwe_dimension: LweDimension,
     modulus_as_f64: f64,
-) -> (bool, BoundedMeasurement<String>, BoundedMeasurement<String>) {
+) -> (bool, BoundedMeasurement, BoundedMeasurement) {
     assert!(expected_mean.is_finite(), "Expected mean is infinite");
     assert!(
         expected_variance.0.is_finite(),
@@ -109,20 +109,14 @@ pub fn mean_and_variance_check<Scalar: UnsignedInteger>(
     println!("mean_{suffix}_upper_bound={:?}", mean_ci.upper_bound());
 
     let bounded_variance_measurement = BoundedMeasurement::new(
-        measured_variance.0.to_string(),
-        expected_variance.0.to_string(),
-        ConfidenceInterval::Bounded(Interval::new(
-            variance_ci.lower_bound().0.to_string(),
-            variance_ci.upper_bound().0.to_string(),
-        )),
+        measured_variance.0,
+        expected_variance.0,
+        Some((variance_ci.lower_bound().0, variance_ci.upper_bound().0)),
     );
     let bounded_mean_measurement = BoundedMeasurement::new(
-        measured_mean.to_string(),
-        expected_mean.to_string(),
-        ConfidenceInterval::Bounded(Interval::new(
-            mean_ci.lower_bound().to_string(),
-            mean_ci.upper_bound().to_string(),
-        )),
+        measured_mean,
+        expected_mean,
+        Some((mean_ci.lower_bound(), mean_ci.upper_bound())),
     );
 
     // Expected mean is 0
@@ -308,10 +302,10 @@ impl PfailTestMeta {
 
     pub fn generate_serializable_data(self) -> PfailMetadata {
         PfailMetadata::new(
-            ValueWithLog2::from(self.original_pfail_and_precision.pfail()),
-            ValueWithLog2::from(self.new_pfail_and_precision.pfail()),
-            self.expected_fails.to_string(),
-            self.total_runs_for_expected_fails.to_string(),
+            self.original_pfail_and_precision.pfail(),
+            self.new_pfail_and_precision.pfail(),
+            self.expected_fails,
+            self.total_runs_for_expected_fails,
         )
     }
 
@@ -348,9 +342,10 @@ impl PfailTestMeta {
     }
 }
 
+#[track_caller]
 pub fn noise_check(
     guard: &TestJsonGuard,
-    mean_variance_result: (bool, BoundedMeasurement<String>, BoundedMeasurement<String>),
+    mean_variance_result: (bool, BoundedMeasurement, BoundedMeasurement),
     normality_valid: Option<bool>,
 ) {
     let (mv_ok, bounded_variance, bounded_mean) = mean_variance_result;
@@ -483,41 +478,31 @@ pub fn pfail_check(
 
     let pfail_meta_serialized = pfail_test_meta.generate_serializable_data();
 
-    let fails_serialized = Measurement::new(measured_fails.to_string(), expected_fails.to_string());
+    let fails_serialized = Measurement::new(measured_fails, f64::from(expected_fails));
 
-    let pfail_serialized_closure = |confidence_interval: ConfidenceInterval<String>| {
-        BoundedMeasurement::new(
-            measured_pfail.to_string(),
-            expected_pfail.to_string(),
-            confidence_interval,
-        )
+    let pfail_serialized_closure = |bounds: Option<(f64, f64)>| {
+        BoundedMeasurement::new(measured_pfail, expected_pfail, bounds)
     };
 
-    let pfail_original_serialized_closure =
-        |confidence_interval_with_log2: ConfidenceInterval<ValueWithLog2>| {
-            BoundedMeasurement::new(
-                ValueWithLog2::from(equivalent_measured_pfail),
-                ValueWithLog2::from(original_pfail),
-                confidence_interval_with_log2,
-            )
-        };
+    let pfail_original_serialized_closure = |bounds: Option<(f64, f64)>| {
+        BoundedMeasurement::with_log2(equivalent_measured_pfail, original_pfail, bounds)
+    };
 
-    let write_json =
-        |warning: Option<String>,
-         pass: bool,
-         pfail_serialized: BoundedMeasurement<String>,
-         pfail_original_serialized: BoundedMeasurement<ValueWithLog2>| {
-            guard.write_results(
-                pass,
-                warning,
-                PfailTestResultJson::new(
-                    pfail_meta_serialized.clone(),
-                    fails_serialized.clone(),
-                    pfail_serialized,
-                    pfail_original_serialized,
-                ),
-            );
-        };
+    let write_json = |warning: Option<String>,
+                      pass: bool,
+                      pfail_serialized: BoundedMeasurement,
+                      pfail_original_serialized: BoundedMeasurement| {
+        guard.write_results(
+            pass,
+            warning,
+            PfailTestResultJson::new(
+                pfail_meta_serialized.clone(),
+                fails_serialized.clone(),
+                pfail_serialized,
+                pfail_original_serialized,
+            ),
+        );
+    };
 
     if measured_fails > 0.0 {
         let pfail_confidence_interval = pfail_clopper_pearson_exact_confidence_interval(
@@ -540,14 +525,6 @@ pub fn pfail_check(
             original_precision_with_padding.value,
         );
 
-        let confidence_interval = ConfidenceInterval::Bounded(Interval::new(
-            pfail_lower_bound.to_string(),
-            pfail_upper_bound.to_string(),
-        ));
-        let confidence_interval_with_log2 = ConfidenceInterval::Bounded(Interval::new(
-            ValueWithLog2::from(equivalent_pfail_lower_bound),
-            ValueWithLog2::from(equivalent_pfail_upper_bound),
-        ));
         println!("pfail_lower_bound={pfail_lower_bound}");
         println!("pfail_upper_bound={pfail_upper_bound}");
 
@@ -562,9 +539,12 @@ pub fn pfail_check(
             equivalent_pfail_upper_bound.log2()
         );
 
-        let pfail_serialized = pfail_serialized_closure(confidence_interval);
-        let pfail_original_serialized =
-            pfail_original_serialized_closure(confidence_interval_with_log2);
+        let pfail_serialized =
+            pfail_serialized_closure(Some((pfail_lower_bound, pfail_upper_bound)));
+        let pfail_original_serialized = pfail_original_serialized_closure(Some((
+            equivalent_pfail_lower_bound,
+            equivalent_pfail_upper_bound,
+        )));
 
         if measured_pfail <= expected_pfail {
             let mut warning = None;
@@ -583,12 +563,6 @@ pub fn pfail_check(
             assert!(cond);
         }
     } else {
-        let confidence_interval = ConfidenceInterval::NoBounds(NoBounds::new(
-            "Unable to compute bounds, 0 fails measured",
-        ));
-        let confidence_interval_with_log2 = ConfidenceInterval::NoBounds(NoBounds::new(
-            "Unable to compute bounds, 0 fails measured",
-        ));
         let warning_raw = "measured pfail is 0, it is either a bug or \
             it is way smaller than the expected pfail. \n\
             the optimizer might be pessimistic when generating parameters, \
@@ -597,8 +571,8 @@ pub fn pfail_check(
         write_json(
             Some(format_json_warning_message(warning_raw)),
             true,
-            pfail_serialized_closure(confidence_interval),
-            pfail_original_serialized_closure(confidence_interval_with_log2),
+            pfail_serialized_closure(None),
+            pfail_original_serialized_closure(None),
         );
         println!("{warning}");
     }
