@@ -890,7 +890,7 @@ clippy_cuda_backend: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
 		-p tfhe-cuda-backend -- --no-deps -D warnings
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
-		-p zk-cuda-backend --features validate_points -- --no-deps -D warnings
+		-p zk-cuda-backend -- --no-deps -D warnings
 
 .PHONY: clippy_hpu_backend # Run clippy lints on the tfhe-hpu-backend
 clippy_hpu_backend: install_rs_check_toolchain
@@ -1030,7 +1030,7 @@ test_zk_cuda_backend:
 		"$(MAKE)" -j "$(CPU_COUNT)" && \
 		"$(MAKE)" test
 	cd "$(ZKCUDARS_SRC)" && \
-		cargo test --release --features validate_points
+		cargo test --release
 
 .PHONY: test_zk_cuda_backend_race_check # Build and run ZK CUDA backend tests with Compute Sanitizer racecheck
 test_zk_cuda_backend_race_check:
@@ -1772,43 +1772,6 @@ test_integer_zk_experimental_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		--features=integer,zk-pok,gpu,gpu-zk -p tfhe -- \
 		integer::gpu::zk::
-
-# Stored proofs read by the tfhe test zk::test_gpu_stored_proofs. This list and the
-# STORED_PROVEN_LISTS table in tfhe/src/zk/test_gpu_stored_proofs.rs must agree.
-ZK_STORED_PROOFS_DATA_DIR=$(BACKWARD_COMPAT_DATA_DIR)/data
-ZK_STORED_PROOFS_FILES=\
-	$(ZK_STORED_PROOFS_DATA_DIR)/0_11/high_level_api/hl_proven_heterogeneous_list_zkv2.cbor \
-	$(ZK_STORED_PROOFS_DATA_DIR)/0_11/high_level_api/zk_pke_crs.cbor \
-	$(ZK_STORED_PROOFS_DATA_DIR)/0_11/high_level_api/public_key.cbor \
-	$(ZK_STORED_PROOFS_DATA_DIR)/1_3/high_level_api/hl_proven_heterogeneous_list_zkv2_fasthash.cbor \
-	$(ZK_STORED_PROOFS_DATA_DIR)/1_3/high_level_api/zk_pke_crs.cbor \
-	$(ZK_STORED_PROOFS_DATA_DIR)/1_3/high_level_api/public_key.cbor \
-	$(ZK_STORED_PROOFS_DATA_DIR)/1_5/high_level_api/hl_proven_list_zkv2_1_5.cbor \
-	$(ZK_STORED_PROOFS_DATA_DIR)/1_5/high_level_api/zk_pke_crs.cbor \
-	$(ZK_STORED_PROOFS_DATA_DIR)/1_5/high_level_api/public_key.cbor
-ZK_STORED_PROOFS_EMPTY:=
-ZK_STORED_PROOFS_SPACE:=$(ZK_STORED_PROOFS_EMPTY) $(ZK_STORED_PROOFS_EMPTY)
-ZK_STORED_PROOFS_COMMA:=,
-ZK_STORED_PROOFS_INCLUDE=$(subst $(ZK_STORED_PROOFS_SPACE),$(ZK_STORED_PROOFS_COMMA),$(strip $(ZK_STORED_PROOFS_FILES)))
-
-.PHONY: pull_zk_stored_proofs_data # Pull only the stored proofs needed by test_zk_stored_proofs_gpu_ci
-pull_zk_stored_proofs_data:
-	@if ! git lfs env >/dev/null 2>&1; then \
-		echo "git lfs is not installed, please install it and try again"; \
-		exit 1; \
-	fi
-	git lfs pull --include="$(ZK_STORED_PROOFS_INCLUDE)" --exclude=""
-
-.PHONY: test_zk_stored_proofs_gpu_ci # Compare the CPU and GPU verifiers on stored proofs
-test_zk_stored_proofs_gpu_ci:
-	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,zk-pok,gpu,gpu-zk -p tfhe -- \
-		zk::test_gpu_stored_proofs::
-
-.PHONY: test_zk_stored_proofs_gpu # Pull the stored proofs, then run test_zk_stored_proofs_gpu_ci
-test_zk_stored_proofs_gpu:
-	"$(MAKE)" pull_zk_stored_proofs_data
-	"$(MAKE)" test_zk_stored_proofs_gpu_ci
 
 .PHONY: test_zk_cuda # Run all GPU MSM integration tests (CPU vs GPU comparison + integration test)
 test_zk_cuda: test_zk_cuda_backend test_zk_pok_experimental_gpu test_integer_zk_gpu test_integer_zk_experimental_gpu

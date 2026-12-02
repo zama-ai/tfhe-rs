@@ -148,10 +148,6 @@ parameters or are witness values revealed in the proof.
 
 ### Input Validation
 
-- **Point validation**: off by default; enable with the `validate_points` feature:
-  ```toml
-  zk-cuda-backend = { version = "...", features = ["validate_points"] }
-  ```
 - **Scalar validation**: `Scalar::is_valid()` and `Scalar::reduce_once()` available in the Rust API.
 
 ## Naming Conventions

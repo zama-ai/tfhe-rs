@@ -76,7 +76,7 @@ pub fn verify(
 // ---------------------------------------------------------------------------
 
 #[allow(clippy::too_many_arguments)]
-fn prove_impl(
+pub(super) fn prove_impl(
     public: (&PublicParams<Bls12_446>, &PublicCommit<Bls12_446>),
     private_commit: &PrivateCommit<Bls12_446>,
     metadata: &[u8],
