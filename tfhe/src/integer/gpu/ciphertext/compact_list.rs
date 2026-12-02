@@ -507,6 +507,16 @@ impl CudaFlattenedVecCompactCiphertextList {
         })
     }
 
+    /// Expands the list with the casting key `key` and its destination server key.
+    ///
+    /// # Errors
+    ///
+    /// - `zk_type` is `Casting` and the list expansion kind is not `RequiresCasting`
+    /// - the destination server key PBS order is not KS-PBS, or its atomic pattern is not the
+    ///   standard one
+    /// - the errors of the shared expansion: unsupported data kinds, unpacked list, LWE dimension
+    ///   or moduli that do not match the server key, carry modulus different from the message
+    ///   modulus
     pub fn expand(
         &self,
         key: &CudaKeySwitchingKey,
@@ -521,6 +531,14 @@ impl CudaFlattenedVecCompactCiphertextList {
         {
             return Err(crate::error!(
                 "Cannot cast a CompactCiphertextList that does not require casting"
+            ));
+        }
+        if key.dest_server_key.pbs_order != PBSOrder::KeyswitchBootstrap {
+            return Err(crate::error!(
+                "Cannot expand a compact ciphertext list with a casting key on GPU: expected a \
+                 server key with PBS order {:?}, got {:?}",
+                PBSOrder::KeyswitchBootstrap,
+                key.dest_server_key.pbs_order,
             ));
         }
 
