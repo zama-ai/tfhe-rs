@@ -14,6 +14,7 @@ use crate::curve_api::bls12_446::{G1Affine, G2Affine, Zp, G1, G2};
 use crate::curve_api::CurveGroupOps;
 use ark_ec::CurveGroup;
 use ark_ff::{BigInt, BigInteger, MontFp, PrimeField};
+use std::ops::Neg;
 use tfhe_cuda_common::cuda_bind::{
     cuda_create_stream_ffi, cuda_destroy_stream, cuda_get_number_of_gpus,
 };
@@ -205,31 +206,38 @@ fn msm_scalar_to_cuda(scalar: &Zp) -> (CudaScalar, bool) {
 // GPU MSM functions
 // ---------------------------------------------------------------------------
 
-/// GPU-accelerated multi-scalar multiplication for G1.
-///
-/// # Panics
-///
-/// - If `gpu_index >= number of available GPUs`.
-/// - If `bases` and `scalars` have different lengths.
-/// - If the GPU MSM call fails.
-#[must_use]
-pub fn g1_msm_gpu(bases: &[G1Affine], scalars: &[Zp], gpu_index: u32) -> G1 {
-    use crate::curve_446::g1::G1Projective;
-
+/// Runs the GPU MSM of `bases` and `scalars` on a new stream of `gpu_index`. `group` is
+/// "G1" or "G2" and names the group in the panic messages.
+fn msm_gpu<Base, CudaBase, CudaResult>(
+    bases: impl ExactSizeIterator<Item = Base>,
+    scalars: &[Zp],
+    gpu_index: u32,
+    group: &str,
+    base_to_cuda: impl Fn(Base) -> CudaBase,
+    cuda_msm: impl FnOnce(
+        &[CudaBase],
+        &[CudaScalar],
+        *mut std::ffi::c_void,
+        u32,
+        bool,
+    ) -> Result<CudaResult, String>,
+) -> CudaResult
+where
+    Base: Neg<Output = Base>,
+{
     assert_eq!(
         bases.len(),
         scalars.len(),
-        "g1_msm_gpu: bases and scalars must have the same length"
+        "{group} GPU MSM: bases and scalars must have the same length"
     );
 
     // Convert points (normal form) and scalars to zk-cuda-backend format
     let (gpu_bases, gpu_scalars): (Vec<_>, Vec<_>) = bases
-        .iter()
         .zip(scalars)
         .map(|(base, scalar)| {
             let (gpu_scalar, negate_base) = msm_scalar_to_cuda(scalar);
-            let base = if negate_base { -base.inner } else { base.inner };
-            (zk_cuda_backend::g1_affine_from_arkworks(&base), gpu_scalar)
+            let base = if negate_base { -base } else { base };
+            (base_to_cuda(base), gpu_scalar)
         })
         .unzip();
 
@@ -241,14 +249,34 @@ pub fn g1_msm_gpu(bases: &[G1Affine], scalars: &[Zp], gpu_index: u32) -> G1 {
     // SAFETY: gpu_index was validated by the assert above
     let stream = unsafe { cuda_create_stream_ffi(gpu_index) };
 
-    let result =
-        zk_cuda_backend::G1Projective::msm(&gpu_bases, &gpu_scalars, stream, gpu_index, false);
+    let result = cuda_msm(&gpu_bases, &gpu_scalars, stream, gpu_index, false);
 
     // SAFETY: stream was created by cuda_create_stream_ffi above with the same gpu_index and is not
     // used after this point
     unsafe { cuda_destroy_stream(stream, gpu_index) };
 
-    let gpu_result = result.unwrap_or_else(|e| panic!("G1 GPU MSM failed: {e}"));
+    result.unwrap_or_else(|e| panic!("{group} GPU MSM failed: {e}"))
+}
+
+/// GPU-accelerated multi-scalar multiplication for G1.
+///
+/// # Panics
+///
+/// - If `gpu_index >= number of available GPUs`.
+/// - If `bases` and `scalars` have different lengths.
+/// - If the GPU MSM call fails.
+#[must_use]
+pub fn g1_msm_gpu(bases: &[G1Affine], scalars: &[Zp], gpu_index: u32) -> G1 {
+    use crate::curve_446::g1::G1Projective;
+
+    let gpu_result = msm_gpu(
+        bases.iter().map(|base| base.inner),
+        scalars,
+        gpu_index,
+        "G1",
+        |inner| g1_affine_to_cuda(&G1Affine { inner }),
+        zk_cuda_backend::G1Projective::msm,
+    );
 
     // Convert result from Montgomery form back to arkworks types
     let normalized = gpu_result.from_montgomery_normalized();
@@ -276,46 +304,15 @@ pub fn g1_msm_gpu(bases: &[G1Affine], scalars: &[Zp], gpu_index: u32) -> G1 {
 #[must_use]
 pub fn g2_msm_gpu(bases: &[G2Affine], scalars: &[Zp], gpu_index: u32) -> G2 {
     use crate::curve_446::g2::G2Projective;
-    use ark_ec::AffineRepr;
 
-    assert_eq!(
-        bases.len(),
-        scalars.len(),
-        "g2_msm_gpu: bases and scalars must have the same length"
+    let gpu_result = msm_gpu(
+        bases.iter().map(|base| base.inner),
+        scalars,
+        gpu_index,
+        "G2",
+        |inner| g2_affine_to_cuda(&G2Affine { inner }),
+        zk_cuda_backend::G2Projective::msm,
     );
-
-    // Convert points (normal form) and scalars to zk-cuda-backend format
-    let (gpu_bases, gpu_scalars): (Vec<_>, Vec<_>) = bases
-        .iter()
-        .zip(scalars)
-        .map(|(base, scalar)| {
-            let (gpu_scalar, negate_base) = msm_scalar_to_cuda(scalar);
-            let base = if negate_base { -base.inner } else { base.inner };
-            if base.is_zero() {
-                return (zk_cuda_backend::G2Affine::infinity(), gpu_scalar);
-            }
-            let x = fq2_to_cuda_fp2(&base.x);
-            let y = fq2_to_cuda_fp2(&base.y);
-            (zk_cuda_backend::G2Affine::new(x, y, false), gpu_scalar)
-        })
-        .unzip();
-
-    let num_gpus = get_num_gpus();
-    assert!(
-        gpu_index < num_gpus,
-        "gpu_index {gpu_index} exceeds available GPUs ({num_gpus})",
-    );
-    // SAFETY: gpu_index was validated by the assert above
-    let stream = unsafe { cuda_create_stream_ffi(gpu_index) };
-
-    let result =
-        zk_cuda_backend::G2Projective::msm(&gpu_bases, &gpu_scalars, stream, gpu_index, false);
-
-    // SAFETY: stream was created by cuda_create_stream_ffi above with the same gpu_index and is not
-    // used after this point
-    unsafe { cuda_destroy_stream(stream, gpu_index) };
-
-    let gpu_result = result.unwrap_or_else(|e| panic!("G2 GPU MSM failed: {e}"));
 
     // Convert result from Montgomery form back to arkworks types
     let normalized = gpu_result.from_montgomery_normalized();
