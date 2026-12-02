@@ -68,6 +68,8 @@ pub use keys::{
 };
 
 pub use keystream_application::apply_keystream;
+#[cfg(feature = "gpu")]
+pub(crate) use keystream_application::StreamApplicationPlan;
 
 pub use ciphers::aes::{
     AesFheKey, AesFheRoundKeys, AesFheState, AesIv, AesPlainKey, AesPlainState,
@@ -288,8 +290,9 @@ impl From<InsufficientKeystream> for TranscipherError {
 pub enum FheKeyStreamError {
     /// Not enough keystream left to produce the requested bits
     Insufficient(InsufficientKeystream),
-    /// The keystream produced an invalid ciphertext: its degree does not match the layout (some
-    /// keystream bits are not set, or its unused bits may not be 0), or its noise is not nominal
+    /// The keystream produced an invalid ciphertext: its plaintext space cannot hold the bits of
+    /// the layout, its degree does not match the layout (some keystream bits are not set, or its
+    /// unused bits may not be 0), or its noise is not nominal
     InvalidCiphertext {
         index: usize,
         degree: Degree,
@@ -309,8 +312,8 @@ impl std::fmt::Display for FheKeyStreamError {
             } => write!(
                 f,
                 "keystream ciphertext {index} breaks the keystream contract: \
-                degree does not match the layout ({degree:?}), or noise level is not nominal \
-                ({noise_level:?})"
+                the layout does not fit in its plaintext space, degree does not match the layout \
+                ({degree:?}), or noise level is not nominal ({noise_level:?})"
             ),
             Self::UnalignedCounter => write!(
                 f,
@@ -548,11 +551,9 @@ impl FheKeyStream {
         stream: Vec<Ciphertext>,
         layout: KeyStreamLayout,
     ) -> Result<Self, FheKeyStreamError> {
-        let bits_per_ct = u32::from(layout.bits_per_ct.get());
-
         for (index, ct) in stream.iter().enumerate() {
-            // degree == 2^bits_per_ct - 1, without overflowing the shift if bits_per_ct >= 64
-            if bits_per_ct >= u64::BITS
+            // A layout that fits a degree of 2^bits_per_ct - 1 that does not overflow
+            if !layout.can_fit(ct.message_modulus, ct.carry_modulus)
                 || ct.degree != layout.expected_degree()
                 || ct.noise_level() != NoiseLevel::NOMINAL
             {
