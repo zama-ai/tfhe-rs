@@ -1,6 +1,6 @@
 use crate::core_crypto::gpu::CudaStreams;
-use crate::core_crypto::prelude::{Numeric, SignedNumeric};
-use crate::integer::block_decomposition::DecomposableInto;
+use crate::core_crypto::prelude::SignedNumeric;
+use crate::integer::block_decomposition::{BlockDecomposer, DecomposableInto};
 use crate::integer::gpu::ciphertext::boolean_value::CudaBooleanBlock;
 use crate::integer::gpu::ciphertext::{CudaIntegerRadixCiphertext, CudaSignedRadixCiphertext};
 use crate::integer::gpu::server_key::{CudaDynamicKeyswitchingKey, CudaServerKey};
@@ -10,7 +10,6 @@ use crate::integer::gpu::{
 };
 use crate::integer::server_key::radix_parallel::scalar_add::ScalarOverflowFlagSource;
 use crate::integer::server_key::radix_parallel::OutputFlag;
-use crate::integer::server_key::TwosComplementNegation;
 use crate::prelude::CastInto;
 
 impl CudaServerKey {
@@ -28,7 +27,7 @@ impl CudaServerKey {
         streams: &CudaStreams,
     ) -> T
     where
-        Scalar: DecomposableInto<u8> + Numeric + TwosComplementNegation + CastInto<u64>,
+        Scalar: DecomposableInto<u8> + CastInto<u64>,
         T: CudaIntegerRadixCiphertext,
     {
         let mut result = ct.duplicate(streams);
@@ -42,11 +41,38 @@ impl CudaServerKey {
         scalar: Scalar,
         streams: &CudaStreams,
     ) where
-        Scalar: DecomposableInto<u8> + Numeric + TwosComplementNegation + CastInto<u64>,
+        Scalar: DecomposableInto<u8> + CastInto<u64>,
         T: CudaIntegerRadixCiphertext,
     {
-        let negated_scalar = scalar.twos_complement_negation();
-        self.unchecked_scalar_add_assign(ct, negated_scalar, streams);
+        if scalar == Scalar::ZERO {
+            return;
+        }
+        let num_blocks = ct.as_ref().d_blocks.lwe_ciphertext_count().0;
+        let negated_scalar_blocks = self.negated_scalar_blocks(scalar, num_blocks);
+        self.unchecked_scalar_blocks_add_assign(ct, &negated_scalar_blocks, streams);
+    }
+
+    /// The `num_blocks` blocks (least significant first) of `-scalar` on a radix of `num_blocks`
+    /// blocks
+    fn negated_scalar_blocks<Scalar>(&self, scalar: Scalar, num_blocks: usize) -> Vec<u64>
+    where
+        Scalar: DecomposableInto<u8>,
+    {
+        let message_modulus = self.message_modulus.0;
+        // -scalar = !scalar + 1, computed on the blocks of the scalar extended to the radix
+        // width (sign extended if it is signed). Negating the scalar in its own type would give
+        // the wrong upper blocks for a scalar narrower than the radix, and overflow for the
+        // minimum of a signed type.
+        let max_block_value = message_modulus - 1;
+        let mut carry = 1;
+        BlockDecomposer::with_block_count(scalar, message_modulus.ilog2(), num_blocks)
+            .iter_as::<u8>()
+            .map(|block| {
+                let negated_block = max_block_value - u64::from(block) + carry;
+                carry = negated_block / message_modulus;
+                negated_block % message_modulus
+            })
+            .collect()
     }
 
     /// Computes homomorphically a subtraction between a ciphertext and a scalar.
@@ -88,7 +114,7 @@ impl CudaServerKey {
     /// ```
     pub fn scalar_sub<Scalar, T>(&self, ct: &T, scalar: Scalar, streams: &CudaStreams) -> T
     where
-        Scalar: DecomposableInto<u8> + Numeric + TwosComplementNegation + CastInto<u64>,
+        Scalar: DecomposableInto<u8> + CastInto<u64>,
         T: CudaIntegerRadixCiphertext,
     {
         let mut result = ct.duplicate(streams);
@@ -107,7 +133,7 @@ impl CudaServerKey {
 
     pub fn scalar_sub_assign<Scalar, T>(&self, ct: &mut T, scalar: Scalar, streams: &CudaStreams)
     where
-        Scalar: DecomposableInto<u8> + Numeric + TwosComplementNegation + CastInto<u64>,
+        Scalar: DecomposableInto<u8> + CastInto<u64>,
         T: CudaIntegerRadixCiphertext,
     {
         if !ct.is_clean() {

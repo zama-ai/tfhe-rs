@@ -9,7 +9,6 @@ use crate::integer::gpu::{
 use crate::integer::server_key::ScalarMultiplier;
 use crate::prelude::CastInto;
 use crate::shortint::ciphertext::{Degree, NoiseLevel};
-use itertools::Itertools;
 
 impl CudaServerKey {
     #[cfg(test)]
@@ -67,22 +66,24 @@ impl CudaServerKey {
             return;
         }
         let msg_bits = self.message_modulus.0.ilog2() as usize;
-        let decomposer = BlockDecomposer::with_early_stop_at_zero(scalar, 1).iter_as::<u8>();
+        // This will correctly sign extend if needed
+        let decomposed_scalar = BlockDecomposer::with_block_count(scalar, 1, msg_bits * num_blocks)
+            .iter_as::<u64>()
+            .collect::<Vec<_>>();
+
+        if !decomposed_scalar.contains(&1) {
+            // A multiple of 2^(radix bits): the product wraps to 0
+            self.unchecked_scalar_mul_assign(ct, Scalar::ZERO, streams);
+            return;
+        }
 
         // We don't want to compute shifts if we are not going to use the
         // resulting value
         let mut has_at_least_one_set = vec![0u64; msg_bits];
-        for (i, bit) in decomposer.collect_vec().iter().copied().enumerate() {
+        for (i, bit) in decomposed_scalar.iter().copied().enumerate() {
             if bit == 1 {
                 has_at_least_one_set[i % msg_bits] = 1;
             }
-        }
-
-        let decomposed_scalar = BlockDecomposer::with_early_stop_at_zero(scalar, 1)
-            .iter_as::<u64>()
-            .collect::<Vec<_>>();
-        if decomposed_scalar.is_empty() {
-            return;
         }
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
             panic!("Only the standard atomic pattern is supported on GPU")
@@ -160,7 +161,7 @@ impl CudaServerKey {
         Scalar: ScalarMultiplier + DecomposableInto<u8> + CastInto<u64>,
         T: CudaIntegerRadixCiphertext,
     {
-        if !ct.block_carries_are_empty() {
+        if !ct.is_clean() {
             self.full_propagate_assign(ct, streams);
         }
 
@@ -195,7 +196,7 @@ impl CudaServerKey {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
 
-        let full_prop_mem = if ct.block_carries_are_empty() {
+        let full_prop_mem = if ct.is_clean() {
             0
         } else {
             cuda_backend_get_full_propagate_assign_size_on_gpu(
@@ -208,11 +209,14 @@ impl CudaServerKey {
             )
         };
 
-        let decomposed_scalar = BlockDecomposer::with_early_stop_at_zero(scalar, 1)
-            .iter_as::<u64>()
-            .collect::<Vec<_>>();
-        if decomposed_scalar.is_empty() {
-            return output;
+        let msg_bits = self.message_modulus.0.ilog2() as usize;
+        let decomposed_scalar =
+            BlockDecomposer::with_block_count(scalar, 1, msg_bits * lwe_ciphertext_count.0)
+                .iter_as::<u64>()
+                .collect::<Vec<_>>();
+        if !decomposed_scalar.contains(&1) {
+            // The output is cleaned then zeroed (see unchecked_scalar_mul_assign)
+            return output + full_prop_mem;
         }
         assert_eq!(
             computing_ks_key.output_key_lwe_size().to_lwe_dimension(),

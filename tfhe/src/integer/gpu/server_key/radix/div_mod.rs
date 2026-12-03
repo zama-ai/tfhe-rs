@@ -74,10 +74,7 @@ impl CudaServerKey {
         let mut tmp_numerator;
         let mut tmp_divisor;
 
-        let (numerator, divisor) = match (
-            numerator.block_carries_are_empty(),
-            divisor.block_carries_are_empty(),
-        ) {
+        let (numerator, divisor) = match (numerator.is_clean(), divisor.is_clean()) {
             (true, true) => (numerator, divisor),
             (true, false) => {
                 tmp_divisor = divisor.duplicate(streams);
@@ -114,10 +111,7 @@ impl CudaServerKey {
         let mut tmp_numerator;
         let mut tmp_divisor;
 
-        let (numerator, divisor) = match (
-            numerator.block_carries_are_empty(),
-            divisor.block_carries_are_empty(),
-        ) {
+        let (numerator, divisor) = match (numerator.is_clean(), divisor.is_clean()) {
             (true, true) => (numerator, divisor),
             (true, false) => {
                 tmp_divisor = divisor.duplicate(streams);
@@ -209,10 +203,7 @@ impl CudaServerKey {
             self.message_modulus,
             self.carry_modulus,
         );
-        let actual_full_prop_mem = match (
-            numerator.block_carries_are_empty(),
-            divisor.block_carries_are_empty(),
-        ) {
+        let actual_full_prop_mem = match (numerator.is_clean(), divisor.is_clean()) {
             (true, true) => 0,
             (true, false) => self.get_ciphertext_size_on_gpu(divisor) + full_prop_mem,
             (false, true) => full_prop_mem,

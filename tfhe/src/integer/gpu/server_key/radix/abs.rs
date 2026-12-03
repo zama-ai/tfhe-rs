@@ -100,7 +100,7 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut res = ct.duplicate(streams);
-        if !ct.block_carries_are_empty() {
+        if !ct.is_clean() {
             self.full_propagate_assign(&mut res, streams);
         }
         if T::IS_SIGNED {

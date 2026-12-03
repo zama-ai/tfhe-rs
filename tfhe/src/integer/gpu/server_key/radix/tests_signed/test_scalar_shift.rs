@@ -1,11 +1,10 @@
-use super::legacy_default_tests::{
-    legacy_signed_default_scalar_left_shift_test, legacy_signed_default_scalar_right_shift_test,
-};
 use crate::integer::gpu::server_key::radix::tests_unsigned::{
     create_gpu_parameterized_test, GpuFunctionExecutor,
 };
 use crate::integer::gpu::CudaServerKey;
+use crate::integer::server_key::radix_parallel::test_harness::TestContext;
 use crate::integer::server_key::radix_parallel::tests_signed::test_scalar_shift::{
+    signed_default_scalar_left_shift_test, signed_default_scalar_right_shift_test,
     signed_unchecked_scalar_left_shift_test, signed_unchecked_scalar_right_shift_test,
 };
 use crate::shortint::parameters::test_params::*;
@@ -28,8 +27,10 @@ fn integer_signed_scalar_left_shift<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::scalar_left_shift);
-    legacy_signed_default_scalar_left_shift_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::scalar_left_shift);
+    executor.setup_with_client_key(ctx.client_key());
+    signed_default_scalar_left_shift_test(&ctx, executor);
 }
 
 fn integer_signed_unchecked_scalar_right_shift<P>(param: P)
@@ -44,6 +45,8 @@ fn integer_signed_scalar_right_shift<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::scalar_right_shift);
-    legacy_signed_default_scalar_right_shift_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::scalar_right_shift);
+    executor.setup_with_client_key(ctx.client_key());
+    signed_default_scalar_right_shift_test(&ctx, executor);
 }

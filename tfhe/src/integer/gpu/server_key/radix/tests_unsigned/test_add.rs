@@ -1,4 +1,3 @@
-use super::legacy_default_tests::legacy_default_sum_ciphertexts_vec_test;
 use crate::core_crypto::gpu::{get_number_of_gpus, CudaStreams};
 use crate::integer::bigint::U4096;
 use crate::integer::gpu::ciphertext::CudaUnsignedRadixCiphertext;
@@ -15,6 +14,7 @@ use crate::integer::server_key::radix_parallel::tests_cases_unsigned::{
 use crate::integer::server_key::radix_parallel::tests_unsigned::test_add::{
     default_add_test, default_overflowing_add_test,
 };
+use crate::integer::server_key::radix_parallel::tests_unsigned::test_sum::default_sum_ciphertexts_vec_test;
 use crate::integer::RadixClientKey;
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
@@ -107,8 +107,10 @@ where
         let streams = CudaStreams::new_multi_gpu();
         sks.sum_ciphertexts(ctxt, &streams)
     };
-    let executor = GpuFunctionExecutor::new(sum_vec);
-    legacy_default_sum_ciphertexts_vec_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(sum_vec);
+    executor.setup_with_client_key(ctx.client_key());
+    default_sum_ciphertexts_vec_test(&ctx, executor);
 }
 
 fn integer_sum_ciphertexts_many_blocks<P>(param: P)

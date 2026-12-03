@@ -127,10 +127,7 @@ impl CudaServerKey {
     ) {
         let mut tmp_rhs;
 
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(streams);
@@ -164,17 +161,13 @@ impl CudaServerKey {
             ct_left.as_ref().d_blocks.lwe_ciphertext_count().0,
             ct_right.as_ref().d_blocks.lwe_ciphertext_count().0
         );
-        self.get_sub_assign_size_on_gpu_with_clean_lhs(
-            ct_left.block_carries_are_empty(),
-            ct_right,
-            streams,
-        )
+        self.get_sub_assign_size_on_gpu_with_clean_lhs(ct_left.is_clean(), ct_right, streams)
     }
 
     /// Size on the GPU of `sub_assign(lhs, ct_right)` where `lhs` has the shape of `ct_right` and
-    /// empty carries when `lhs_is_clean`: the copy of a dirty `ct_right`, the full propagation,
-    /// the carry blocks and the scratch of sub_and_propagate_single_carry (which includes the
-    /// negated rhs).
+    /// is clean (`is_clean`) when `lhs_is_clean`: the copy of a dirty `ct_right`, the full
+    /// propagation, the carry blocks and the scratch of sub_and_propagate_single_carry (which
+    /// includes the negated rhs).
     pub(crate) fn get_sub_assign_size_on_gpu_with_clean_lhs<T: CudaIntegerRadixCiphertext>(
         &self,
         lhs_is_clean: bool,
@@ -194,12 +187,11 @@ impl CudaServerKey {
             self.carry_modulus,
         );
         // A dirty lhs is propagated in place, a dirty rhs is duplicated first
-        let (rhs_copy, actual_full_prop_mem) =
-            match (lhs_is_clean, ct_right.block_carries_are_empty()) {
-                (true, true) => (0, 0),
-                (_, false) => (self.get_ciphertext_size_on_gpu(ct_right), full_prop_mem),
-                (false, true) => (0, full_prop_mem),
-            };
+        let (rhs_copy, actual_full_prop_mem) = match (lhs_is_clean, ct_right.is_clean()) {
+            (true, true) => (0, 0),
+            (_, false) => (self.get_ciphertext_size_on_gpu(ct_right), full_prop_mem),
+            (false, true) => (0, full_prop_mem),
+        };
 
         let num_blocks = ct_right.as_ref().d_blocks.lwe_ciphertext_count().0;
         // sub_and_propagate_single_carry_assign allocates a carry-out and an input-carry block
@@ -235,10 +227,7 @@ impl CudaServerKey {
     ) -> (CudaUnsignedRadixCiphertext, CudaBooleanBlock) {
         let mut tmp_lhs;
         let mut tmp_rhs;
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(stream);
@@ -405,10 +394,7 @@ impl CudaServerKey {
     ) -> (CudaSignedRadixCiphertext, CudaBooleanBlock) {
         let mut tmp_lhs;
         let mut tmp_rhs;
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(stream);
