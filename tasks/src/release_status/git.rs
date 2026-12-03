@@ -10,6 +10,9 @@ pub trait Vcs {
     /// Names of all the tags of the repository.
     fn tags(&self) -> Result<Vec<String>, Error>;
 
+    /// Whether `tag` is on HEAD, the commit a release is made from.
+    fn is_on_head(&self, tag: &str) -> Result<bool, Error>;
+
     /// Commit this branch was cut from, be it main or a release branch.
     fn fork_point(&self) -> Result<String, Error>;
 
@@ -52,6 +55,17 @@ impl Vcs for Git {
     fn tags(&self) -> Result<Vec<String>, Error> {
         let tags = self.run(&["tag"])?;
         Ok(tags.split_whitespace().map(str::to_owned).collect())
+    }
+
+    fn is_on_head(&self, tag: &str) -> Result<bool, Error> {
+        // An annotated tag is an object of its own, what counts is the commit it leads to.
+        let tagged = self.run(&[
+            "rev-parse",
+            "--verify",
+            &format!("refs/tags/{tag}^{{commit}}"),
+        ])?;
+        let head = self.run(&["rev-parse", "--verify", "HEAD^{commit}"])?;
+        Ok(tagged == head)
     }
 
     fn fork_point(&self) -> Result<String, Error> {

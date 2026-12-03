@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[derive(Default)]
 pub struct FakeRepo {
     tags: Vec<String>,
+    tags_on_head: Vec<String>,
     fork_point: Option<String>,
     changes: HashMap<(String, String), Vec<String>>,
     files: HashMap<(String, String), String>,
@@ -21,6 +22,12 @@ pub struct FakeRepo {
 impl FakeRepo {
     pub fn tags(mut self, tags: &[&str]) -> Self {
         self.tags = self::tags(tags);
+        self
+    }
+
+    /// `tags` are on HEAD, the other ones are on other commits.
+    pub fn on_head(mut self, tags: &[&str]) -> Self {
+        self.tags_on_head = self::tags(tags);
         self
     }
 
@@ -49,6 +56,10 @@ impl FakeRepo {
 impl Vcs for FakeRepo {
     fn tags(&self) -> Result<Vec<String>, Error> {
         Ok(self.tags.clone())
+    }
+
+    fn is_on_head(&self, tag: &str) -> Result<bool, Error> {
+        Ok(self.tags_on_head.iter().any(|on_head| on_head == tag))
     }
 
     fn fork_point(&self) -> Result<String, Error> {

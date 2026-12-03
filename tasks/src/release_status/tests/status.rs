@@ -38,7 +38,7 @@ fn released_and_untouched_is_ok() {
             tag_exists: true,
             manifest: MANIFEST.to_owned(),
             changed_files: vec![],
-            status: Status::Ok,
+            status: Status::AlreadyPublished,
             detail: String::new(),
             dependencies: vec!["tfhe-versionable".to_owned()],
         }
@@ -56,7 +56,7 @@ fn released_and_changed_needs_a_bump() {
     )
     .unwrap();
 
-    assert_eq!(report.status, Status::Bump);
+    assert_eq!(report.status, Status::NeedsBump);
     assert_eq!(report.changed_files, [SOURCE]);
     assert_eq!(report.baseline_tag.as_deref(), Some(RELEASE_0_10_0));
 }
@@ -75,7 +75,7 @@ fn bumped_needs_a_tag() {
     )
     .unwrap();
 
-    assert_eq!(report.status, Status::Tag);
+    assert_eq!(report.status, Status::NeedsTag);
     assert_eq!(report.tag, "tfhe-csprng-0.10.1");
     assert!(!report.tag_exists);
     assert_eq!(report.baseline_tag.as_deref(), Some(RELEASE_0_10_0));
@@ -84,8 +84,12 @@ fn bumped_needs_a_tag() {
 }
 
 #[test]
-fn tagged_needs_publishing() {
-    let repo = FakeRepo::default().file("tfhe-csprng-0.10.1", MANIFEST, &manifest("0.10.1", ""));
+fn tagged_on_head_needs_publishing() {
+    let repo = FakeRepo::default().on_head(&["tfhe-csprng-0.10.1"]).file(
+        "tfhe-csprng-0.10.1",
+        MANIFEST,
+        &manifest("0.10.1", ""),
+    );
     let report = crate_status(
         &csprng("0.10.1"),
         &tags(&[RELEASE_0_10_0, "tfhe-csprng-0.10.1"]),
@@ -95,10 +99,61 @@ fn tagged_needs_publishing() {
     )
     .unwrap();
 
-    assert_eq!(report.status, Status::Publish);
+    assert_eq!(report.status, Status::NeedsPublish);
     assert!(report.tag_exists);
+    assert!(!report.is_tagged_elsewhere());
     // Its own tag is the newest release that is not newer than the manifest.
     assert_eq!(report.baseline_tag.as_deref(), Some("tfhe-csprng-0.10.1"));
+}
+
+#[test]
+fn tagged_on_another_commit_is_not_to_publish_from_head() {
+    // HEAD declares the version of a tag that is on another commit, unchanged since or not.
+    for changed in [&[][..], &[SOURCE]] {
+        let repo = FakeRepo::default()
+            .change("tfhe-csprng-0.10.1", "tfhe-csprng", changed)
+            .file("tfhe-csprng-0.10.1", MANIFEST, &manifest("0.10.1", ""))
+            .file("HEAD", MANIFEST, &manifest("0.10.1", ""));
+        let report = crate_status(
+            &csprng("0.10.1"),
+            &tags(&[RELEASE_0_10_0, "tfhe-csprng-0.10.1"]),
+            &versions(&["0.10.0"]),
+            None,
+            &repo,
+        )
+        .unwrap();
+
+        assert_eq!(report.status, Status::NeedsTag, "{changed:?}");
+        assert!(report.tag_exists);
+        assert!(report.is_tagged_elsewhere());
+        assert_eq!(
+            report.why_not_ready(),
+            "its tag tfhe-csprng-0.10.1 is on another commit than HEAD"
+        );
+        assert_eq!(report.changed_files, changed);
+    }
+}
+
+#[test]
+fn tag_on_another_commit_does_not_excuse_a_bump_that_is_not_committed() {
+    let repo = FakeRepo::default()
+        .file("tfhe-csprng-0.10.1", MANIFEST, &manifest("0.10.1", ""))
+        .file("HEAD", MANIFEST, &manifest("0.10.0", ""));
+    let report = crate_status(
+        &csprng("0.10.1"),
+        &tags(&[RELEASE_0_10_0, "tfhe-csprng-0.10.1"]),
+        &versions(&["0.10.0"]),
+        None,
+        &repo,
+    )
+    .unwrap();
+
+    assert_eq!(report.status, Status::Mismatch);
+    assert_eq!(
+        report.detail,
+        "HEAD declares version 0.10.0, commit the bump before tagging"
+    );
+    assert!(!report.is_tagged_elsewhere());
 }
 
 #[test]
@@ -203,7 +258,7 @@ fn release_branch_sits_below_the_latest_release() {
     .unwrap();
 
     // 1.9.1 is out, yet 1.8.3 is ahead of everything released on the 1.8 line.
-    assert_eq!(report.status, Status::Tag);
+    assert_eq!(report.status, Status::NeedsTag);
     assert_eq!(report.published.as_deref(), Some("1.9.1"));
     // Compared to its own last dot release, not to the later release made on main.
     assert_eq!(report.baseline_tag.as_deref(), Some("tfhe-rs-1.8.2"));
@@ -222,7 +277,7 @@ fn prerelease_of_the_same_line_is_older() {
     )
     .unwrap();
 
-    assert_eq!(report.status, Status::Tag);
+    assert_eq!(report.status, Status::NeedsTag);
     // Ordered as semver does: alpha.10 is newer than alpha.9, unlike plain strings.
     assert_eq!(
         report.baseline_tag.as_deref(),
@@ -261,7 +316,7 @@ fn dev_dependencies_are_not_a_change() {
 
     // The manifest is out of the changes, the rest stays.
     assert_eq!(report.changed_files, [SOURCE]);
-    assert_eq!(report.status, Status::Bump);
+    assert_eq!(report.status, Status::NeedsBump);
 
     let repo = released_then(&[MANIFEST])
         .file(RELEASE_0_10_0, MANIFEST, &before)
@@ -276,7 +331,7 @@ fn dev_dependencies_are_not_a_change() {
     .unwrap();
 
     assert!(report.changed_files.is_empty());
-    assert_eq!(report.status, Status::Ok);
+    assert_eq!(report.status, Status::AlreadyPublished);
 }
 
 #[test]
@@ -312,7 +367,7 @@ fn dependencies_are_a_change() {
         .unwrap();
 
         assert_eq!(report.changed_files, [MANIFEST], "{before} -> {after}");
-        assert_eq!(report.status, Status::Bump, "{before} -> {after}");
+        assert_eq!(report.status, Status::NeedsBump, "{before} -> {after}");
     }
 }
 
@@ -344,7 +399,7 @@ fn formatting_of_the_manifest_is_not_a_change() {
     )
     .unwrap();
 
-    assert_eq!(report.status, Status::Ok);
+    assert_eq!(report.status, Status::AlreadyPublished);
 }
 
 #[test]
@@ -392,7 +447,7 @@ fn pull_request_is_not_judged_on_a_crate_it_does_not_touch() {
     assert_eq!(judge(None).status, Status::Mismatch);
 
     let report = judge(Some("HEAD^1"));
-    assert_eq!(report.status, Status::Ok);
+    assert_eq!(report.status, Status::AlreadyPublished);
     // The base replaces the last release as what the crate is compared to.
     assert_eq!(report.baseline_tag.as_deref(), Some("HEAD^1"));
     assert!(report.changed_files.is_empty());
@@ -407,17 +462,17 @@ fn release_branch_at_a_published_version_needs_a_bump_once_changed() {
     let published = versions(&["1.8.1", "1.8.2", "1.9.0"]);
 
     let untouched = crate_status(&tfhe, &all_tags, &published, None, &FakeRepo::default());
-    assert_eq!(untouched.unwrap().status, Status::Ok);
+    assert_eq!(untouched.unwrap().status, Status::AlreadyPublished);
 
     let repo = FakeRepo::default().change("tfhe-rs-1.8.2", "tfhe", &["tfhe/src/lib.rs"]);
     let report = crate_status(&tfhe, &all_tags, &published, None, &repo).unwrap();
-    assert_eq!(report.status, Status::Bump);
+    assert_eq!(report.status, Status::NeedsBump);
     assert_eq!(report.baseline_tag.as_deref(), Some("tfhe-rs-1.8.2"));
     assert_eq!(report.published.as_deref(), Some("1.9.0"));
 
     let repo = FakeRepo::default().change("HEAD^1", "tfhe", &["tfhe/src/lib.rs"]);
     let report = crate_status(&tfhe, &all_tags, &published, Some("HEAD^1"), &repo).unwrap();
-    assert_eq!(report.status, Status::Bump);
+    assert_eq!(report.status, Status::NeedsBump);
 }
 
 #[test]
@@ -432,7 +487,7 @@ fn pull_request_changing_a_published_version_needs_a_bump() {
     )
     .unwrap();
 
-    assert_eq!(report.status, Status::Bump);
+    assert_eq!(report.status, Status::NeedsBump);
     assert_eq!(report.changed_files, [SOURCE]);
 }
 
@@ -450,7 +505,7 @@ fn pull_request_changing_a_bumped_version_passes() {
     )
     .unwrap();
 
-    assert_eq!(report.status, Status::Tag);
+    assert_eq!(report.status, Status::NeedsTag);
 }
 
 #[test]
@@ -461,7 +516,7 @@ fn pull_request_adding_a_crate_is_judged() {
         .file("HEAD", MANIFEST, &manifest("0.1.0", ""));
     let report = crate_status(&csprng("0.1.0"), &[], &[], Some("HEAD^1"), &repo).unwrap();
 
-    assert_eq!(report.status, Status::Tag);
+    assert_eq!(report.status, Status::NeedsTag);
     assert_eq!(report.changed_files, [MANIFEST, SOURCE]);
     assert_eq!(report.published, None);
 }
@@ -471,7 +526,7 @@ fn never_released_crate_has_no_baseline() {
     let repo = FakeRepo::default().file("HEAD", MANIFEST, &manifest("0.1.0", ""));
     let report = crate_status(&csprng("0.1.0"), &[], &[], None, &repo).unwrap();
 
-    assert_eq!(report.status, Status::Tag);
+    assert_eq!(report.status, Status::NeedsTag);
     assert_eq!(report.baseline_tag, None);
     assert_eq!(report.published, None);
     assert!(report.changed_files.is_empty());
@@ -498,7 +553,7 @@ fn tags_of_other_crates_are_not_releases() {
     .unwrap();
 
     assert!(!report.tag_exists);
-    assert_eq!(report.status, Status::Tag);
+    assert_eq!(report.status, Status::NeedsTag);
     assert_eq!(
         report.baseline_tag.as_deref(),
         Some("tfhe-versionable-0.7.0")
@@ -520,7 +575,7 @@ fn main_crate_is_tagged_with_the_name_of_the_repository() {
     assert_eq!(report.tag, "tfhe-rs-1.9.0");
     assert!(!report.tag_exists);
     assert_eq!(report.baseline_tag.as_deref(), Some("tfhe-rs-1.8.2"));
-    assert_eq!(report.status, Status::Tag);
+    assert_eq!(report.status, Status::NeedsTag);
 }
 
 #[test]

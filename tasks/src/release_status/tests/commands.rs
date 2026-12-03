@@ -1,7 +1,7 @@
 use super::super::commands::check_release_tag;
 use super::super::{Error, Verdict};
-use super::testing::{FakeRegistry, manifest};
-use super::{args, registry, repo, run_on, workspace};
+use super::testing::{FakeRegistry, FakeRepo, manifest};
+use super::{args, registry, repo, run_on, tagged_repo, workspace};
 
 #[test]
 fn report_never_rejects() {
@@ -51,7 +51,7 @@ Nothing to do: every released crate is up to date on crates.io.
 #[test]
 fn crate_that_was_never_published_is_reported() {
     let registry = FakeRegistry::default().publish("tfhe", &["1.0.0"]);
-    let repo = repo().file(
+    let repo = repo().on_head(&["tfhe-csprng-0.10.0"]).file(
         "tfhe-csprng-0.10.0",
         "tfhe-csprng/Cargo.toml",
         &manifest("0.10.0", ""),
@@ -123,14 +123,9 @@ fn mermaid_graph_shows_every_released_crate() {
 
 #[test]
 fn release_gate_accepts_a_tagged_crate_that_is_not_published() {
-    let repo = repo().tags(&["tfhe-rs-1.0.0", "tfhe-rs-1.1.0"]).file(
-        "tfhe-rs-1.1.0",
-        "tfhe/Cargo.toml",
-        &manifest("1.1.0", ""),
-    );
     let (verdict, out) = run_on(
         &args(&["--release-gate", "tfhe-rs-1.1.0", "--crates", "tfhe"]),
-        &repo,
+        &tagged_repo(),
         &registry(),
     );
 
@@ -313,6 +308,352 @@ fn crates_released_together_share_their_tags() {
                 .to_owned()
         ))
     );
+}
+
+#[test]
+fn release_gate_without_a_tag_accepts_crates_that_are_released_or_tagged() {
+    // tfhe is tagged and not published, the other crates are released.
+    let (verdict, out) = run_on(&args(&["--release-gate"]), &tagged_repo(), &registry());
+
+    assert_eq!(verdict, Ok(Verdict::Accepted));
+    assert_eq!(
+        out,
+        "\
+crate                    manifest  crates.io  baseline                       changes  status
+tfhe-csprng              0.10.0    0.10.0     tfhe-csprng-0.10.0             0        OK
+tfhe-versionable-derive  0.8.2     0.8.2      tfhe-versionable-derive-0.8.2  0        OK
+tfhe                     1.1.0     1.0.0      tfhe-rs-1.1.0                  0        PUBLISH
+tfhe-versionable         0.8.2     0.8.2      tfhe-versionable-0.8.2         0        OK
+"
+    );
+
+    // Nothing is left to publish: a release run again once its crates are out is not stopped.
+    let registry = registry().publish("tfhe", &["1.0.0", "1.1.0"]);
+    let (verdict, out) = run_on(&args(&["--release-gate"]), &tagged_repo(), &registry);
+    assert_eq!(verdict, Ok(Verdict::Accepted));
+    assert!(!out.contains("PUBLISH"), "{out}");
+}
+
+#[test]
+fn release_gate_without_a_tag_rejects_what_is_neither_released_nor_tagged() {
+    let gate = args(&["--release-gate"]);
+    let csprng_changed = |repo: FakeRepo| {
+        repo.change(
+            "tfhe-csprng-0.10.0",
+            "tfhe-csprng",
+            &["tfhe-csprng/src/lib.rs"],
+        )
+    };
+
+    // tfhe is bumped and not tagged.
+    let (verdict, out) = run_on(&gate, &repo(), &registry());
+    assert_eq!(verdict, Ok(Verdict::Rejected));
+    assert!(
+        out.ends_with("\n\ntfhe is not ready to release: no tag names this version\n"),
+        "{out}"
+    );
+
+    // tfhe is tagged, tfhe-csprng changed after its release without a bump.
+    let (verdict, out) = run_on(&gate, &csprng_changed(tagged_repo()), &registry());
+    assert_eq!(verdict, Ok(Verdict::Rejected));
+    assert!(
+        out.ends_with(
+            "\n\ntfhe-csprng is not ready to release: this version is already on crates.io \
+            and the crate changed since\n"
+        ),
+        "{out}"
+    );
+
+    // Both at once: every crate in the way is told, in the order of the report.
+    let (verdict, out) = run_on(&gate, &csprng_changed(repo()), &registry());
+    assert_eq!(verdict, Ok(Verdict::Rejected));
+    assert!(
+        out.ends_with(
+            "\n\ntfhe-csprng is not ready to release: this version is already on crates.io \
+            and the crate changed since\n\
+            tfhe is not ready to release: no tag names this version\n"
+        ),
+        "{out}"
+    );
+
+    // 1.1.1 is out, and the manifest of tfhe declares a 1.1.0 that is not.
+    let ahead = registry().publish("tfhe", &["1.0.0", "1.1.1"]);
+    let (verdict, out) = run_on(&gate, &tagged_repo(), &ahead);
+    assert_eq!(verdict, Ok(Verdict::Rejected));
+    assert!(
+        out.ends_with(
+            "\n\ntfhe is not ready to release: manifest version is behind crates.io (1.1.1)\n"
+        ),
+        "{out}"
+    );
+}
+
+#[test]
+fn tag_on_another_commit_does_not_make_head_ready_to_publish() {
+    // The tag of tfhe 1.1.0 exists, on another commit than HEAD.
+    let repo = tagged_repo().on_head(&[]);
+    let (verdict, out) = run_on(&args(&["--release-gate"]), &repo, &registry());
+
+    assert_eq!(verdict, Ok(Verdict::Rejected));
+    assert_eq!(
+        out,
+        "\
+crate                    manifest  crates.io  baseline                       changes  status
+tfhe-csprng              0.10.0    0.10.0     tfhe-csprng-0.10.0             0        OK
+tfhe-versionable-derive  0.8.2     0.8.2      tfhe-versionable-derive-0.8.2  0        OK
+tfhe                     1.1.0     1.0.0      tfhe-rs-1.1.0                  0        TAG
+tfhe-versionable         0.8.2     0.8.2      tfhe-versionable-0.8.2         0        OK
+
+tfhe is not ready to release: its tag tfhe-rs-1.1.0 is on another commit than HEAD
+"
+    );
+
+    // A release of tfhe alone publishes HEAD as well.
+    let (verdict, out) = run_on(
+        &args(&["--release-gate", "tfhe-rs-1.1.0", "--crates", "tfhe"]),
+        &repo,
+        &registry(),
+    );
+    assert_eq!(verdict, Ok(Verdict::Rejected));
+    assert!(
+        out.ends_with(
+            "\n\ntfhe is not ready to release from tfhe-rs-1.1.0: its tag tfhe-rs-1.1.0 is on \
+            another commit than HEAD\n"
+        ),
+        "{out}"
+    );
+
+    // The report tells where the release is to make from, not to tag HEAD.
+    let (verdict, out) = run_on(&args(&[]), &repo, &registry());
+    assert_eq!(verdict, Ok(Verdict::Accepted));
+    assert!(
+        out.ends_with(
+            "\n\nTagged on another commit than HEAD, release these from their tag in this \
+            order:\n  tfhe from tag tfhe-rs-1.1.0\n"
+        ),
+        "{out}"
+    );
+    assert!(!out.contains("git tag"), "{out}");
+}
+
+#[test]
+fn release_gate_only_judges_the_selected_crates() {
+    // tfhe is bumped and not tagged.
+    let (verdict, out) = run_on(
+        &args(&["--release-gate", "--crates", "tfhe-csprng"]),
+        &repo(),
+        &registry(),
+    );
+
+    assert_eq!(verdict, Ok(Verdict::Accepted));
+    assert!(!out.contains("not ready"), "{out}");
+}
+
+#[test]
+fn release_gate_does_not_need_a_published_dependency_to_be_selected() {
+    // tfhe depends on tfhe-csprng 0.10.0, which is on crates.io.
+    let only_tfhe = args(&["--release-gate", "--crates", "tfhe"]);
+    let (verdict, out) = run_on(&only_tfhe, &tagged_repo(), &registry());
+
+    assert_eq!(verdict, Ok(Verdict::Accepted));
+    assert_eq!(
+        out,
+        "\
+crate  manifest  crates.io  baseline       changes  status
+tfhe   1.1.0     1.0.0      tfhe-rs-1.1.0  0        PUBLISH
+"
+    );
+
+    // Being on crates.io is all that is asked of it: it is only judged when selected.
+    let repo = tagged_repo().change(
+        "tfhe-csprng-0.10.0",
+        "tfhe-csprng",
+        &["tfhe-csprng/src/lib.rs"],
+    );
+    let (verdict, _) = run_on(&only_tfhe, &repo, &registry());
+    assert_eq!(verdict, Ok(Verdict::Accepted));
+}
+
+#[test]
+fn release_gate_needs_a_dependency_that_is_not_published_to_be_selected() {
+    // tfhe-csprng 0.10.0 is not on crates.io, and tagged.
+    let registry = FakeRegistry::default().publish("tfhe", &["1.0.0"]);
+    let tagged = tagged_repo().file(
+        "tfhe-csprng-0.10.0",
+        "tfhe-csprng/Cargo.toml",
+        &manifest("0.10.0", ""),
+    );
+    let ready = tagged.on_head(&["tfhe-rs-1.1.0", "tfhe-csprng-0.10.0"]);
+
+    let (verdict, out) = run_on(
+        &args(&["--release-gate", "--crates", "tfhe"]),
+        &ready,
+        &registry,
+    );
+    assert_eq!(verdict, Ok(Verdict::Rejected));
+    assert_eq!(
+        out,
+        "\
+crate  manifest  crates.io  baseline       changes  status
+tfhe   1.1.0     1.0.0      tfhe-rs-1.1.0  0        PUBLISH
+
+tfhe is not ready to release: needs tfhe-csprng 0.10.0 on crates.io or released along with it
+"
+    );
+
+    // The same goes for a release that is told its tag.
+    let (verdict, out) = run_on(
+        &args(&["--release-gate", "tfhe-rs-1.1.0", "--crates", "tfhe"]),
+        &ready,
+        &registry,
+    );
+    assert_eq!(verdict, Ok(Verdict::Rejected));
+    assert!(
+        out.ends_with(
+            "\n\ntfhe is not ready to release from tfhe-rs-1.1.0: needs tfhe-csprng 0.10.0 on \
+            crates.io or released along with it\n"
+        ),
+        "{out}"
+    );
+
+    // Selected as well, it is published before tfhe.
+    let both = args(&["--release-gate", "--crates", "tfhe", "tfhe-csprng"]);
+    let (verdict, out) = run_on(&both, &ready, &registry);
+    assert_eq!(verdict, Ok(Verdict::Accepted));
+    assert_eq!(
+        out,
+        "\
+crate        manifest  crates.io  baseline            changes  status
+tfhe-csprng  0.10.0    -          tfhe-csprng-0.10.0  0        PUBLISH
+tfhe         1.1.0     1.0.0      tfhe-rs-1.1.0       0        PUBLISH
+"
+    );
+
+    // Selected and not ready, it is what stops the release: tfhe is not told about it.
+    let not_ready = ready.on_head(&["tfhe-rs-1.1.0"]).file(
+        "HEAD",
+        "tfhe-csprng/Cargo.toml",
+        &manifest("0.10.0", ""),
+    );
+    let (verdict, out) = run_on(&both, &not_ready, &registry);
+    assert_eq!(verdict, Ok(Verdict::Rejected));
+    assert!(
+        out.ends_with(
+            "PUBLISH\n\ntfhe-csprng is not ready to release: its tag tfhe-csprng-0.10.0 is on \
+            another commit than HEAD\n"
+        ),
+        "{out}"
+    );
+}
+
+#[test]
+fn release_gate_asks_crates_io_about_the_dependencies_that_are_not_selected() {
+    let registry = registry().unreachable("tfhe-csprng");
+    let (verdict, out) = run_on(
+        &args(&["--release-gate", "--crates", "tfhe"]),
+        &tagged_repo(),
+        &registry,
+    );
+
+    let error = verdict.unwrap_err();
+    assert!(matches!(error, Error::Registry(_)), "{error:?}");
+    assert!(out.is_empty());
+
+    // A report of tfhe has no use for them.
+    let (verdict, _) = run_on(&args(&["--crates", "tfhe"]), &tagged_repo(), &registry);
+    assert_eq!(verdict, Ok(Verdict::Accepted));
+}
+
+#[test]
+fn release_gate_from_a_tag_checks_every_crate_against_it_without_a_selection() {
+    // A tag names one crate, or the ones sharing it.
+    let (verdict, _) = run_on(
+        &args(&["--release-gate", "tfhe-rs-1.1.0"]),
+        &tagged_repo(),
+        &registry(),
+    );
+
+    assert_eq!(
+        verdict,
+        Err(Error::Fatal(
+            "tfhe-rs-1.1.0 does not release tfhe-csprng, expected tfhe-csprng-0.10.0".to_owned()
+        ))
+    );
+}
+
+#[test]
+fn release_gate_without_a_tag_lists_the_changed_files_on_demand() {
+    // tfhe-csprng changed after its release without a bump.
+    let repo = tagged_repo().change(
+        "tfhe-csprng-0.10.0",
+        "tfhe-csprng",
+        &["tfhe-csprng/src/lib.rs"],
+    );
+    let (verdict, out) = run_on(&args(&["--files", "--release-gate"]), &repo, &registry());
+
+    assert_eq!(verdict, Ok(Verdict::Rejected));
+    assert!(
+        out.ends_with(
+            "\n\nChanged without a version bump:\n  \
+            tfhe-csprng: 1 changed file(s) since tfhe-csprng-0.10.0, bump tfhe-csprng/Cargo.toml\n      \
+            tfhe-csprng/src/lib.rs\n\n\
+            tfhe-csprng is not ready to release: this version is already on crates.io and the \
+            crate changed since\n"
+        ),
+        "{out}"
+    );
+
+    let (_, out) = run_on(&args(&["--release-gate"]), &repo, &registry());
+    assert!(!out.contains("tfhe-csprng/src/lib.rs"), "{out}");
+}
+
+#[test]
+fn release_gate_without_a_tag_prints_the_reports_as_json_on_demand() {
+    // tfhe is bumped and not tagged.
+    let (verdict, out) = run_on(&args(&["--json", "--release-gate"]), &repo(), &registry());
+
+    // The verdict is the one of the gate, the reports are all that is printed.
+    assert_eq!(verdict, Ok(Verdict::Rejected));
+    let reports: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(reports.as_array().unwrap().len(), 4);
+    assert_eq!(reports[2]["crate"], "tfhe");
+    assert_eq!(reports[2]["status"], "TAG");
+}
+
+#[test]
+fn release_gate_needs_the_release_tags() {
+    // What a shallow clone looks like: every crate passes for never released. With all of them
+    // on crates.io, tfhe-csprng passes for unchanged although it is not.
+    let registry = registry().publish("tfhe", &["1.0.0", "1.1.0"]);
+    let repo = repo().tags(&[]).change(
+        "tfhe-csprng-0.10.0",
+        "tfhe-csprng",
+        &["tfhe-csprng/src/lib.rs"],
+    );
+    let (verdict, out) = run_on(&args(&["--release-gate"]), &repo, &registry);
+
+    let error = verdict.unwrap_err();
+    assert!(matches!(error, Error::Fatal(_)), "{error:?}");
+    assert_eq!(error.exit_code(), 1);
+    assert!(out.is_empty());
+}
+
+#[test]
+fn release_in_progress_does_not_stop_the_other_commits() {
+    // What main and the pull requests see while tfhe 1.1.0 is released from its tag: they are
+    // past the tagged commit, and one of them changes tfhe.
+    let repo = tagged_repo()
+        .on_head(&[])
+        .change("HEAD^1", "tfhe", &["tfhe/src/lib.rs"]);
+
+    // The version is still to release, which the dry run of a publication starts from.
+    let (verdict, out) = run_on(&args(&["--to-release"]), &repo, &registry());
+    assert_eq!(verdict, Ok(Verdict::Accepted));
+    assert_eq!(out, "tfhe\n");
+
+    // And the bump the pull request gate asks for is made.
+    let (verdict, _) = run_on(&args(&["--pr-gate", "HEAD^1"]), &repo, &registry());
+    assert_eq!(verdict, Ok(Verdict::Accepted));
 }
 
 #[test]

@@ -11,13 +11,14 @@ use std::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     /// The manifest version is on crates.io and the crate did not change since.
-    Ok,
+    AlreadyPublished,
     /// The manifest version is on crates.io and the crate changed since.
-    Bump,
-    /// The manifest version is not on crates.io and no tag names it.
-    Tag,
-    /// The manifest version is tagged and not on crates.io.
-    Publish,
+    NeedsBump,
+    /// The manifest version is not on crates.io and its tag is not on HEAD: there is none, or it
+    /// is on another commit.
+    NeedsTag,
+    /// The manifest version is not on crates.io and its tag is on HEAD.
+    NeedsPublish,
     /// The manifest, the tags and crates.io contradict each other, the report has the detail.
     Mismatch,
 }
@@ -25,21 +26,11 @@ pub enum Status {
 impl Status {
     pub fn as_str(self) -> &'static str {
         match self {
-            Status::Ok => "OK",
-            Status::Bump => "BUMP",
-            Status::Tag => "TAG",
-            Status::Publish => "PUBLISH",
+            Status::AlreadyPublished => "OK",
+            Status::NeedsBump => "BUMP",
+            Status::NeedsTag => "TAG",
+            Status::NeedsPublish => "PUBLISH",
             Status::Mismatch => "MISMATCH",
-        }
-    }
-
-    /// Why a status other than PUBLISH stops a release, MISMATCH carries its own detail.
-    pub fn why_not_ready(self) -> &'static str {
-        match self {
-            Status::Ok => "this version is already on crates.io",
-            Status::Bump => "this version is already on crates.io and the crate changed since",
-            Status::Tag => "no tag names this version",
-            Status::Publish | Status::Mismatch => "",
         }
     }
 
@@ -47,8 +38,8 @@ impl Status {
     /// is not on crates.io.
     pub fn awaits_release(self) -> bool {
         match self {
-            Status::Bump | Status::Tag | Status::Publish => true,
-            Status::Ok | Status::Mismatch => false,
+            Status::NeedsBump | Status::NeedsTag | Status::NeedsPublish => true,
+            Status::AlreadyPublished | Status::Mismatch => false,
         }
     }
 }
@@ -79,6 +70,7 @@ pub struct Report {
     pub baseline_tag: Option<String>,
     /// Tag a release of `version` is made from.
     pub tag: String,
+    /// Whether the repository has `tag`, on HEAD or on another commit.
     pub tag_exists: bool,
     pub manifest: String,
     /// Files of the crate that differ from `baseline_tag`.
@@ -88,6 +80,31 @@ pub struct Report {
     pub detail: String,
     /// Released crates this one depends on.
     pub dependencies: Vec<String>,
+}
+
+impl Report {
+    /// Whether the version is tagged on another commit than HEAD, which is then not the commit
+    /// to release it from.
+    pub fn is_tagged_elsewhere(&self) -> bool {
+        self.status == Status::NeedsTag && self.tag_exists
+    }
+
+    /// Why the crate is not ready for a release whose gate rejects it.
+    pub fn why_not_ready(&self) -> String {
+        match self.status {
+            Status::AlreadyPublished => "this version is already on crates.io".to_owned(),
+            Status::NeedsBump => {
+                "this version is already on crates.io and the crate changed since".to_owned()
+            }
+            Status::NeedsTag if self.tag_exists => {
+                format!("its tag {} is on another commit than HEAD", self.tag)
+            }
+            Status::NeedsTag => "no tag names this version".to_owned(),
+            // Ready: no release rejects it.
+            Status::NeedsPublish => String::new(),
+            Status::Mismatch => self.detail.clone(),
+        }
+    }
 }
 
 /// Judge `krate` from the `tags` of the repository and the versions `published` on crates.io.
@@ -145,12 +162,12 @@ pub fn crate_status(
 
     let (status, detail) = if base.is_some() && changed.is_empty() {
         // A crate the pull request does not touch is never its problem.
-        (Status::Ok, String::new())
+        (Status::AlreadyPublished, String::new())
     } else if published.contains(version) {
         let status = if changed.is_empty() {
-            Status::Ok
+            Status::AlreadyPublished
         } else {
-            Status::Bump
+            Status::NeedsBump
         };
         (status, String::new())
     } else if let Some(line_latest) =
@@ -162,43 +179,20 @@ pub fn crate_status(
         )
     } else if tag_exists {
         match declared_version(vcs, &tag, &krate.manifest)? {
-            Some(at_tag) => {
-                if at_tag == version.to_string() {
-                    (Status::Publish, String::new())
-                } else {
-                    (
-                        Status::Mismatch,
-                        format!("tag {tag} points at a commit declaring version {at_tag}"),
-                    )
-                }
-            }
+            Some(at_tag) if at_tag != version.to_string() => (
+                Status::Mismatch,
+                format!("tag {tag} points at a commit declaring version {at_tag}"),
+            ),
             None => (
                 Status::Mismatch,
                 format!("tag {tag} points at a commit without {}", krate.manifest),
             ),
+            // A release publishes HEAD: the tag names what is published only when it is on it.
+            Some(_) if vcs.is_on_head(&tag)? => (Status::NeedsPublish, String::new()),
+            Some(_) => awaiting_its_tag(vcs, krate)?,
         }
     } else {
-        // The version is read from the working tree but the tag would land on HEAD, so an
-        // uncommitted bump would tag the version it replaces.
-        match declared_version(vcs, "HEAD", &krate.manifest)? {
-            Some(at_head) => {
-                if at_head == version.to_string() {
-                    (Status::Tag, String::new())
-                } else {
-                    (
-                        Status::Mismatch,
-                        format!("HEAD declares version {at_head}, commit the bump before tagging"),
-                    )
-                }
-            }
-            None => (
-                Status::Mismatch,
-                format!(
-                    "HEAD has no {}, commit the crate before tagging",
-                    krate.manifest
-                ),
-            ),
-        }
+        awaiting_its_tag(vcs, krate)?
     };
 
     Ok(Report {
@@ -213,6 +207,26 @@ pub fn crate_status(
         status,
         detail,
         dependencies: krate.dependencies.clone(),
+    })
+}
+
+/// The verdict on a crate whose version is not on crates.io and whose tag is not on HEAD.
+fn awaiting_its_tag(vcs: &dyn Vcs, krate: &ReleaseCrate) -> Result<(Status, String), Error> {
+    // The version is read from the working tree but the tag would land on HEAD, so an
+    // uncommitted bump would tag the version it replaces.
+    Ok(match declared_version(vcs, "HEAD", &krate.manifest)? {
+        Some(at_head) if at_head == krate.version.to_string() => (Status::NeedsTag, String::new()),
+        Some(at_head) => (
+            Status::Mismatch,
+            format!("HEAD declares version {at_head}, commit the bump before tagging"),
+        ),
+        None => (
+            Status::Mismatch,
+            format!(
+                "HEAD has no {}, commit the crate before tagging",
+                krate.manifest
+            ),
+        ),
     })
 }
 

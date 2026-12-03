@@ -2,7 +2,7 @@
 //! two blocks.
 
 use super::status::{Report, Status};
-use super::workspace::Workspace;
+use super::workspace::{ReleaseCrate, Workspace};
 use std::collections::BTreeSet;
 
 pub(super) const MERMAID_HEADER: &str = "---
@@ -72,10 +72,10 @@ pub fn actions(reports: &[Report], show_files: bool, brief: bool) -> Vec<String>
         lines.push(format!("!! {}: {}", report.name, report.detail));
     }
 
-    if having(Status::Bump).next().is_some() {
+    if having(Status::NeedsBump).next().is_some() {
         lines.push(String::new());
         lines.push("Changed without a version bump:".to_owned());
-        for report in having(Status::Bump) {
+        for report in having(Status::NeedsBump) {
             lines.push(format!(
                 "  {}: {} changed file(s) since {}, bump {}",
                 report.name,
@@ -95,10 +95,11 @@ pub fn actions(reports: &[Report], show_files: bool, brief: bool) -> Vec<String>
         return lines;
     }
 
-    if having(Status::Tag).next().is_some() {
+    let not_tagged = || having(Status::NeedsTag).filter(|report| !report.is_tagged_elsewhere());
+    if not_tagged().next().is_some() {
         lines.push(String::new());
         lines.push("Bumped but not tagged, create the tags in this order:".to_owned());
-        for report in having(Status::Tag) {
+        for report in not_tagged() {
             let tag = &report.tag;
             lines.push(format!(
                 "  git tag -s -a -m \"{} {} release\" {tag} && git push origin tag {tag}",
@@ -107,19 +108,32 @@ pub fn actions(reports: &[Report], show_files: bool, brief: bool) -> Vec<String>
         }
     }
 
-    if having(Status::Publish).next().is_some() {
+    let tagged_elsewhere =
+        || having(Status::NeedsTag).filter(|report| report.is_tagged_elsewhere());
+    if tagged_elsewhere().next().is_some() {
         lines.push(String::new());
-        lines.push("Tagged but not on crates.io, release these in this order:".to_owned());
-        for report in having(Status::Publish) {
+        lines.push(
+            "Tagged on another commit than HEAD, release these from their tag in this order:"
+                .to_owned(),
+        );
+        for report in tagged_elsewhere() {
             lines.push(format!("  {} from tag {}", report.name, report.tag));
         }
     }
 
-    let pending: BTreeSet<&str> = having(Status::Tag)
-        .chain(having(Status::Publish))
+    if having(Status::NeedsPublish).next().is_some() {
+        lines.push(String::new());
+        lines.push("Tagged but not on crates.io, release these in this order:".to_owned());
+        for report in having(Status::NeedsPublish) {
+            lines.push(format!("  {} from tag {}", report.name, report.tag));
+        }
+    }
+
+    let pending: BTreeSet<&str> = having(Status::NeedsTag)
+        .chain(having(Status::NeedsPublish))
         .map(|report| report.name.as_str())
         .collect();
-    for report in having(Status::Tag).chain(having(Status::Publish)) {
+    for report in having(Status::NeedsTag).chain(having(Status::NeedsPublish)) {
         let blockers: Vec<&str> = report
             .dependencies
             .iter()
@@ -137,21 +151,43 @@ pub fn actions(reports: &[Report], show_files: bool, brief: bool) -> Vec<String>
         }
     }
 
-    if reports.iter().all(|report| report.status == Status::Ok) {
+    if reports
+        .iter()
+        .all(|report| report.status == Status::AlreadyPublished)
+    {
         lines.push(String::new());
         lines.push("Nothing to do: every released crate is up to date on crates.io.".to_owned());
     }
     lines
 }
 
-/// Why `report` stops a release made from `tag`.
-pub fn not_ready(report: &Report, tag: &str) -> String {
-    let why = if report.detail.is_empty() {
-        report.status.why_not_ready()
-    } else {
-        &report.detail
-    };
-    format!("{} is not ready to release from {tag}: {why}", report.name)
+/// Each crate of `rejected` with why it stops the release, which is made from `tag` when there is
+/// one.
+pub fn not_ready(rejected: &[(&Report, String)], tag: Option<&str>) -> Vec<String> {
+    let from = tag.map(|tag| format!(" from {tag}")).unwrap_or_default();
+    let mut lines = Vec::new();
+    if !rejected.is_empty() {
+        lines.push(String::new());
+    }
+    for (report, why) in rejected {
+        lines.push(format!(
+            "{} is not ready to release{from}: {why}",
+            report.name
+        ));
+    }
+    lines
+}
+
+/// Why a crate depending on the crates of `unavailable` is not ready to release.
+pub fn needs(unavailable: &[&ReleaseCrate]) -> String {
+    let dependencies: Vec<String> = unavailable
+        .iter()
+        .map(|dependency| format!("{} {}", dependency.name, dependency.version))
+        .collect();
+    format!(
+        "needs {} on crates.io or released along with it",
+        dependencies.join(", ")
+    )
 }
 
 /// The dependencies between the released crates as a Mermaid flowchart, a crate below the crates

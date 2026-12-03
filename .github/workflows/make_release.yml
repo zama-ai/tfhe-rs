@@ -1,0 +1,42 @@
+# Release the crates published from this repository
+name: make_release
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Dry-run"
+        type: boolean
+        default: true
+
+permissions: {}
+
+# zizmor: ignore[concurrency-limits] only Zama organization members can trigger this workflow
+
+jobs:
+  verify-triggering-actor:
+    name: make_release/verify-triggering-actor
+    # Releases are made from tags only. Every other job needs this one, directly or not, to be
+    # skipped with it on any other ref; one whose `if` calls always() has to check the ref too.
+    if: startsWith(github.ref, 'refs/tags/')
+    uses: ./.github/workflows/verify_triggering_actor.yml
+    secrets:
+      ALLOWED_TEAM: ${{ secrets.RELEASE_TEAM }}
+      READ_ORG_TOKEN: ${{ secrets.READ_ORG_TOKEN }}
+
+  check-release-ready:
+    environment: release
+    name: make_release/check-release-ready
+    needs: verify-triggering-actor
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The release tags tell which crates changed since their release
+          fetch-depth: 0
+          persist-credentials: "false"
+          token: ${{ secrets.REPO_CHECKOUT_TOKEN }}
+
+      - name: Check every crate is released or ready to be
+        run: make check_release_all_ready
