@@ -1,7 +1,7 @@
-use crate::integer::block_decomposition::{BlockDecomposer, DecomposableInto};
+use crate::integer::block_decomposition::BlockDecomposer;
 use crate::integer::ciphertext::IntegerRadixCiphertext;
 use crate::integer::server_key::CheckError;
-use crate::integer::ServerKey;
+use crate::integer::{RadixScalar, ServerKey};
 use crate::shortint::ciphertext::{Degree, MaxDegree};
 use crate::shortint::{CarryModulus, MessageModulus};
 
@@ -37,7 +37,7 @@ impl ServerKey {
     /// ```
     pub fn unchecked_scalar_add<T, C>(&self, ct: &C, scalar: T) -> C
     where
-        T: DecomposableInto<u8>,
+        T: RadixScalar<Clear = C::Clear>,
         C: IntegerRadixCiphertext,
     {
         let mut result = ct.clone();
@@ -53,13 +53,25 @@ impl ServerKey {
     /// The result is assigned to the `ct_left` ciphertext.
     pub fn unchecked_scalar_add_assign<T, C>(&self, ct: &mut C, scalar: T)
     where
-        T: DecomposableInto<u8>,
+        T: RadixScalar<Clear = C::Clear>,
         C: IntegerRadixCiphertext,
     {
-        let bits_in_message = self.key.message_modulus.0.ilog2();
-        let decomposer =
-            BlockDecomposer::with_early_stop_at_zero(scalar, bits_in_message).iter_as::<u8>();
-        for (ciphertext_block, scalar_block) in ct.blocks_mut().iter_mut().zip(decomposer) {
+        let scalar_blocks = BlockDecomposer::with_block_count(
+            scalar.into_clear(),
+            self.key.message_modulus.0.ilog2(),
+            ct.blocks().len(),
+        )
+        .stop_at_zero()
+        .iter_as::<u8>();
+        self.unchecked_add_assign_scalar_blocks(ct, scalar_blocks);
+    }
+
+    pub(in crate::integer::server_key) fn unchecked_add_assign_scalar_blocks(
+        &self,
+        ct: &mut impl IntegerRadixCiphertext,
+        scalar_blocks: impl Iterator<Item = u8>,
+    ) {
+        for (ciphertext_block, scalar_block) in ct.blocks_mut().iter_mut().zip(scalar_blocks) {
             self.key
                 .unchecked_scalar_add_assign(ciphertext_block, scalar_block);
         }
@@ -78,7 +90,7 @@ impl ServerKey {
     /// let (cks, sks) = gen_keys_radix(PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128, size);
     ///
     /// let msg = 2u64;
-    /// let scalar = 40;
+    /// let scalar = 40u64;
     ///
     /// // Encrypt two messages:
     /// let ct1 = cks.encrypt(msg);
@@ -88,32 +100,29 @@ impl ServerKey {
     /// ```
     pub fn is_scalar_add_possible<T, C>(&self, ct: &C, scalar: T) -> Result<(), CheckError>
     where
-        T: DecomposableInto<u8>,
+        T: RadixScalar<Clear = C::Clear>,
         C: IntegerRadixCiphertext,
     {
         let block_metadata_iter = ct
             .blocks()
             .iter()
             .map(|b| (b.degree, b.message_modulus, b.carry_modulus));
-        self.is_scalar_add_possible_impl(block_metadata_iter, scalar)
+        let scalar_blocks = BlockDecomposer::with_block_count(
+            scalar.into_clear(),
+            self.key.message_modulus.0.ilog2(),
+            ct.blocks().len(),
+        )
+        .iter_as::<u8>();
+        Self::is_scalar_add_possible_impl(block_metadata_iter, scalar_blocks)
     }
 
-    pub(crate) fn is_scalar_add_possible_impl<T, Iter>(
-        &self,
-        block_metadata: Iter,
-        scalar: T,
-    ) -> Result<(), CheckError>
-    where
-        T: DecomposableInto<u8>,
-        Iter: Iterator<Item = (Degree, MessageModulus, CarryModulus)>,
-    {
-        let bits_in_message = self.key.message_modulus.0.ilog2();
-        let decomposer =
-            BlockDecomposer::with_early_stop_at_zero(scalar, bits_in_message).iter_as::<u8>();
-
+    pub(in crate::integer::server_key) fn is_scalar_add_possible_impl(
+        block_metadata: impl Iterator<Item = (Degree, MessageModulus, CarryModulus)>,
+        scalar_blocks: impl Iterator<Item = u8>,
+    ) -> Result<(), CheckError> {
         // Assumes message_modulus and carry_modulus matches between pairs of block
         let mut preceding_block_carry = Degree::new(0);
-        for (block_metadata, scalar_block_value) in block_metadata.zip(decomposer) {
+        for (block_metadata, scalar_block_value) in block_metadata.zip(scalar_blocks) {
             let (block_degree, block_msg_mod, block_carry_mod) = block_metadata;
             let degree_after_add = block_degree + Degree::new(u64::from(scalar_block_value));
 

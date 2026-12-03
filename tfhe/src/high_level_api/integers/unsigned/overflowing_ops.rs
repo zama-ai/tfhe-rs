@@ -1,11 +1,11 @@
-use crate::core_crypto::prelude::UnsignedNumeric;
 use crate::high_level_api::global_state;
 use crate::high_level_api::integers::FheUintId;
 use crate::high_level_api::keys::InternalServerKey;
 use crate::high_level_api::re_randomization::ReRandomizationMetadata;
-use crate::integer::block_decomposition::DecomposableInto;
-use crate::prelude::{CastInto, OverflowingAdd, OverflowingMul, OverflowingNeg, OverflowingSub};
+use crate::integer::RadixScalar;
+use crate::prelude::{OverflowingAdd, OverflowingMul, OverflowingNeg, OverflowingSub};
 use crate::{FheBool, FheUint};
+use num_bigint::BigUint;
 
 #[cfg(feature = "hpu")]
 use crate::integer::hpu::ciphertext::HpuRadixCiphertext;
@@ -158,7 +158,7 @@ where
 impl<Id, Clear> OverflowingAdd<Clear> for &FheUint<Id>
 where
     Id: FheUintId,
-    Clear: UnsignedNumeric + DecomposableInto<u8> + CastInto<u64>,
+    Clear: RadixScalar<Clear = BigUint>,
 {
     type Output = FheUint<Id>;
 
@@ -229,11 +229,9 @@ where
             }
             #[cfg(feature = "hpu")]
             InternalServerKey::Hpu(device) => {
+                let imm_rhs = u128::try_from(other.into_clear())
+                    .expect("FheUint::overflowing_add requires the HPU scalar to fit in u128");
                 let hpu_lhs = self.ciphertext.on_hpu(device);
-                let imm_rhs = {
-                    let as_u64: u64 = other.cast_into();
-                    u128::from(as_u64)
-                };
 
                 let opcode = hpu_asm::IOpcode::from(hpu_asm::StaticIOp::OvfAdds);
                 let mut hpu_result = HpuRadixCiphertext::exec(
@@ -265,7 +263,7 @@ where
 impl<Id, Clear> OverflowingAdd<Clear> for FheUint<Id>
 where
     Id: FheUintId,
-    Clear: UnsignedNumeric + DecomposableInto<u8> + CastInto<u64>,
+    Clear: RadixScalar<Clear = BigUint>,
 {
     type Output = Self;
 
@@ -302,7 +300,7 @@ where
 impl<Id, Clear> OverflowingAdd<&FheUint<Id>> for Clear
 where
     Id: FheUintId,
-    Clear: UnsignedNumeric + DecomposableInto<u8> + CastInto<u64>,
+    Clear: RadixScalar<Clear = BigUint>,
 {
     type Output = FheUint<Id>;
 
@@ -484,7 +482,7 @@ where
 impl<Id, Clear> OverflowingSub<Clear> for &FheUint<Id>
 where
     Id: FheUintId,
-    Clear: UnsignedNumeric + DecomposableInto<u8> + std::ops::Not<Output = Clear> + CastInto<u64>,
+    Clear: RadixScalar<Clear = BigUint>,
 {
     type Output = FheUint<Id>;
 
@@ -538,11 +536,9 @@ where
             }
             #[cfg(feature = "hpu")]
             InternalServerKey::Hpu(device) => {
+                let imm_rhs = u128::try_from(other.into_clear())
+                    .expect("FheUint::overflowing_sub requires the HPU scalar to fit in u128");
                 let hpu_lhs = self.ciphertext.on_hpu(device);
-                let imm_rhs = {
-                    let as_u64: u64 = other.cast_into();
-                    u128::from(as_u64)
-                };
 
                 let opcode = hpu_asm::IOpcode::from(hpu_asm::StaticIOp::OvfSubs);
                 let mut hpu_result = HpuRadixCiphertext::exec(
@@ -574,7 +570,7 @@ where
 impl<Id, Clear> OverflowingSub<Clear> for FheUint<Id>
 where
     Id: FheUintId,
-    Clear: UnsignedNumeric + DecomposableInto<u8> + std::ops::Not<Output = Clear> + CastInto<u64>,
+    Clear: RadixScalar<Clear = BigUint>,
 {
     type Output = Self;
 

@@ -1,7 +1,6 @@
 use crate::core_crypto::gpu::vec::CudaVec;
 use crate::core_crypto::gpu::CudaStreams;
-use crate::core_crypto::prelude::SignedNumeric;
-use crate::integer::block_decomposition::{BlockDecomposer, DecomposableInto};
+use crate::integer::block_decomposition::{BlockDecomposer, BlockDecompositionInput};
 use crate::integer::gpu::ciphertext::boolean_value::CudaBooleanBlock;
 use crate::integer::gpu::ciphertext::{
     CudaIntegerRadixCiphertext, CudaSignedRadixCiphertext, CudaUnsignedRadixCiphertext,
@@ -14,8 +13,9 @@ use crate::integer::gpu::{
 };
 use crate::integer::server_key::radix_parallel::scalar_add::ScalarOverflowFlagSource;
 use crate::integer::server_key::radix_parallel::OutputFlag;
-use crate::prelude::CastInto;
+use crate::integer::RadixScalar;
 use crate::shortint::ciphertext::NoiseLevel;
+use num_bigint::{BigInt, BigUint};
 
 impl CudaServerKey {
     /// Turns the overflow flag computed by an overflowing scalar addition or subtraction, on the
@@ -55,7 +55,7 @@ impl CudaServerKey {
         streams: &CudaStreams,
     ) -> T
     where
-        Scalar: DecomposableInto<u8> + CastInto<u64>,
+        Scalar: BlockDecompositionInput,
         T: CudaIntegerRadixCiphertext,
     {
         let mut result = ct.duplicate(streams);
@@ -69,20 +69,16 @@ impl CudaServerKey {
         scalar: Scalar,
         streams: &CudaStreams,
     ) where
-        Scalar: DecomposableInto<u8> + CastInto<u64>,
+        Scalar: BlockDecompositionInput,
         T: CudaIntegerRadixCiphertext,
     {
-        if scalar != Scalar::ZERO {
-            // Extended (sign extended if signed) or truncated to the radix width, so that a
-            // negative scalar narrower than the radix also sets its upper blocks
-            let decomposed_scalar = BlockDecomposer::with_block_count(
-                scalar,
-                self.message_modulus.0.ilog2(),
-                ct.as_ref().d_blocks.lwe_ciphertext_count().0,
-            )
-            .iter_as::<u64>()
-            .collect::<Vec<_>>();
-            self.unchecked_scalar_blocks_add_assign(ct, &decomposed_scalar, streams);
+        let num_blocks = ct.as_ref().d_blocks.lwe_ciphertext_count().0;
+        let blocks =
+            BlockDecomposer::with_block_count(scalar, self.message_modulus.0.ilog2(), num_blocks)
+                .stop_at_zero()
+                .collect::<Vec<_>>();
+        if !blocks.is_empty() {
+            self.unchecked_scalar_blocks_add_assign(ct, &blocks, streams);
         }
     }
 
@@ -159,7 +155,7 @@ impl CudaServerKey {
     /// ```
     pub fn scalar_add<Scalar, T>(&self, ct: &T, scalar: Scalar, streams: &CudaStreams) -> T
     where
-        Scalar: DecomposableInto<u8> + CastInto<u64>,
+        Scalar: RadixScalar<Clear = T::Clear>,
         T: CudaIntegerRadixCiphertext,
     {
         let mut result = ct.duplicate(streams);
@@ -178,14 +174,14 @@ impl CudaServerKey {
 
     pub fn scalar_add_assign<Scalar, T>(&self, ct: &mut T, scalar: Scalar, streams: &CudaStreams)
     where
-        Scalar: DecomposableInto<u8> + CastInto<u64>,
+        Scalar: RadixScalar<Clear = T::Clear>,
         T: CudaIntegerRadixCiphertext,
     {
         if !ct.is_clean() {
             self.full_propagate_assign(ct, streams);
         }
 
-        self.unchecked_scalar_add_assign(ct, scalar, streams);
+        self.unchecked_scalar_add_assign(ct, scalar.into_clear(), streams);
         let _carry = self.propagate_single_carry_assign(ct, streams, None, OutputFlag::None);
     }
 
@@ -234,7 +230,7 @@ impl CudaServerKey {
         stream: &CudaStreams,
     ) -> (CudaUnsignedRadixCiphertext, CudaBooleanBlock)
     where
-        Scalar: DecomposableInto<u8> + CastInto<u64>,
+        Scalar: RadixScalar<Clear = BigUint>,
     {
         let mut result;
         result = ct_left.duplicate(stream);
@@ -249,7 +245,7 @@ impl CudaServerKey {
         stream: &CudaStreams,
     ) -> CudaBooleanBlock
     where
-        Scalar: DecomposableInto<u8> + CastInto<u64>,
+        Scalar: RadixScalar<Clear = BigUint>,
     {
         if !ct_left.is_clean() {
             self.full_propagate_assign(ct_left, stream);
@@ -264,24 +260,16 @@ impl CudaServerKey {
         stream: &CudaStreams,
     ) -> CudaBooleanBlock
     where
-        Scalar: DecomposableInto<u8> + CastInto<u64>,
+        Scalar: RadixScalar<Clear = BigUint>,
     {
         let num_blocks = ct_left.ciphertext.d_blocks.lwe_ciphertext_count().0;
-        let flag_source =
-            ScalarOverflowFlagSource::for_unsigned_radix(scalar, num_blocks, self.message_modulus);
-
-        if scalar != Scalar::ZERO {
-            // Sign extended (or zero extended) to the radix width when the scalar is narrower: a
-            // negative scalar narrower than the radix also changes the radix blocks above its width
-            let decomposed_scalar = BlockDecomposer::with_block_count(
-                scalar,
-                self.message_modulus.0.ilog2(),
-                num_blocks,
-            )
-            .iter_as::<u64>()
-            .collect::<Vec<_>>();
-            self.unchecked_scalar_blocks_add_assign(ct_left, &decomposed_scalar, stream);
-        }
+        let scalar = scalar.into_clear();
+        let flag_source = ScalarOverflowFlagSource::for_radix(
+            &scalar,
+            num_blocks,
+            self.message_modulus.0.ilog2(),
+        );
+        self.unchecked_scalar_add_assign(ct_left, scalar, stream);
         let mut carry_out;
         carry_out = self.propagate_single_carry_assign(ct_left, stream, None, OutputFlag::Carry);
 
@@ -344,7 +332,7 @@ impl CudaServerKey {
         streams: &CudaStreams,
     ) -> (CudaSignedRadixCiphertext, CudaBooleanBlock)
     where
-        Scalar: SignedNumeric + DecomposableInto<u64> + DecomposableInto<u8> + CastInto<u64>,
+        Scalar: RadixScalar<Clear = BigInt>,
     {
         let mut tmp_lhs;
         tmp_lhs = ct_left.duplicate(streams);
@@ -355,12 +343,15 @@ impl CudaServerKey {
         // The scalar is truncated (or sign extended) to the radix width: the result is exact,
         // but the overflow flag is only exact for scalars in the radix range
         let num_blocks = ct_left.ciphertext.d_blocks.lwe_ciphertext_count().0;
+        let scalar = scalar.into_clear();
+        let flag_source = ScalarOverflowFlagSource::for_radix(
+            &scalar,
+            num_blocks,
+            self.message_modulus.0.ilog2(),
+        );
         let trivial: CudaSignedRadixCiphertext =
             self.create_trivial_radix(scalar, num_blocks, streams);
         let (result, overflowed) = self.signed_overflowing_add(&tmp_lhs, &trivial, streams);
-
-        let flag_source =
-            ScalarOverflowFlagSource::for_signed_radix(scalar, num_blocks, self.message_modulus);
         let overflowed = self.scalar_overflow_flag(flag_source, overflowed, streams);
         (result, overflowed)
     }

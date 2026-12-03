@@ -20,7 +20,6 @@ use crate::shortint::ciphertext::{Degree, MaxDegree};
 pub use crate::shortint::CheckError;
 use crate::shortint::{CarryModulus, MessageModulus};
 pub use radix::scalar_mul::ScalarMultiplier;
-pub use radix::scalar_sub::TwosComplementNegation;
 pub use radix_parallel::{
     AttackerAdvantage, BitonicShuffleKeySize, CollisionProbability, MatchValues,
     MiniUnsignedInteger, Reciprocable,

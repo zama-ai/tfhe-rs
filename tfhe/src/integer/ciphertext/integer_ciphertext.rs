@@ -18,7 +18,7 @@ pub trait IntegerRadixCiphertext: IntegerCiphertext + Sync + Send + From<Vec<Cip
     /// The clear integer type with the same signedness as this ciphertext.
     type Clear: RadixClear;
 
-    const IS_SIGNED: bool;
+    const IS_SIGNED: bool = Self::Clear::IS_SIGNED;
 
     fn block_carries_are_empty(&self) -> bool {
         self.blocks().iter().all(Ciphertext::carry_is_empty)
@@ -69,8 +69,6 @@ impl IntegerCiphertext for RadixCiphertext {
 impl IntegerRadixCiphertext for RadixCiphertext {
     type Clear = BigUint;
 
-    const IS_SIGNED: bool = false;
-
     fn into_blocks(self) -> Vec<Ciphertext> {
         self.blocks
     }
@@ -92,8 +90,6 @@ impl IntegerCiphertext for SignedRadixCiphertext {
 
 impl IntegerRadixCiphertext for SignedRadixCiphertext {
     type Clear = BigInt;
-
-    const IS_SIGNED: bool = true;
 
     fn into_blocks(self) -> Vec<Ciphertext> {
         self.blocks
