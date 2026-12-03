@@ -1,12 +1,12 @@
 use crate::core_crypto::gpu::vec::CudaVec;
 use crate::core_crypto::gpu::CudaStreams;
-use crate::integer::block_decomposition::{BlockDecomposer, DecomposableInto};
 use crate::integer::gpu::ciphertext::CudaIntegerRadixCiphertext;
 use crate::integer::gpu::server_key::CudaDynamicKeyswitchingKey;
 use crate::integer::gpu::{
     cuda_backend_get_full_propagate_assign_size_on_gpu, cuda_backend_get_scalar_bitop_size_on_gpu,
     cuda_backend_unchecked_scalar_bitop_assign, BitOpType, CudaServerKey,
 };
+use crate::integer::{RadixClear, RadixScalar};
 
 impl CudaServerKey {
     pub(crate) fn unchecked_scalar_bitop_assign<Scalar, T>(
@@ -16,7 +16,7 @@ impl CudaServerKey {
         op: BitOpType,
         streams: &CudaStreams,
     ) where
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
         T: CudaIntegerRadixCiphertext,
     {
         let lwe_ciphertext_count = ct.as_ref().d_blocks.lwe_ciphertext_count();
@@ -25,11 +25,11 @@ impl CudaServerKey {
         // Extended (sign extended if signed) or truncated to the radix width, like the CPU: a
         // negative scalar narrower than the radix also sets the upper blocks, and the backend is
         // never given more clear blocks than radix blocks.
-        let h_clear_blocks =
-            BlockDecomposer::with_block_count(rhs, message_modulus.ilog2(), lwe_ciphertext_count.0)
-                .iter_as::<u8>()
-                .map(u64::from)
-                .collect::<Vec<_>>();
+        let h_clear_blocks = rhs
+            .into_clear()
+            .radix_blocks(message_modulus.ilog2(), lwe_ciphertext_count.0)
+            .stop_at_zero()
+            .collect::<Vec<_>>();
 
         let clear_blocks = unsafe { CudaVec::from_cpu_async(&h_clear_blocks, streams, 0) };
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
@@ -65,7 +65,7 @@ impl CudaServerKey {
 
     pub fn scalar_bitand_assign<Scalar, T>(&self, ct: &mut T, rhs: Scalar, streams: &CudaStreams)
     where
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
         T: CudaIntegerRadixCiphertext,
     {
         if !ct.is_clean() {
@@ -76,7 +76,7 @@ impl CudaServerKey {
 
     pub fn scalar_bitand<Scalar, T>(&self, ct: &T, rhs: Scalar, streams: &CudaStreams) -> T
     where
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
         T: CudaIntegerRadixCiphertext,
     {
         let mut result = ct.duplicate(streams);
@@ -86,7 +86,7 @@ impl CudaServerKey {
 
     pub fn scalar_bitor_assign<Scalar, T>(&self, ct: &mut T, rhs: Scalar, streams: &CudaStreams)
     where
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
         T: CudaIntegerRadixCiphertext,
     {
         if !ct.is_clean() {
@@ -97,7 +97,7 @@ impl CudaServerKey {
 
     pub fn scalar_bitor<Scalar, T>(&self, ct: &T, rhs: Scalar, streams: &CudaStreams) -> T
     where
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
         T: CudaIntegerRadixCiphertext,
     {
         let mut result = ct.duplicate(streams);
@@ -107,7 +107,7 @@ impl CudaServerKey {
 
     pub fn scalar_bitxor_assign<Scalar, T>(&self, ct: &mut T, rhs: Scalar, streams: &CudaStreams)
     where
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
         T: CudaIntegerRadixCiphertext,
     {
         if !ct.is_clean() {
@@ -118,7 +118,7 @@ impl CudaServerKey {
 
     pub fn scalar_bitxor<Scalar, T>(&self, ct: &T, rhs: Scalar, streams: &CudaStreams) -> T
     where
-        Scalar: DecomposableInto<u8>,
+        Scalar: RadixScalar<Clear = T::Clear>,
         T: CudaIntegerRadixCiphertext,
     {
         let mut result = ct.duplicate(streams);
