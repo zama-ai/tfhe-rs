@@ -18,7 +18,7 @@ use tfhe::{
     CompactCiphertextListExpander, CompactPublicKey, CompressedCiphertextListBuilder, FheBool,
     FheInt8, FheInt16, FheInt32, FheInt64, FheTypes, FheUint8, FheUint16, FheUint32, FheUint64,
     FheUint128, FheUint160, FheUint256, FheUint512, FheUint1024, FheUint2048, HlCompressible,
-    HlExpandable, ReRandomizationContext, ServerKey, set_server_key,
+    HlExpandable, ProvenCompactCiphertextList, ReRandomizationContext, ServerKey, set_server_key,
 };
 
 #[cfg(fuzzing)]
@@ -541,6 +541,51 @@ pub fn use_list_gpu_rerand(
     ExecEndCause::ExecSuccess
 }
 
+/// Re-randomize and expand a verified [`ProvenCompactCiphertextList`] following the fhevm
+/// host-executor `rerand_and_expand_verified_list` pattern:
+///   1. Seed a [`ReRandomizationContext`] with the input blob and the compact list, then draw a
+///      single seed (the compact list is bound to the seed, so re-randomization is reproducible yet
+///      tied to this specific list).
+///   2. Call [`ProvenCompactCiphertextList::re_randomize_and_expand_without_verification`], which
+///      dispatches CPU vs GPU based on the installed server key. The verify step must have
+///      succeeded upstream; we deliberately skip re-running the ZK proof here.
+///   3. Walk the resulting [`CompactCiphertextListExpander`] and extract each element as a
+///      [`FhevmCt`], applying the fhevm host-executor type filter (unsupported kinds surface as
+///      [`ExecEndCause::UnsupportedType`]).
+///
+/// No arithmetic, no compression: this stops where the fhevm host-executor stops, so the
+/// harness exercises deserialize → verify → rerand → expand → extract without the
+/// compute pipeline.
+pub fn rerand_and_expand_verified_list(
+    ct_list: &ProvenCompactCiphertextList,
+    public_key: &CompactPublicKey,
+    input_blob: &[u8],
+) -> ExecEndCause {
+    let mut re_rand_context = ReRandomizationContext::new(*b"FUZZ_Rrd", [input_blob], *b"FUZZ_Enc");
+    re_rand_context.add_ciphertext(ct_list);
+    let mut seed_gen = re_rand_context.finalize();
+    let seed = match seed_gen.next_seed() {
+        Ok(s) => s,
+        Err(_) => return ExecEndCause::ReRandomizationFailed,
+    };
+
+    let expanded = match ct_list.re_randomize_and_expand_without_verification(public_key, seed) {
+        Ok(e) => e,
+        Err(_) => return ExecEndCause::ReRandomizationFailed,
+    };
+
+    for i in 0..expanded.len() {
+        let Some(kind) = expanded.get_kind_of(i) else {
+            return ExecEndCause::ExpanderGetFailed;
+        };
+        if let Err(cause) = FhevmCt::extract(&expanded, i, kind) {
+            return cause;
+        }
+    }
+
+    ExecEndCause::ExecSuccess
+}
+
 /// The reason why the execution of a sample ended (without crash)
 ///
 /// All these cases are considered "successes" from the point of view of the fuzzer, meaning that no
@@ -619,6 +664,7 @@ impl FuzzContext {
 pub struct GpuFuzzContext {
     pub cuda_server_key: CudaServerKey,
     pub conformance_params: IntegerProvenCompactCiphertextListConformanceParams,
+    pub crs: CompactPkeCrs,
     pub public_key: CompactPublicKey,
 }
 
@@ -650,48 +696,9 @@ impl GpuFuzzContext {
         Self {
             cuda_server_key,
             conformance_params,
+            crs,
             public_key,
         }
-    }
-}
-
-/// CPU-side context for GPU campaign corpus analysis.
-///
-/// Loads the same GPU aux files as `GpuFuzzContext` but decompresses the client key to a
-/// CPU `ServerKey` instead of a `CudaServerKey`. This lets `fuzz-stats --gpu` run without
-/// the CUDA backend, avoiding the `TFHE_CUDA_FUZZING` / polynomial_size=32 requirement.
-#[cfg(feature = "gpu")]
-pub struct GpuCorpusCpuContext {
-    pub server_key: ServerKey,
-    pub conformance_params: IntegerProvenCompactCiphertextListConformanceParams,
-}
-
-#[cfg(feature = "gpu")]
-impl GpuCorpusCpuContext {
-    pub fn load() -> Self {
-        let aux = AuxDataDir::new();
-
-        let f = File::open(aux.gpu_client_key_path()).unwrap();
-        let client_key: ClientKey = safe_deserialize(f, AUX_MAX_SIZE).unwrap();
-        let server_key = CompressedServerKey::new(&client_key).decompress();
-
-        let f = File::open(aux.gpu_crs_path()).unwrap();
-        let crs: CompactPkeCrs = safe_deserialize(f, AUX_MAX_SIZE).unwrap();
-        let conformance_params =
-            IntegerProvenCompactCiphertextListConformanceParams::from_public_key_encryption_parameters_and_crs_parameters(
-                INSECURE_FUZZ_GPU_PKE_PARAMS,
-                &crs,
-            )
-            .allow_unpacked();
-
-        Self {
-            server_key,
-            conformance_params,
-        }
-    }
-
-    pub fn set_server_key(&self) {
-        set_server_key(self.server_key.clone());
     }
 }
 

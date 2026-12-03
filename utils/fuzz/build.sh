@@ -5,8 +5,8 @@
 # Usage:
 #   ./build.sh              # build CPU harnesses only
 #   ./build.sh --corpusgen  # also run corpusgen to generate corpus + aux data
-#   ./build.sh --gpu        # build GPU harness only (requires CUDA + afl++)
-#   ./build.sh --gpu --corpusgen  # build GPU harness + generate GPU corpus
+#   ./build.sh --gpu        # build GPU harnesses only (requires CUDA + afl++)
+#   ./build.sh --gpu --corpusgen  # build GPU harnesses + generate GPU corpus
 #
 set -euo pipefail
 
@@ -21,7 +21,7 @@ usage() {
     echo ""
     echo "Options:"
     echo "  --corpusgen    Also run corpusgen to (re)generate corpus + aux data"
-    echo "  --gpu          Build the GPU harness (harness-cuda-compute);"
+    echo "  --gpu          Build the GPU harnesses (harness-cuda-compute, harness-cuda-verify);"
     echo "                 requires CUDA + afl++"
     echo "                 Combined with --corpusgen: also runs gpu-corpusgen (CPU-only)"
     echo "  -h, --help     Show this help message"
@@ -59,7 +59,7 @@ fi
 # ── Build harnesses with full AFL instrumentation ──────────────────────────
 HARNESSES=()
 if [[ "$GPU" == "1" ]]; then
-    HARNESSES+=(harness-cuda-compute)
+    HARNESSES+=(harness-cuda-compute harness-cuda-verify)
 else
     HARNESSES=(harness-deser harness-verify harness-compute)
 fi

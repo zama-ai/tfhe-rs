@@ -43,7 +43,7 @@ usage() {
     echo "Build the stored corpus (afl-cmin) + minimized crashes, and write summary.md."
     echo ""
     echo "Options:"
-    echo "  --gpu              GPU campaign (cuda-compute harness)"
+    echo "  --gpu              GPU campaign (cuda-compute + cuda-verify harnesses)"
     echo "  --sync-dir DIR     AFL sync/output directory (default: $SCRIPT_DIR/sync_dir)"
     echo "  --out DIR          Stored corpus output (default: $SCRIPT_DIR/stored_corpus)"
     echo "  --crashes-out DIR  Minimized crashes output (default: $SCRIPT_DIR/stored_crashes)"
@@ -63,7 +63,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-(( GPU )) && HARNESSES=(harness-cuda-compute)
+(( GPU )) && HARNESSES=(harness-cuda-compute harness-cuda-verify)
 
 cd "$REPO_ROOT"
 
@@ -283,7 +283,15 @@ if (( GPU )); then
     STATS_BUILD_ARGS+=(--features gpu)
     STATS_RUN_FLAGS+=(--gpu)
 fi
-cargo build "${STATS_BUILD_ARGS[@]}"
+# GPU fuzzing uses polynomial_size=32, which the standard CUDA dispatch table rejects.
+# TFHE_CUDA_FUZZING=1 flips tfhe-cuda-backend/build.rs to define TFHE_CUDA_FUZZING in CMake
+# so the small-poly code paths are compiled in. Same mechanism as the AFL_CXX path used by
+# build.sh for the harnesses, and matches the fuzz_gpu_reproduce recipe in the Makefile.
+if (( GPU )); then
+    TFHE_CUDA_FUZZING=1 cargo build "${STATS_BUILD_ARGS[@]}"
+else
+    cargo build "${STATS_BUILD_ARGS[@]}"
+fi
 STATS_BIN="$TARGET_DIR/release/fuzz-stats"
 
 SUMMARY="$SCRIPT_DIR/summary.md"
