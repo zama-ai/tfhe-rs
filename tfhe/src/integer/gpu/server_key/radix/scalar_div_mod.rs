@@ -14,7 +14,9 @@ use crate::integer::gpu::{
     cuda_backend_unchecked_unsigned_scalar_div_assign,
     cuda_backend_unchecked_unsigned_scalar_div_rem, BitOpType, CudaServerKey,
 };
-use crate::integer::server_key::radix_parallel::scalar_div_mod::SignedReciprocable;
+use crate::integer::server_key::radix_parallel::scalar_div_mod::{
+    divisor_exceeds_numerator_bits, SignedReciprocable,
+};
 use crate::integer::server_key::radix_parallel::OutputFlag;
 use crate::integer::server_key::{MiniUnsignedInteger, Reciprocable, ScalarMultiplier};
 use crate::prelude::CastInto;
@@ -116,7 +118,7 @@ impl CudaServerKey {
         Scalar: Reciprocable,
     {
         let mut tmp_numerator;
-        let numerator = if numerator.block_carries_are_empty() {
+        let numerator = if numerator.is_clean() {
             numerator
         } else {
             tmp_numerator = numerator.duplicate(streams);
@@ -223,7 +225,7 @@ impl CudaServerKey {
         Scalar: Reciprocable + ScalarMultiplier + DecomposableInto<u8> + CastInto<u64>,
     {
         let mut tmp_numerator;
-        let numerator = if numerator.block_carries_are_empty() {
+        let numerator = if numerator.is_clean() {
             numerator
         } else {
             tmp_numerator = numerator.duplicate(streams);
@@ -243,12 +245,31 @@ impl CudaServerKey {
     where
         Scalar: Reciprocable + ScalarMultiplier + DecomposableInto<u8> + CastInto<u64>,
     {
+        if self.divisor_exceeds_numerator(numerator, divisor) {
+            return numerator.duplicate(streams);
+        }
+
         if MiniUnsignedInteger::is_power_of_two(divisor) {
             // The remainder is simply the bits that would get 'shifted out' (same as the CPU)
             return self.scalar_bitand(numerator, divisor - Scalar::ONE, streams);
         }
 
         self.unchecked_scalar_div_rem(numerator, divisor, streams).1
+    }
+
+    /// Whether `divisor` is greater than any value `numerator` can hold, in which case the
+    /// division has nothing to reduce: the quotient is 0 and the remainder the numerator.
+    fn divisor_exceeds_numerator<Scalar>(
+        &self,
+        numerator: &CudaUnsignedRadixCiphertext,
+        divisor: Scalar,
+    ) -> bool
+    where
+        Scalar: Reciprocable,
+    {
+        let numerator_bits = self.message_modulus.0.ilog2() as usize
+            * numerator.as_ref().d_blocks.lwe_ciphertext_count().0;
+        divisor_exceeds_numerator_bits(divisor, numerator_bits)
     }
 
     /// Computes homomorphically a division between a ciphertext and a scalar.
@@ -294,7 +315,7 @@ impl CudaServerKey {
         Scalar: Reciprocable + ScalarMultiplier + DecomposableInto<u8> + CastInto<u64>,
     {
         let mut tmp_numerator;
-        let numerator = if numerator.block_carries_are_empty() {
+        let numerator = if numerator.is_clean() {
             numerator
         } else {
             tmp_numerator = numerator.duplicate(streams);
@@ -325,6 +346,12 @@ impl CudaServerKey {
             "The scalar divisor type must have a number of bits that is\
     >= to the number of bits encrypted in the ciphertext"
         );
+
+        if numerator_bits == 1 {
+            return self
+                .one_bit_signed_scalar_div_rem(numerator, divisor, streams)
+                .0;
+        }
 
         let mut quotient: CudaSignedRadixCiphertext = numerator.duplicate(streams);
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
@@ -394,7 +421,7 @@ impl CudaServerKey {
         <<Scalar as SignedReciprocable>::Unsigned as Reciprocable>::DoublePrecision: Send,
     {
         let mut tmp_numerator;
-        let numerator = if numerator.block_carries_are_empty() {
+        let numerator = if numerator.is_clean() {
             numerator
         } else {
             tmp_numerator = numerator.duplicate(streams);
@@ -426,6 +453,10 @@ impl CudaServerKey {
 >= to the number of bits encrypted in the ciphertext"
         );
 
+        if numerator_bits == 1 {
+            return self.one_bit_signed_scalar_div_rem(numerator, divisor, streams);
+        }
+
         let mut quotient: CudaSignedRadixCiphertext = numerator.duplicate(streams);
         let mut remainder: CudaSignedRadixCiphertext = self.create_trivial_zero_radix(
             numerator.as_ref().d_blocks.lwe_ciphertext_count().0,
@@ -449,6 +480,30 @@ impl CudaServerKey {
             );
         }
         (quotient, remainder)
+    }
+
+    /// The truncating division of a radix of a single bit, which the backend cannot do: its
+    /// multiplier needs a precision of `numerator_bits - 1 >= 1` bits.
+    ///
+    /// A 1 bit radix holds -1 or 0, which are their own opposites on 1 bit: the quotient is the
+    /// numerator for a divisor of 1 or -1 (with a remainder of 0), and 0 for any other divisor, as
+    /// trunc(-1 / d) = trunc(0 / d) = 0 for |d| > 1 (with the numerator as remainder).
+    fn one_bit_signed_scalar_div_rem<Scalar>(
+        &self,
+        numerator: &CudaSignedRadixCiphertext,
+        divisor: Scalar,
+        streams: &CudaStreams,
+    ) -> (CudaSignedRadixCiphertext, CudaSignedRadixCiphertext)
+    where
+        Scalar: SignedReciprocable,
+    {
+        let num_blocks = numerator.as_ref().d_blocks.lwe_ciphertext_count().0;
+        let zero = self.create_trivial_zero_radix(num_blocks, streams);
+        if divisor.wrapping_abs() == Scalar::ONE {
+            (numerator.duplicate(streams), zero)
+        } else {
+            (zero, numerator.duplicate(streams))
+        }
     }
 
     /// Computes homomorphically a division between a signed ciphertext and a scalar.
@@ -498,7 +553,7 @@ impl CudaServerKey {
         <<Scalar as SignedReciprocable>::Unsigned as Reciprocable>::DoublePrecision: Send,
     {
         let mut tmp_numerator;
-        let numerator = if numerator.block_carries_are_empty() {
+        let numerator = if numerator.is_clean() {
             numerator
         } else {
             tmp_numerator = numerator.duplicate(streams);
@@ -568,7 +623,7 @@ impl CudaServerKey {
         <<Scalar as SignedReciprocable>::Unsigned as Reciprocable>::DoublePrecision: Send,
     {
         let mut tmp_numerator;
-        let numerator = if numerator.block_carries_are_empty() {
+        let numerator = if numerator.is_clean() {
             numerator
         } else {
             tmp_numerator = numerator.duplicate(streams);
@@ -608,7 +663,7 @@ encrypted bits: {numerator_bits}, scalar bits: {}
 
         // A dirty numerator is duplicated and propagated first; the copy stays alive while dividing
         let ct_size = self.get_ciphertext_size_on_gpu(numerator);
-        let (numerator_copy, full_prop_mem) = if numerator.block_carries_are_empty() {
+        let (numerator_copy, full_prop_mem) = if numerator.is_clean() {
             (0, 0)
         } else {
             (
@@ -699,6 +754,13 @@ encrypted bits: {numerator_bits}, scalar bits: {}
     {
         assert_ne!(divisor, Scalar::ZERO, "attempt to divide by 0");
 
+        if self.divisor_exceeds_numerator(numerator, divisor) {
+            // unchecked_scalar_rem duplicates the numerator
+            let (numerator_copy, full_prop_mem) =
+                self.dirty_numerator_size_on_gpu(numerator, streams);
+            return numerator_copy + full_prop_mem.max(self.get_ciphertext_size_on_gpu(numerator));
+        }
+
         if !MiniUnsignedInteger::is_power_of_two(divisor) {
             // unchecked_scalar_rem runs unchecked_scalar_div_rem and drops the quotient
             return self.get_scalar_div_rem_size_on_gpu(numerator, divisor, streams);
@@ -711,10 +773,11 @@ encrypted bits: {numerator_bits}, scalar bits: {}
         let ct_size = self.get_ciphertext_size_on_gpu(numerator);
         let (numerator_copy, full_prop_mem) = self.dirty_numerator_size_on_gpu(numerator, streams);
 
-        // unchecked_scalar_rem: scalar_bitand(numerator, divisor - 1), into a new radix
+        // unchecked_scalar_rem: scalar_bitand(numerator, divisor - 1), into a new radix. The
+        // bitand copies divisor - 1 to the GPU extended to one clear block per radix block.
         let num_blocks = numerator.as_ref().d_blocks.lwe_ciphertext_count().0 as u32;
         let rem_mem = ct_size
-            + self.divisor_minus_one_blocks_size(divisor)
+            + (num_blocks as usize * size_of::<u64>()) as u64
             + cuda_backend_get_scalar_bitop_size_on_gpu(
                 streams,
                 self.message_modulus,
@@ -729,13 +792,13 @@ encrypted bits: {numerator_bits}, scalar bits: {}
     }
 
     /// Returns the GPU memory (in bytes) taken by the copy of a dirty `numerator` and by its full
-    /// propagation, or `(0, 0)` when its carries are empty
+    /// propagation, or `(0, 0)` when it is clean
     fn dirty_numerator_size_on_gpu(
         &self,
         numerator: &CudaUnsignedRadixCiphertext,
         streams: &CudaStreams,
     ) -> (u64, u64) {
-        if numerator.block_carries_are_empty() {
+        if numerator.is_clean() {
             return (0, 0);
         }
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
@@ -754,8 +817,8 @@ encrypted bits: {numerator_bits}, scalar bits: {}
         )
     }
 
-    /// Size in bytes of the blocks of `divisor - 1` that the unsigned scalar rem and div_rem copy
-    /// to the GPU
+    /// Size in bytes of the blocks of `divisor - 1` that the unsigned scalar div_rem copies to the
+    /// GPU
     fn divisor_minus_one_blocks_size<Scalar>(&self, divisor: Scalar) -> u64
     where
         Scalar: Reciprocable + ScalarMultiplier + DecomposableInto<u8> + CastInto<u64>,
@@ -789,6 +852,10 @@ encrypted bits: {numerator_bits}, scalar bits: {}
             "The scalar divisor type must have a number of bits that is\
 >= to the number of bits encrypted in the ciphertext"
         );
+        if numerator_bits == 1 {
+            // See one_bit_signed_scalar_div_rem: no backend call
+            return 0;
+        }
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
@@ -824,6 +891,10 @@ encrypted bits: {numerator_bits}, scalar bits: {}
             "The scalar divisor type must have a number of bits that is\
 >= to the number of bits encrypted in the ciphertext"
         );
+        if numerator_bits == 1 {
+            // See one_bit_signed_scalar_div_rem: no backend call
+            return 0;
+        }
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
             panic!("Only the standard atomic pattern is supported on GPU")
         };

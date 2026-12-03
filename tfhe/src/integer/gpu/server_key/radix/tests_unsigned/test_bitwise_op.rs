@@ -1,12 +1,10 @@
-use super::legacy_default_tests::{
-    legacy_default_bitand_test, legacy_default_bitnot_test, legacy_default_bitor_test,
-    legacy_default_bitxor_test,
-};
 use crate::integer::gpu::server_key::radix::tests_unsigned::{
     create_gpu_parameterized_test, GpuFunctionExecutor,
 };
 use crate::integer::gpu::CudaServerKey;
+use crate::integer::server_key::radix_parallel::test_harness::TestContext;
 use crate::integer::server_key::radix_parallel::tests_unsigned::test_bitwise_op::{
+    default_bitand_test, default_bitnot_test, default_bitor_test, default_bitxor_test,
     unchecked_bitand_test, unchecked_bitnot_test, unchecked_bitor_test, unchecked_bitxor_test,
 };
 use crate::shortint::parameters::test_params::*;
@@ -62,32 +60,40 @@ fn integer_default_bitnot<P>(param: P)
 where
     P: Into<TestParameters> + Copy,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::bitnot);
-    legacy_default_bitnot_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::bitnot);
+    executor.setup_with_client_key(ctx.client_key());
+    default_bitnot_test(&ctx, executor);
 }
 
 fn integer_default_bitand<P>(param: P)
 where
     P: Into<TestParameters> + Copy,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::bitand);
-    legacy_default_bitand_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::bitand);
+    executor.setup_with_client_key(ctx.client_key());
+    default_bitand_test(&ctx, executor);
 }
 
 fn integer_default_bitor<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::bitor);
-    legacy_default_bitor_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::bitor);
+    executor.setup_with_client_key(ctx.client_key());
+    default_bitor_test(&ctx, executor);
 }
 
 fn integer_default_bitxor<P>(param: P)
 where
     P: Into<TestParameters> + Copy,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::bitxor);
-    legacy_default_bitxor_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::bitxor);
+    executor.setup_with_client_key(ctx.client_key());
+    default_bitxor_test(&ctx, executor);
 }
 
 /// A boolean block of degree 2 or 3 (e.g. the sum of two booleans) must be cleaned (bit

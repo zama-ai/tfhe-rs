@@ -22,13 +22,14 @@ impl CudaServerKey {
         let lwe_ciphertext_count = ct.as_ref().d_blocks.lwe_ciphertext_count();
         let message_modulus = self.message_modulus.0;
 
-        // Blocks of the scalar above the ciphertext's last block are ignored (like the CPU, which
-        // zips the blocks); the backend must not be given more clear blocks than radix blocks.
-        let h_clear_blocks = BlockDecomposer::with_early_stop_at_zero(rhs, message_modulus.ilog2())
-            .iter_as::<u8>()
-            .take(lwe_ciphertext_count.0)
-            .map(|x| x as u64)
-            .collect::<Vec<_>>();
+        // Extended (sign extended if signed) or truncated to the radix width, like the CPU: a
+        // negative scalar narrower than the radix also sets the upper blocks, and the backend is
+        // never given more clear blocks than radix blocks.
+        let h_clear_blocks =
+            BlockDecomposer::with_block_count(rhs, message_modulus.ilog2(), lwe_ciphertext_count.0)
+                .iter_as::<u8>()
+                .map(u64::from)
+                .collect::<Vec<_>>();
 
         let clear_blocks = unsafe { CudaVec::from_cpu_async(&h_clear_blocks, streams, 0) };
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
@@ -67,7 +68,7 @@ impl CudaServerKey {
         Scalar: DecomposableInto<u8>,
         T: CudaIntegerRadixCiphertext,
     {
-        if !ct.block_carries_are_empty() {
+        if !ct.is_clean() {
             self.full_propagate_assign(ct, streams);
         }
         self.unchecked_scalar_bitop_assign(ct, rhs, BitOpType::ScalarAnd, streams);
@@ -88,7 +89,7 @@ impl CudaServerKey {
         Scalar: DecomposableInto<u8>,
         T: CudaIntegerRadixCiphertext,
     {
-        if !ct.block_carries_are_empty() {
+        if !ct.is_clean() {
             self.full_propagate_assign(ct, streams);
         }
         self.unchecked_scalar_bitop_assign(ct, rhs, BitOpType::ScalarOr, streams);
@@ -109,7 +110,7 @@ impl CudaServerKey {
         Scalar: DecomposableInto<u8>,
         T: CudaIntegerRadixCiphertext,
     {
-        if !ct.block_carries_are_empty() {
+        if !ct.is_clean() {
             self.full_propagate_assign(ct, streams);
         }
         self.unchecked_scalar_bitop_assign(ct, rhs, BitOpType::ScalarXor, streams);
@@ -138,7 +139,7 @@ impl CudaServerKey {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
 
-        let full_prop_mem = if ct.block_carries_are_empty() {
+        let full_prop_mem = if ct.is_clean() {
             0
         } else {
             cuda_backend_get_full_propagate_assign_size_on_gpu(
