@@ -468,6 +468,36 @@ where
     }
 }
 
+/// For default binary functions with a u128 scalar input (shift amounts of the radix test harness)
+impl<'a, F> FunctionExecutor<(&'a RadixCiphertext, u128), RadixCiphertext>
+    for GpuFunctionExecutor<F>
+where
+    F: Fn(
+        &CudaServerKey,
+        &CudaUnsignedRadixCiphertext,
+        u128,
+        &CudaStreams,
+    ) -> CudaUnsignedRadixCiphertext,
+{
+    fn setup(&mut self, cks: &RadixClientKey, sks: Arc<ServerKey>) {
+        self.setup_from_keys(cks, &sks);
+    }
+
+    fn execute(&mut self, input: (&'a RadixCiphertext, u128)) -> RadixCiphertext {
+        let context = self
+            .context
+            .as_ref()
+            .expect("setup was not properly called");
+
+        let d_ctxt_1 =
+            CudaUnsignedRadixCiphertext::from_radix_ciphertext(input.0, &context.streams);
+
+        let gpu_result = (self.func)(&context.sks, &d_ctxt_1, input.1, &context.streams);
+
+        gpu_result.to_radix_ciphertext(&context.streams)
+    }
+}
+
 /// For unchecked/default binary functions with one scalar input
 impl<F> FunctionExecutor<(RadixCiphertext, u64), RadixCiphertext> for GpuFunctionExecutor<F>
 where
@@ -565,7 +595,7 @@ where
     }
 }
 
-impl<'a, F> FunctionExecutor<&'a Vec<RadixCiphertext>, Option<RadixCiphertext>>
+impl<'a, F> FunctionExecutor<&'a [RadixCiphertext], Option<RadixCiphertext>>
     for GpuFunctionExecutor<F>
 where
     F: Fn(&CudaServerKey, Vec<CudaUnsignedRadixCiphertext>) -> Option<CudaUnsignedRadixCiphertext>,
@@ -574,7 +604,7 @@ where
         self.setup_from_keys(cks, &sks);
     }
 
-    fn execute(&mut self, input: &'a Vec<RadixCiphertext>) -> Option<RadixCiphertext> {
+    fn execute(&mut self, input: &'a [RadixCiphertext]) -> Option<RadixCiphertext> {
         let context = self
             .context
             .as_ref()
@@ -587,7 +617,7 @@ where
 
         let d_res = (self.func)(&context.sks, d_ctxt_1);
 
-        Some(d_res.unwrap().to_radix_ciphertext(&context.streams))
+        d_res.map(|d_res| d_res.to_radix_ciphertext(&context.streams))
     }
 }
 

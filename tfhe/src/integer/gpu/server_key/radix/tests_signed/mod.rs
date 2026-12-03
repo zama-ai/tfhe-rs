@@ -282,6 +282,67 @@ where
     }
 }
 
+/// For default binary functions with a u128 scalar input (shift amounts of the radix test
+/// harness)
+impl<'a, F> FunctionExecutor<(&'a SignedRadixCiphertext, u128), SignedRadixCiphertext>
+    for GpuFunctionExecutor<F>
+where
+    F: Fn(
+        &CudaServerKey,
+        &CudaSignedRadixCiphertext,
+        u128,
+        &CudaStreams,
+    ) -> CudaSignedRadixCiphertext,
+{
+    fn setup(&mut self, cks: &RadixClientKey, sks: Arc<ServerKey>) {
+        self.setup_from_keys(cks, &sks);
+    }
+
+    fn execute(&mut self, input: (&'a SignedRadixCiphertext, u128)) -> SignedRadixCiphertext {
+        let context = self
+            .context
+            .as_ref()
+            .expect("setup was not properly called");
+
+        let d_ctxt_1 =
+            CudaSignedRadixCiphertext::from_signed_radix_ciphertext(input.0, &context.streams);
+
+        let gpu_result = (self.func)(&context.sks, &d_ctxt_1, input.1, &context.streams);
+
+        gpu_result.to_signed_radix_ciphertext(&context.streams)
+    }
+}
+
+/// For default binary functions with a scalar narrower than the radix
+impl<'a, F> FunctionExecutor<(&'a SignedRadixCiphertext, i8), SignedRadixCiphertext>
+    for GpuFunctionExecutor<F>
+where
+    F: Fn(
+        &CudaServerKey,
+        &CudaSignedRadixCiphertext,
+        i8,
+        &CudaStreams,
+    ) -> CudaSignedRadixCiphertext,
+{
+    fn setup(&mut self, cks: &RadixClientKey, sks: Arc<ServerKey>) {
+        self.setup_from_keys(cks, &sks);
+    }
+
+    fn execute(&mut self, input: (&'a SignedRadixCiphertext, i8)) -> SignedRadixCiphertext {
+        let context = self
+            .context
+            .as_ref()
+            .expect("setup was not properly called");
+
+        let d_ctxt_1 =
+            CudaSignedRadixCiphertext::from_signed_radix_ciphertext(input.0, &context.streams);
+
+        let gpu_result = (self.func)(&context.sks, &d_ctxt_1, input.1, &context.streams);
+
+        gpu_result.to_signed_radix_ciphertext(&context.streams)
+    }
+}
+
 /// For unchecked/default binary functions with one scalar input
 impl<'a, F> FunctionExecutor<(&'a SignedRadixCiphertext, i64), SignedRadixCiphertext>
     for GpuFunctionExecutor<F>

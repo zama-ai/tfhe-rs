@@ -175,11 +175,11 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp_lhs = Vec::<T>::with_capacity(lhs.len());
-        let lhs = if lhs.iter().any(|ct| !ct.block_carries_are_empty()) {
+        let lhs = if lhs.iter().any(|ct| !ct.is_clean()) {
             // Need a way to parallelize this step
             for ct in lhs.iter() {
                 let mut temp_ct = ct.duplicate(streams);
-                if !temp_ct.block_carries_are_empty() {
+                if !temp_ct.is_clean() {
                     self.full_propagate_assign(&mut temp_ct, streams);
                 }
                 tmp_lhs.push(temp_ct);
@@ -190,11 +190,11 @@ impl CudaServerKey {
         };
 
         let mut tmp_rhs = Vec::<T>::with_capacity(rhs.len());
-        let rhs = if rhs.iter().any(|ct| !ct.block_carries_are_empty()) {
+        let rhs = if rhs.iter().any(|ct| !ct.is_clean()) {
             // Need a way to parallelize this step
             for ct in rhs.iter() {
                 let mut temp_ct = ct.duplicate(streams);
-                if !temp_ct.block_carries_are_empty() {
+                if !temp_ct.is_clean() {
                     self.full_propagate_assign(&mut temp_ct, streams);
                 }
                 tmp_rhs.push(temp_ct);
@@ -357,11 +357,11 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp_lhs = Vec::<T>::with_capacity(lhs.len());
-        let lhs = if lhs.iter().any(|ct| !ct.block_carries_are_empty()) {
+        let lhs = if lhs.iter().any(|ct| !ct.is_clean()) {
             // Need a way to parallelize this step
             for ct in lhs.iter() {
                 let mut temp_ct = ct.duplicate(streams);
-                if !temp_ct.block_carries_are_empty() {
+                if !temp_ct.is_clean() {
                     self.full_propagate_assign(&mut temp_ct, streams);
                 }
                 tmp_lhs.push(temp_ct);
@@ -372,11 +372,11 @@ impl CudaServerKey {
         };
 
         let mut tmp_rhs = Vec::<T>::with_capacity(rhs.len());
-        let rhs = if rhs.iter().any(|ct| !ct.block_carries_are_empty()) {
+        let rhs = if rhs.iter().any(|ct| !ct.is_clean()) {
             // Need a way to parallelize this step
             for ct in rhs.iter() {
                 let mut temp_ct = ct.duplicate(streams);
-                if !temp_ct.block_carries_are_empty() {
+                if !temp_ct.is_clean() {
                     self.full_propagate_assign(&mut temp_ct, streams);
                 }
                 tmp_rhs.push(temp_ct);

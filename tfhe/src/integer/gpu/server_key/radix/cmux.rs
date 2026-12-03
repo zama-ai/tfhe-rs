@@ -61,7 +61,7 @@ impl CudaServerKey {
         let mut tmp_true_ct;
         let mut tmp_false_ct;
 
-        let true_ct = if true_ct.block_carries_are_empty() {
+        let true_ct = if true_ct.is_clean() {
             true_ct
         } else {
             tmp_true_ct = true_ct.duplicate(stream);
@@ -69,7 +69,7 @@ impl CudaServerKey {
             &tmp_true_ct
         };
 
-        let false_ct = if false_ct.block_carries_are_empty() {
+        let false_ct = if false_ct.is_clean() {
             false_ct
         } else {
             tmp_false_ct = false_ct.duplicate(stream);
@@ -120,12 +120,12 @@ impl CudaServerKey {
             self.carry_modulus,
         );
         // A dirty branch is duplicated and propagated; both copies stay alive during the cmux
-        let true_copy = if true_ct.block_carries_are_empty() {
+        let true_copy = if true_ct.is_clean() {
             0
         } else {
             self.get_ciphertext_size_on_gpu(true_ct)
         };
-        let false_copy = if false_ct.block_carries_are_empty() {
+        let false_copy = if false_ct.is_clean() {
             0
         } else {
             self.get_ciphertext_size_on_gpu(false_ct)

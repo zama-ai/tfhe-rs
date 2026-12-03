@@ -31,7 +31,8 @@ mod shape {
         pub(crate) num_blocks: usize,
         /// Size in bytes of the LWE blocks once on the GPU
         pub(crate) size_on_gpu: u64,
-        pub(crate) carries_are_empty: bool,
+        /// Whether a default operation can use it as is (`is_clean`), without a full propagation
+        pub(crate) is_clean: bool,
     }
 
     impl CudaRadixShape {
@@ -44,7 +45,7 @@ mod shape {
                 size_on_gpu: (num_blocks
                     * blocks.lwe_dimension().to_lwe_size().0
                     * std::mem::size_of::<u64>()) as u64,
-                carries_are_empty: ct.block_carries_are_empty(),
+                is_clean: ct.is_clean(),
             }
         }
 
@@ -57,7 +58,7 @@ mod shape {
                     .iter()
                     .map(|block| (block.ct.lwe_size().0 * std::mem::size_of::<u64>()) as u64)
                     .sum(),
-                carries_are_empty: ct.block_carries_are_empty(),
+                is_clean: ct.is_clean(),
             }
         }
     }

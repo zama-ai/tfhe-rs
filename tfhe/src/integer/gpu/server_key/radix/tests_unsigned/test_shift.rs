@@ -1,6 +1,3 @@
-use super::legacy_default_tests::{
-    legacy_default_left_shift_test, legacy_default_right_shift_test,
-};
 use crate::core_crypto::gpu::CudaStreams;
 use crate::integer::gpu::ciphertext::{CudaIntegerRadixCiphertext, CudaUnsignedRadixCiphertext};
 use crate::integer::gpu::server_key::radix::tests_unsigned::{
@@ -8,9 +5,11 @@ use crate::integer::gpu::server_key::radix::tests_unsigned::{
 };
 use crate::integer::gpu::CudaServerKey;
 use crate::integer::keycache::KEY_CACHE;
+use crate::integer::server_key::radix_parallel::test_harness::TestContext;
 use crate::integer::server_key::radix_parallel::tests_unsigned::test_shift::{
-    left_shift_amount_of_another_width_test, right_shift_amount_of_another_width_test,
-    unchecked_left_shift_test, unchecked_right_shift_test,
+    default_left_shift_test, default_right_shift_test, left_shift_amount_of_another_width_test,
+    right_shift_amount_of_another_width_test, unchecked_left_shift_test,
+    unchecked_right_shift_test,
 };
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
@@ -58,8 +57,10 @@ fn integer_default_right_shift<P>(param: P)
 where
     P: Into<TestParameters> + Copy,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::right_shift);
-    legacy_default_right_shift_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::right_shift);
+    executor.setup_with_client_key(ctx.client_key());
+    default_right_shift_test(&ctx, executor);
 }
 
 fn integer_unchecked_left_shift<P>(param: P)
@@ -74,8 +75,10 @@ fn integer_default_left_shift<P>(param: P)
 where
     P: Into<TestParameters> + Copy,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::left_shift);
-    legacy_default_left_shift_test(param, executor);
+    let ctx = TestContext::from_env(param);
+    let mut executor = GpuFunctionExecutor::new(&CudaServerKey::left_shift);
+    executor.setup_with_client_key(ctx.client_key());
+    default_left_shift_test(&ctx, executor);
 }
 
 fn integer_left_shift_amount_of_another_width<P>(param: P)

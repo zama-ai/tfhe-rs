@@ -169,10 +169,7 @@ impl CudaServerKey {
         let mut tmp_lhs: T;
         let mut tmp_rhs: CudaUnsignedRadixCiphertext;
 
-        let (lhs, rhs) = match (
-            ct.block_carries_are_empty(),
-            rotate.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct.is_clean(), rotate.is_clean()) {
             (true, true) => (ct, rotate),
             (true, false) => {
                 tmp_rhs = rotate.duplicate(streams);
@@ -209,10 +206,7 @@ impl CudaServerKey {
     {
         let mut tmp_rhs: CudaUnsignedRadixCiphertext;
 
-        let (lhs, rhs) = match (
-            ct.block_carries_are_empty(),
-            rotate.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct.is_clean(), rotate.is_clean()) {
             (true, true) => (ct, rotate),
             (true, false) => {
                 tmp_rhs = rotate.duplicate(streams);
@@ -286,10 +280,7 @@ impl CudaServerKey {
         let mut tmp_lhs: T;
         let mut tmp_rhs: CudaUnsignedRadixCiphertext;
 
-        let (lhs, rhs) = match (
-            ct.block_carries_are_empty(),
-            rotate.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct.is_clean(), rotate.is_clean()) {
             (true, true) => (ct, rotate),
             (true, false) => {
                 tmp_rhs = rotate.duplicate(streams);
@@ -326,10 +317,7 @@ impl CudaServerKey {
     {
         let mut tmp_rhs: CudaUnsignedRadixCiphertext;
 
-        let (lhs, rhs) = match (
-            ct.block_carries_are_empty(),
-            rotate.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct.is_clean(), rotate.is_clean()) {
             (true, true) => (ct, rotate),
             (true, false) => {
                 tmp_rhs = rotate.duplicate(streams);
@@ -376,12 +364,12 @@ impl CudaServerKey {
         );
         // Dirty operands are duplicated then propagated; the copies stay alive until the end. The
         // output is duplicated from the (clean) lhs after the propagations.
-        let lhs_copy = if ct_left.block_carries_are_empty() {
+        let lhs_copy = if ct_left.is_clean() {
             0
         } else {
             self.get_ciphertext_size_on_gpu(ct_left)
         };
-        let rhs_copy = if ct_right.block_carries_are_empty() {
+        let rhs_copy = if ct_right.is_clean() {
             0
         } else {
             self.get_ciphertext_size_on_gpu(ct_right)
@@ -442,12 +430,12 @@ impl CudaServerKey {
         );
         // Dirty operands are duplicated then propagated; the copies stay alive until the end. The
         // output is duplicated from the (clean) lhs after the propagations.
-        let lhs_copy = if ct_left.block_carries_are_empty() {
+        let lhs_copy = if ct_left.is_clean() {
             0
         } else {
             self.get_ciphertext_size_on_gpu(ct_left)
         };
-        let rhs_copy = if ct_right.block_carries_are_empty() {
+        let rhs_copy = if ct_right.is_clean() {
             0
         } else {
             self.get_ciphertext_size_on_gpu(ct_right)

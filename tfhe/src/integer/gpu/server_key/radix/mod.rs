@@ -873,7 +873,7 @@ impl CudaServerKey {
         let mut result: CudaUnsignedRadixCiphertext =
             self.create_trivial_zero_radix(target_num_blocks, streams);
 
-        let requires_full_propagate = !source.block_carries_are_empty();
+        let requires_full_propagate = !source.is_clean();
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
@@ -925,7 +925,7 @@ impl CudaServerKey {
             source.as_ref().d_blocks.lwe_ciphertext_count().0 as u32,
             target_num_blocks as u32,
             T::IS_SIGNED,
-            !source.block_carries_are_empty(),
+            !source.is_clean(),
             self.message_modulus,
             self.carry_modulus,
         );
@@ -975,7 +975,7 @@ impl CudaServerKey {
     where
         T: CudaIntegerRadixCiphertext,
     {
-        if !source.block_carries_are_empty() {
+        if !source.is_clean() {
             self.full_propagate_assign(&mut source, streams);
         }
 

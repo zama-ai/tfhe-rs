@@ -232,7 +232,7 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp;
-        let ct = if ct.block_carries_are_empty() {
+        let ct = if ct.is_clean() {
             ct
         } else {
             tmp = ct.duplicate(streams);
@@ -288,7 +288,7 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp;
-        let ct = if ct.block_carries_are_empty() {
+        let ct = if ct.is_clean() {
             ct
         } else {
             tmp = ct.duplicate(streams);
@@ -344,7 +344,7 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp;
-        let ct = if ct.block_carries_are_empty() {
+        let ct = if ct.is_clean() {
             ct
         } else {
             tmp = ct.duplicate(streams);
@@ -400,7 +400,7 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp;
-        let ct = if ct.block_carries_are_empty() {
+        let ct = if ct.is_clean() {
             ct
         } else {
             tmp = ct.duplicate(streams);
@@ -449,7 +449,7 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp;
-        let ct = if ct.block_carries_are_empty() {
+        let ct = if ct.is_clean() {
             ct
         } else {
             tmp = ct.duplicate(streams);
@@ -507,7 +507,7 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp;
-        let ct = if ct.block_carries_are_empty() {
+        let ct = if ct.is_clean() {
             ct
         } else {
             tmp = ct.duplicate(streams);
