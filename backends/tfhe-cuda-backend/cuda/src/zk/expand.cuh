@@ -24,8 +24,8 @@ static __global__ void lwe_expand(const expand_job<Torus> *jobs,
   auto output_mask = &lwe_array_out[(lwe_dimension + 1) * lwe_output_id];
   auto output_body = &output_mask[lwe_dimension];
 
-  // We rotate the input mask by i to calculate the mask related to the i-th
-  // output
+  // We rotate the input mask by the index of the output inside its group of
+  // lwe_dimension LWEs to calculate the mask related to this output
   const auto monomial_degree = input_body.monomial_degree;
   polynomial_accumulate_monic_monomial_mul<Torus>(
       output_mask, input_mask.mask, monomial_degree, threadIdx.x, lwe_dimension,

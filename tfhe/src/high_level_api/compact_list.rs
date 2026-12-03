@@ -1529,6 +1529,110 @@ mod tests {
         }
     }
 
+    /// A compact list holds one mask for each group of `lwe_dimension` LWE ciphertexts, then the
+    /// bodies of all its LWE ciphertexts. A packed list puts two blocks in each LWE ciphertext.
+    /// This test expands packed lists that use one mask, two masks and three masks.
+    #[test]
+    #[cfg(feature = "gpu")]
+    fn test_gpu_compact_list_with_several_masks() {
+        // A FheUint64 has 32 blocks of 2 bits, packed into 16 LWE ciphertexts
+        const LWES_PER_U64: usize = 16;
+        // Blocks of one (FheUint64, FheBool, FheUint16) group of the mixed list
+        const BLOCKS_PER_MIXED_GROUP: usize = 32 + 1 + 8;
+
+        // The tests below are only meaningful if the lists have the expected number of masks
+        fn mask_count(list: &CompactCiphertextList) -> usize {
+            match &list.inner {
+                InnerCompactCiphertextList::Cpu(inner) => inner.ct_list.ct_list.lwe_mask_count().0,
+                InnerCompactCiphertextList::Cuda(_) => panic!("the list must be on the CPU"),
+            }
+        }
+
+        let with_dedicated_cpk_params = crate::ConfigBuilder::with_custom_parameters(
+            PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        )
+        .use_dedicated_compact_public_key_parameters((
+            PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+            PARAM_KEYSWITCH_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        ))
+        .build();
+        let without_dedicated_cpk_params = crate::ConfigBuilder::with_custom_parameters(
+            PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        )
+        .build();
+
+        for config in [with_dedicated_cpk_params, without_dedicated_cpk_params] {
+            let ck = crate::ClientKey::generate(config);
+            let gpu_sk = CompressedServerKey::new(&ck).decompress_to_gpu();
+            let pk = crate::CompactPublicKey::new(&ck);
+
+            set_server_key(gpu_sk);
+
+            let lwe_dimension = pk.parameters().encryption_lwe_dimension.0;
+            let u64_count_in_one_mask = lwe_dimension / LWES_PER_U64;
+
+            // One full mask, then one full mask and a partial group
+            for (u64_count, expected_mask_count) in
+                [(u64_count_in_one_mask, 1), (u64_count_in_one_mask + 1, 2)]
+            {
+                println!("lwe_dimension: {lwe_dimension}, FheUint64 count: {u64_count}");
+                let clears: Vec<u64> = (0..u64_count as u64)
+                    .map(|i| i.wrapping_mul(0x9E37_79B9_7F4A_7C15))
+                    .collect();
+                let compact_list = CompactCiphertextList::builder(&pk)
+                    .extend(clears.iter().copied())
+                    .build_packed();
+                assert_eq!(mask_count(&compact_list), expected_mask_count);
+
+                let expander = compact_list.expand().unwrap();
+                assert_eq!(expander.len(), u64_count);
+                for (i, clear) in clears.iter().enumerate() {
+                    let encrypted: crate::FheUint64 = expander.get(i).unwrap().unwrap();
+                    let decrypted: u64 = encrypted.decrypt(&ck);
+                    assert_eq!(decrypted, *clear, "FheUint64 {i} of {u64_count}");
+                }
+            }
+
+            // More than 4 * lwe_dimension blocks, so more than two masks
+            let mixed_group_count = 4 * lwe_dimension / BLOCKS_PER_MIXED_GROUP + 1;
+            println!("lwe_dimension: {lwe_dimension}, mixed group count: {mixed_group_count}");
+            let clears: Vec<(u64, bool, u16)> = (0..mixed_group_count as u64)
+                .map(|i| {
+                    (
+                        i.wrapping_mul(0x9E37_79B9_7F4A_7C15),
+                        i % 3 == 0,
+                        (i as u16).wrapping_mul(7919),
+                    )
+                })
+                .collect();
+            let mut builder = CompactCiphertextList::builder(&pk);
+            for (a, b, c) in clears.iter().copied() {
+                builder.push(a).push(b).push(c);
+            }
+            let compact_list = builder.build_packed();
+            assert_eq!(mask_count(&compact_list), 3);
+
+            let mut moved = compact_list.clone();
+            moved.move_to_current_device().unwrap();
+            assert!(matches!(moved.current_device(), crate::Device::CudaGpu));
+
+            for list in [&compact_list, &moved] {
+                let expander = list.expand().unwrap();
+                assert_eq!(expander.len(), 3 * mixed_group_count);
+                for (i, (a, b, c)) in clears.iter().enumerate() {
+                    let enc_a: crate::FheUint64 = expander.get(3 * i).unwrap().unwrap();
+                    let enc_b: FheBool = expander.get(3 * i + 1).unwrap().unwrap();
+                    let enc_c: FheUint16 = expander.get(3 * i + 2).unwrap().unwrap();
+                    let dec_a: u64 = enc_a.decrypt(&ck);
+                    let dec_c: u16 = enc_c.decrypt(&ck);
+                    assert_eq!(dec_a, *a, "FheUint64 of group {i}");
+                    assert_eq!(enc_b.decrypt(&ck), *b, "FheBool of group {i}");
+                    assert_eq!(dec_c, *c, "FheUint16 of group {i}");
+                }
+            }
+        }
+    }
+
     #[cfg(feature = "gpu")]
     fn check_expander_without_casting_key(
         expander: &CompactCiphertextListExpander,

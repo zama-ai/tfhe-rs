@@ -1180,4 +1180,80 @@ mod tests {
             &streams,
         );
     }
+
+    /// Re-randomization adds one encryption of zero to each block. The encryptions of zero are a
+    /// compact list, which holds one mask for each group of `lwe_dimension` LWE ciphertexts. This
+    /// test re-randomizes radix ciphertexts that use one mask and two masks.
+    #[test]
+    fn test_gpu_ciphertext_re_randomize_with_several_masks() {
+        use crate::core_crypto::prelude::{
+            lwe_compact_ciphertext_list_mask_count, LweCiphertextCount, LweDimension,
+        };
+        use crate::integer::ciphertext::ReRandomizationContext;
+        use crate::integer::gpu::ciphertext::re_randomization::CudaReRandomizationKey;
+        use crate::integer::{CompactPrivateKey, CompactPublicKey};
+
+        let streams = CudaStreams::new_multi_gpu();
+        let params = PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+        let cks = ClientKey::new(params);
+        let message_modulus = cks.parameters().message_modulus().0;
+
+        let derived_compact_private_key: CompactPrivateKey<&[u64]> = (&cks).try_into().unwrap();
+        let cpk = CompactPublicKey::new(&derived_compact_private_key);
+        let re_randomization_key = CudaReRandomizationKey::DerivedCPKWithoutKeySwitch { cpk: &cpk };
+        let lwe_dimension = cpk.parameters().encryption_lwe_dimension.0;
+
+        for (num_blocks, expected_mask_count) in [(lwe_dimension, 1), (lwe_dimension + 1, 2)] {
+            println!("lwe_dimension: {lwe_dimension}, num_blocks: {num_blocks}");
+            // One encryption of zero for each block
+            assert_eq!(
+                lwe_compact_ciphertext_list_mask_count(
+                    LweDimension(lwe_dimension),
+                    LweCiphertextCount(num_blocks)
+                )
+                .0,
+                expected_mask_count
+            );
+
+            let messages = (0..num_blocks as u64)
+                .map(|i| i % message_modulus)
+                .collect_vec();
+            let ct = RadixCiphertext::from(
+                messages
+                    .iter()
+                    .map(|message| cks.encrypt_one_block(*message))
+                    .collect_vec(),
+            );
+
+            let mut re_randomizer_context =
+                ReRandomizationContext::new(*b"TFHE_Rrd", [b"lol".as_slice()], *b"TFHE_Enc");
+            re_randomizer_context.add_ciphertext(&ct);
+            let mut seed_gen = re_randomizer_context.finalize();
+
+            let mut d_ct = CudaUnsignedRadixCiphertext::from_radix_ciphertext(&ct, &streams);
+            d_ct.re_randomize(
+                re_randomization_key,
+                seed_gen.next_seed().unwrap(),
+                &streams,
+            )
+            .unwrap();
+            let re_randomized = d_ct.to_radix_ciphertext(&streams);
+
+            assert_eq!(re_randomized.blocks.len(), num_blocks);
+            for (i, ((block, re_randomized_block), message)) in ct
+                .blocks
+                .iter()
+                .zip(re_randomized.blocks.iter())
+                .zip(messages.iter())
+                .enumerate()
+            {
+                assert_ne!(block, re_randomized_block, "block {i} of {num_blocks}");
+                assert_eq!(
+                    cks.decrypt_one_block(re_randomized_block),
+                    *message,
+                    "block {i} of {num_blocks}"
+                );
+            }
+        }
+    }
 }

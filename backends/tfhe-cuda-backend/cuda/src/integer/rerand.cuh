@@ -43,7 +43,7 @@ void host_rerand_inplace(
     auto list = compact_lwe_lists.get_device_compact_list(list_index);
     for (auto lwe_index = 0; lwe_index < list.total_num_lwes; ++lwe_index) {
       h_expand_jobs[output_index] =
-          expand_job<Torus>(list.get_mask(), list.get_body(lwe_index));
+          expand_job<Torus>(list.get_mask(lwe_index), list.get_body(lwe_index));
       output_index++;
     }
   }
