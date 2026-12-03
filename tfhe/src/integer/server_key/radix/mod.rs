@@ -3,7 +3,7 @@ mod bitwise_op;
 pub(crate) mod neg;
 mod scalar_add;
 pub(super) mod scalar_mul;
-pub(super) mod scalar_sub;
+mod scalar_sub;
 mod shift;
 pub(super) mod slice;
 mod sub;
