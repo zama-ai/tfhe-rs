@@ -1,6 +1,6 @@
 use super::*;
 use crate::core_crypto::commons::test_tools::{modular_distance, new_random_generator};
-use aligned_vec::avec;
+use aligned_vec::{avec, ABox, AVec};
 use dyn_stack::PodBuffer;
 
 fn test_roundtrip<Scalar: UnsignedTorus>() {
@@ -284,5 +284,59 @@ fn f64_to_i64_bit_twiddles() {
 
         let value = if biased_exp == 0 { 0 } else { value };
         assert_eq!(value, x as i64);
+    }
+}
+
+#[test]
+fn fourier_polynomial_list_serde_roundtrip() {
+    let polynomial_size = PolynomialSize(1024);
+    let chunk_count = 3;
+    let data: ABox<[c64]> = AVec::<c64>::from_iter(
+        0,
+        (0..polynomial_size.to_fourier_polynomial_size().0 * chunk_count)
+            .map(|i| c64::new(i as f64, -(i as f64))),
+    )
+    .into_boxed_slice();
+    let list = FourierPolynomialList {
+        data,
+        polynomial_size,
+    };
+
+    let bytes = bincode::serialize(&list).unwrap();
+    let deserialized: FourierPolynomialList<ABox<[c64]>> = bincode::deserialize(&bytes).unwrap();
+
+    assert_eq!(deserialized.polynomial_size, list.polynomial_size);
+    assert_eq!(deserialized.data, list.data);
+}
+
+#[test]
+fn fourier_polynomial_list_deserialize_rejects_invalid_header() {
+    // Serialized header of a FourierPolynomialList: sequence length, polynomial size, chunk count
+    let header = |polynomial_size: usize, chunk_count: usize| {
+        bincode::serialize(&(
+            chunk_count.saturating_add(2) as u64,
+            polynomial_size as u64,
+            chunk_count as u64,
+        ))
+        .unwrap()
+    };
+
+    for (polynomial_size, chunk_count) in [
+        // odd
+        (3, 0),
+        (3, 1),
+        // not a power of 2
+        (0, 1),
+        (6, 1),
+        // too large
+        (1 << 21, 1),
+        // overflowing and/or larger than the serialized data
+        (1024, usize::MAX),
+    ] {
+        let bytes = header(polynomial_size, chunk_count);
+        assert!(
+            bincode::deserialize::<FourierPolynomialList<ABox<[c64]>>>(&bytes).is_err(),
+            "polynomial_size: {polynomial_size}, chunk_count: {chunk_count}"
+        );
     }
 }
