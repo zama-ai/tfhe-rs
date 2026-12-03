@@ -1,11 +1,11 @@
-use crate::core_crypto::prelude::SignedNumeric;
 use crate::high_level_api::global_state;
 use crate::high_level_api::integers::FheIntId;
 use crate::high_level_api::keys::InternalServerKey;
 use crate::high_level_api::re_randomization::ReRandomizationMetadata;
-use crate::integer::block_decomposition::DecomposableInto;
+use crate::integer::RadixScalar;
 use crate::prelude::{OverflowingAdd, OverflowingMul, OverflowingNeg, OverflowingSub};
 use crate::{FheBool, FheInt};
+use num_bigint::BigInt;
 
 impl<Id> OverflowingAdd<Self> for &FheInt<Id>
 where
@@ -128,7 +128,7 @@ where
 impl<Id, Clear> OverflowingAdd<Clear> for &FheInt<Id>
 where
     Id: FheIntId,
-    Clear: SignedNumeric + DecomposableInto<u64> + DecomposableInto<u8>,
+    Clear: RadixScalar<Clear = BigInt>,
 {
     type Output = FheInt<Id>;
 
@@ -208,7 +208,7 @@ where
 impl<Id, Clear> OverflowingAdd<Clear> for FheInt<Id>
 where
     Id: FheIntId,
-    Clear: SignedNumeric + DecomposableInto<u64> + DecomposableInto<u8>,
+    Clear: RadixScalar<Clear = BigInt>,
 {
     type Output = Self;
 
@@ -245,7 +245,7 @@ where
 impl<Id, Clear> OverflowingAdd<&FheInt<Id>> for Clear
 where
     Id: FheIntId,
-    Clear: SignedNumeric + DecomposableInto<u64> + DecomposableInto<u8>,
+    Clear: RadixScalar<Clear = BigInt>,
 {
     type Output = FheInt<Id>;
 
@@ -398,10 +398,7 @@ where
 impl<Id, Clear> OverflowingSub<Clear> for &FheInt<Id>
 where
     Id: FheIntId,
-    Clear: SignedNumeric
-        + DecomposableInto<u8>
-        + std::ops::Not<Output = Clear>
-        + DecomposableInto<u64>,
+    Clear: RadixScalar<Clear = BigInt>,
 {
     type Output = FheInt<Id>;
 
@@ -479,10 +476,7 @@ where
 impl<Id, Clear> OverflowingSub<Clear> for FheInt<Id>
 where
     Id: FheIntId,
-    Clear: SignedNumeric
-        + DecomposableInto<u8>
-        + std::ops::Not<Output = Clear>
-        + DecomposableInto<u64>,
+    Clear: RadixScalar<Clear = BigInt>,
 {
     type Output = Self;
 

@@ -20,11 +20,26 @@ pub trait RadixScalar: sealed::Scalar {
 }
 
 /// The clear integer associated with a radix ciphertext.
-pub trait RadixClear: sealed::Clear + Clone + BlockDecompositionInput {
+pub trait RadixClear:
+    sealed::Clear + RadixScalar<Clear = Self> + Clone + BlockDecompositionInput
+{
     /// Whether this clear type can represent negative values.
     type Signedness: Signedness;
 
+    const ONE: Self;
     const IS_SIGNED: bool = <Self::Signedness as Signedness>::IS_SIGNED;
+
+    /// Returns the minimum number of bits needed to represent this value with its signedness.
+    ///
+    /// Zero takes one bit.
+    /// Unsigned values use binary magnitude, and signed values use
+    /// two's complement including the sign bit.
+    /// For example, unsigned 8 and signed -8 each take four bits,
+    /// while signed 8 takes five.
+    fn min_repr_bits(&self) -> u64;
+
+    /// Returns `-self` modulo 2**radix_bits
+    fn wrapping_neg(self, radix_bits: u64) -> Self;
 
     /// Yields exactly `block_count` digits, least significant first. Bits beyond
     /// that width are discarded, and negative values are sign-extended.
@@ -80,18 +95,62 @@ impl sealed::Clear for BigUint {}
 
 impl RadixClear for BigUint {
     type Signedness = UnsignedMarker;
+
+    const ONE: Self = Self::ONE;
+
+    fn min_repr_bits(&self) -> u64 {
+        self.bit_width()
+    }
+
+    fn wrapping_neg(self, radix_bits: u64) -> Self {
+        let modulus = Self::ONE << radix_bits;
+        let low_bits = self & (&modulus - 1u8);
+        if low_bits == Self::ZERO {
+            Self::ZERO
+        } else {
+            modulus - low_bits
+        }
+    }
 }
 
 impl sealed::Clear for BigInt {}
 
 impl RadixClear for BigInt {
     type Signedness = SignedMarker;
+
+    const ONE: Self = Self::ONE;
+
+    fn min_repr_bits(&self) -> u64 {
+        self.bit_width()
+    }
+
+    fn wrapping_neg(self, radix_bits: u64) -> Self {
+        let negated = -self;
+        if negated.min_repr_bits() <= radix_bits {
+            return negated;
+        }
+
+        let modulus = Self::ONE << radix_bits;
+        let low_bits = negated & (&modulus - 1u8);
+        if radix_bits > 0 && low_bits.bit(radix_bits - 1) {
+            low_bits - modulus
+        } else {
+            low_bits
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::integer::{I256, U256};
+
+    #[test]
+    fn signed_wrapping_neg_at_radix_width() {
+        for (value, expected) in [(-512, 0), (-129, -127), (-128, -128), (-1, 1), (129, 127)] {
+            assert_eq!(BigInt::from(value).wrapping_neg(8), BigInt::from(expected));
+        }
+    }
 
     #[test]
     fn static_bigint_into_clear() {

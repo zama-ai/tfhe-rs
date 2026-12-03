@@ -65,7 +65,7 @@ impl SplitAsciiWhitespace {
                 .into_radix(sk.num_ascii_blocks(), sk_integer);
 
             // 0u8 is kept the same, but 1u8 is transformed into 255u8
-            sk_integer.scalar_sub_assign_parallelized(&mut mask_u8, 1);
+            sk_integer.scalar_sub_assign_parallelized(&mut mask_u8, 1u8);
             sk_integer.bitnot_assign(&mut mask_u8);
 
             *char.ciphertext_mut() = mask_u8;
