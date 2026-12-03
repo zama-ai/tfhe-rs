@@ -11,7 +11,7 @@ use crate::core_crypto::gpu::vec::CudaVec;
 use crate::core_crypto::gpu::CudaStreams;
 use crate::core_crypto::prelude::{LweCiphertextList, LweCiphertextOwned};
 use crate::integer::parameters::LweDimension;
-use crate::integer::{IntegerCiphertext, RadixCiphertext, SignedRadixCiphertext};
+use crate::integer::{IntegerCiphertext, RadixCiphertext, RadixClear, SignedRadixCiphertext};
 use crate::shortint::ciphertext::NoiseLevel;
 use crate::shortint::{Ciphertext, EncryptionKeyChoice};
 use crate::GpuIndex;
@@ -65,7 +65,10 @@ mod shape {
 }
 
 pub trait CudaIntegerRadixCiphertext: Sized + Send {
-    const IS_SIGNED: bool;
+    /// The clear integer type with the same signedness as this ciphertext.
+    type Clear: RadixClear;
+
+    const IS_SIGNED: bool = Self::Clear::IS_SIGNED;
     fn as_ref(&self) -> &CudaRadixCiphertext;
     fn as_mut(&mut self) -> &mut CudaRadixCiphertext;
     fn from(ct: CudaRadixCiphertext) -> Self;
@@ -141,7 +144,7 @@ pub struct CudaSignedRadixCiphertext {
 }
 
 impl CudaIntegerRadixCiphertext for CudaUnsignedRadixCiphertext {
-    const IS_SIGNED: bool = false;
+    type Clear = num_bigint::BigUint;
 
     fn as_ref(&self) -> &CudaRadixCiphertext {
         &self.ciphertext
@@ -161,7 +164,7 @@ impl CudaIntegerRadixCiphertext for CudaUnsignedRadixCiphertext {
 }
 
 impl CudaIntegerRadixCiphertext for CudaSignedRadixCiphertext {
-    const IS_SIGNED: bool = true;
+    type Clear = num_bigint::BigInt;
 
     fn as_ref(&self) -> &CudaRadixCiphertext {
         &self.ciphertext
