@@ -60,11 +60,17 @@ impl<T> ContainerMut for aligned_vec::AVec<T> {}
 
 pub trait IntoContainerOwned: Container + AsMut<[Self::Element]> {
     fn collect<I: Iterator<Item = Self::Element>>(iter: I) -> Self;
+
+    fn from_avec(vec: aligned_vec::AVec<Self::Element>) -> Self;
 }
 
 impl<T> IntoContainerOwned for aligned_vec::ABox<[T]> {
     fn collect<I: Iterator<Item = Self::Element>>(iter: I) -> Self {
         aligned_vec::AVec::<T, _>::from_iter(0, iter).into_boxed_slice()
+    }
+
+    fn from_avec(vec: aligned_vec::AVec<Self::Element>) -> Self {
+        vec.into_boxed_slice()
     }
 }
 

@@ -248,19 +248,21 @@ impl<C: Container<Element = c64>> ParameterSetConformant for FourierLweMultiBitB
             ciphertext_modulus: _expected_ciphertext_modulus,
         } = parameter_set;
 
-        if input_lwe_dimension.0 % grouping_factor.0 != 0 {
+        if !expected_polynomial_size.0.is_multiple_of(2) {
             return false;
         }
 
-        data.container_len()
-            == fourier_lwe_multi_bit_bootstrap_key_size(
-                *input_lwe_dimension,
-                *glwe_size,
-                *polynomial_size,
-                *decomposition_level_count,
-                *grouping_factor,
-            )
-            .unwrap()
+        let Ok(expected_container_len) = fourier_lwe_multi_bit_bootstrap_key_size(
+            *expected_input_lwe_dimension,
+            *expected_output_glwe_size,
+            *expected_polynomial_size,
+            *expected_decomp_level_count,
+            *expected_grouping_factor,
+        ) else {
+            return false;
+        };
+
+        data.container_len() == expected_container_len
             && grouping_factor == expected_grouping_factor
             && decomposition_base_log == expected_decomp_base_log
             && decomposition_level_count == expected_decomp_level_count
