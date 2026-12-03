@@ -225,6 +225,26 @@ fn tag_is_on_head_when_it_leads_to_its_commit() {
 }
 
 #[test]
+fn ref_is_head_when_it_leads_to_its_commit() {
+    let repo = TempRepo::new();
+    repo.commit("previous release");
+    repo.git(&["tag", "tfhe-rs-1.0.0"]);
+    repo.commit("release");
+    repo.git(&["tag", "-a", "-m", "release", "tfhe-csprng-0.2.0"]);
+    repo.git(&["branch", "release/0.2.x"]);
+
+    let git = repo.as_git();
+    for rev in ["HEAD", "tfhe-csprng-0.2.0", "release/0.2.x"] {
+        assert!(git.is_head(rev).unwrap(), "{rev}");
+    }
+    assert!(!git.is_head("tfhe-rs-1.0.0").unwrap());
+    assert!(!git.is_head("HEAD~1").unwrap());
+
+    let error = git.is_head("not-a-ref");
+    assert!(matches!(error, Err(Error::Fatal(_))), "{error:?}");
+}
+
+#[test]
 fn fork_point_is_the_parent_of_the_first_own_commit() {
     let repo = TempRepo::new();
     let main = repo.commit("main");

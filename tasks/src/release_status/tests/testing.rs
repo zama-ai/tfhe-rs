@@ -62,6 +62,11 @@ impl Vcs for FakeRepo {
         Ok(self.tags_on_head.iter().any(|on_head| on_head == tag))
     }
 
+    /// HEAD, and the tags on it, are the only names of the commit checked out.
+    fn is_head(&self, rev: &str) -> Result<bool, Error> {
+        Ok(rev == "HEAD" || self.is_on_head(rev)?)
+    }
+
     fn fork_point(&self) -> Result<String, Error> {
         self.fork_point
             .clone()

@@ -447,7 +447,7 @@ fn pull_request_is_not_judged_on_a_crate_it_does_not_touch() {
     assert_eq!(judge(None).status, Status::Mismatch);
 
     let report = judge(Some("HEAD^1"));
-    assert_eq!(report.status, Status::AlreadyPublished);
+    assert_eq!(report.status, Status::PrUntouched);
     // The base replaces the last release as what the crate is compared to.
     assert_eq!(report.baseline_tag.as_deref(), Some("HEAD^1"));
     assert!(report.changed_files.is_empty());
