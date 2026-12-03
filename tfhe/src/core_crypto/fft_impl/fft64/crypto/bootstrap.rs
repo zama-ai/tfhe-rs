@@ -676,13 +676,14 @@ impl<C: Container<Element = c64>> ParameterSetConformant for FourierLweBootstrap
             ciphertext_modulus: _expected_ciphertext_modulus,
         } = parameter_set;
 
-        data.container_len()
-            == input_lwe_dimension.0
-                * fourier_ggsw_ciphertext_size(
-                    *glwe_size,
-                    polynomial_size.to_fourier_polynomial_size(),
-                    *decomposition_level_count,
-                )
+        let expected_container_len = expected_input_lwe_dimension.0
+            * fourier_ggsw_ciphertext_size(
+                *expected_output_glwe_size,
+                expected_polynomial_size.to_fourier_polynomial_size(),
+                *expected_decomp_level_count,
+            );
+
+        data.container_len() == expected_container_len
             && decomposition_base_log == expected_decomp_base_log
             && decomposition_level_count == expected_decomp_level_count
             && input_lwe_dimension == expected_input_lwe_dimension
