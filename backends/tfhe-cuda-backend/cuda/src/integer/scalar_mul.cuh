@@ -15,12 +15,17 @@
 #include "utils/helper.cuh"
 #include <stdio.h>
 
+/// @brief Multiplies every coefficient of the input blocks by a clear scalar,
+/// with wrapping arithmetic.
+/// @param output_lwe_array Destination blocks.
+/// @param input_lwe_array Source blocks.
+/// @param scalar Clear scalar.
+/// @param lwe_dimension LWE dimension of the blocks.
+/// @param num_blocks Number of radix blocks.
 template <typename T>
-__global__ void device_small_scalar_radix_multiplication(T *output_lwe_array,
-                                                         T *input_lwe_array,
-                                                         T scalar,
-                                                         uint32_t lwe_dimension,
-                                                         uint32_t num_blocks) {
+static __global__ void device_small_scalar_radix_multiplication(
+    T *output_lwe_array, T *input_lwe_array, T scalar, uint32_t lwe_dimension,
+    uint32_t num_blocks) {
   int index = blockIdx.x * blockDim.x + threadIdx.x;
   int lwe_size = lwe_dimension + 1;
   if (index < num_blocks * lwe_size) {

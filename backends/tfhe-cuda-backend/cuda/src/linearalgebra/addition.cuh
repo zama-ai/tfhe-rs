@@ -31,10 +31,9 @@ __global__ void plaintext_addition(T *output, T const *lwe_input,
 }
 
 template <typename T>
-__global__ void plaintext_addition_scalar(T *output, T const *lwe_input,
-                                          const T plaintext_input,
-                                          const uint32_t input_lwe_dimension,
-                                          const uint32_t num_entries) {
+static __global__ void plaintext_addition_scalar(
+    T *output, T const *lwe_input, const T plaintext_input,
+    const uint32_t input_lwe_dimension, const uint32_t num_entries) {
 
   int tid = threadIdx.x;
   int lwe_index = blockIdx.x * blockDim.x + tid;
@@ -46,8 +45,8 @@ __global__ void plaintext_addition_scalar(T *output, T const *lwe_input,
 }
 
 template <typename T>
-__global__ void addition(T *output, T const *input_1, T const *input_2,
-                         uint32_t num_entries) {
+static __global__ void addition(T *output, T const *input_1, T const *input_2,
+                                uint32_t num_entries) {
 
   int tid = threadIdx.x;
   int index = blockIdx.x * blockDim.x + tid;
@@ -58,8 +57,9 @@ __global__ void addition(T *output, T const *input_1, T const *input_2,
 }
 
 template <typename T>
-__global__ void constant_addition(T *output, T const *input_1, T const *input_2,
-                                  uint32_t lwe_size, uint32_t num_entries) {
+static __global__ void constant_addition(T *output, T const *input_1,
+                                         T const *input_2, uint32_t lwe_size,
+                                         uint32_t num_entries) {
 
   int tid = threadIdx.x;
   int index = blockIdx.x * blockDim.x + tid;
@@ -70,8 +70,8 @@ __global__ void constant_addition(T *output, T const *input_1, T const *input_2,
 }
 
 template <typename T>
-__global__ void subtraction(T *output, T const *input_1, T const *input_2,
-                            uint32_t num_entries) {
+static __global__ void subtraction(T *output, T const *input_1,
+                                   T const *input_2, uint32_t num_entries) {
 
   int tid = threadIdx.x;
   int index = blockIdx.x * blockDim.x + tid;
@@ -97,7 +97,7 @@ __global__ void radix_body_subtraction_inplace(T *lwe_ct, T *plaintext_input,
 }
 
 template <typename T>
-__global__ void
+static __global__ void
 unchecked_sub_with_correcting_term(T *output, T const *input_1,
                                    T const *input_2, uint32_t num_entries,
                                    uint32_t lwe_size, uint32_t message_modulus,
@@ -149,7 +149,7 @@ template <typename T> struct PtrTableRowAccessor {
 //   ├─ host_lwe_flat_array_2d_sum_rows         (Flat,     Accumulate=false)
 //   └─ host_lwe_flat_array_2d_accumulate_rows  (Flat,     Accumulate=true)
 template <typename T, typename SrcAccessor, bool Accumulate>
-__global__ void
+static __global__ void
 lwe_array_2d_reduce_rows_kernel(T *dst, SrcAccessor src, uint32_t chunk_size,
                                 uint32_t num_rows, uint32_t num_columns,
                                 uint32_t lwe_size) {
@@ -363,7 +363,7 @@ __host__ void host_lwe_flat_array_2d_accumulate_rows(
 
 // out[row, input] = sum_t in[indexes[row * num_terms + t], input]
 template <typename Torus>
-__global__ void
+static __global__ void
 device_radix_gather_sum(Torus *out, const Torus *in, const uint32_t *indexes,
                         uint32_t num_terms, uint32_t batch_size,
                         uint32_t source_batch_size, uint32_t chunks_per_block,

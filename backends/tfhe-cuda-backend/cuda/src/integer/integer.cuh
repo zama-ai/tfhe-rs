@@ -174,13 +174,17 @@ __host__ void host_unchecked_sub_with_correcting_term(
   }
 }
 
-// function rotates right  radix ciphertext with specific value
-// grid is one dimensional
-// blockIdx.x represents x_th block of radix ciphertext
+/// @brief Rotates the blocks of a radix ciphertext right by value positions.
+/// One CUDA block per radix block.
+/// @param dst Destination blocks, must not alias src.
+/// @param src Source blocks.
+/// @param value Number of positions, taken modulo blocks_count.
+/// @param blocks_count Number of radix blocks.
+/// @param lwe_size Torus elements per LWE block.
 template <typename Torus>
-__global__ void radix_blocks_rotate_right(Torus *dst, Torus *src,
-                                          uint32_t value, uint32_t blocks_count,
-                                          uint32_t lwe_size) {
+static __global__ void
+radix_blocks_rotate_right(Torus *dst, Torus *src, uint32_t value,
+                          uint32_t blocks_count, uint32_t lwe_size) {
   size_t tid = threadIdx.x;
   if (tid < lwe_size) {
     value %= blocks_count;
@@ -197,13 +201,17 @@ __global__ void radix_blocks_rotate_right(Torus *dst, Torus *src,
   }
 }
 
-// function rotates left  radix ciphertext with specific value
-// grid is one dimensional
-// blockIdx.x represents x_th block of radix ciphertext
+/// @brief Rotates the blocks of a radix ciphertext left by value positions.
+/// One CUDA block per radix block.
+/// @param dst Destination blocks, must not alias src.
+/// @param src Source blocks.
+/// @param value Number of positions, taken modulo blocks_count.
+/// @param blocks_count Number of radix blocks.
+/// @param lwe_size Torus elements per LWE block.
 template <typename Torus>
-__global__ void radix_blocks_rotate_left(Torus *dst, Torus *src, uint32_t value,
-                                         uint32_t blocks_count,
-                                         uint32_t lwe_size) {
+static __global__ void
+radix_blocks_rotate_left(Torus *dst, Torus *src, uint32_t value,
+                         uint32_t blocks_count, uint32_t lwe_size) {
   size_t tid = threadIdx.x;
   if (tid < lwe_size) {
     value %= blocks_count;
@@ -316,12 +324,15 @@ host_radix_blocks_rotate_left(CudaStreams streams, CudaRadixCiphertextFFI *dst,
   array_rotate_left(dst->noise_levels, src->noise_levels, value, num_blocks);
 }
 
-// reverse the blocks in a list
-// each cuda block swaps a couple of blocks
+/// @brief Reverses the order of the blocks of a radix ciphertext in place.
+/// Each CUDA block swaps a pair of blocks.
+/// @param src Blocks reversed in place.
+/// @param blocks_count Number of radix blocks.
+/// @param lwe_size Torus elements per LWE block.
 template <typename Torus>
-__global__ void radix_blocks_reverse_lwe_inplace(Torus *src,
-                                                 uint32_t blocks_count,
-                                                 uint32_t lwe_size) {
+static __global__ void radix_blocks_reverse_lwe_inplace(Torus *src,
+                                                        uint32_t blocks_count,
+                                                        uint32_t lwe_size) {
 
   size_t idx = blockIdx.x;
   size_t rev_idx = blocks_count - 1 - idx;
@@ -351,17 +362,24 @@ __host__ void host_radix_blocks_reverse_inplace(CudaStreams streams,
   reverseArray(src->noise_levels, src->num_radix_blocks);
 }
 
-// If group_size = 4, the first group of 4 elements will be transformed as
-// follows:
-//  dest[0] = src[0]
-//  dest[1] = src[0] + src[1]
-//  dest[2] = src[0] + src[1] + src[2]
-//  dest[3] = src[0] + src[1] + src[2] + src[3]
+/// @brief Computes the cumulative sum of the blocks within each group.
+///
+/// If group_size = 4, the first group of 4 elements will be transformed as
+/// follows:
+///  dest[0] = src[0]
+///  dest[1] = src[0] + src[1]
+///  dest[2] = src[0] + src[1] + src[2]
+///  dest[3] = src[0] + src[1] + src[2] + src[3]
+/// @param dest Destination blocks.
+/// @param src Source blocks.
+/// @param blocks_count Number of radix blocks.
+/// @param lwe_size Torus elements per LWE block.
+/// @param group_size Number of blocks per group.
 template <typename Torus>
-__global__ void device_radix_cumulative_sum_in_groups(Torus *dest, Torus *src,
-                                                      uint32_t blocks_count,
-                                                      uint32_t lwe_size,
-                                                      uint32_t group_size) {
+static __global__ void
+device_radix_cumulative_sum_in_groups(Torus *dest, Torus *src,
+                                      uint32_t blocks_count, uint32_t lwe_size,
+                                      uint32_t group_size) {
 
   size_t block_offset = blockIdx.x * group_size * lwe_size;
 
@@ -415,8 +433,20 @@ __host__ void host_radix_cumulative_sum_in_groups(cudaStream_t stream,
   }
 }
 
+/// @brief Splits src into simulators and grouping PGNs.
+///
+/// simulators[i] is src[i - 1], except on the first block of a group where it
+/// is a trivial 0 (first group) or a trivial 1. grouping_pgns[g] is the last
+/// block of group g, for every group but the last.
+/// @param simulators Destination simulator blocks.
+/// @param grouping_pgns Destination grouping PGN blocks, one per group.
+/// @param src Source blocks.
+/// @param blocks_count Number of radix blocks.
+/// @param lwe_size Torus elements per LWE block.
+/// @param group_size Number of blocks per group.
+/// @param delta Encoding scaling factor of the trivial 1.
 template <typename Torus>
-__global__ void device_radix_split_simulators_and_grouping_pgns(
+static __global__ void device_radix_split_simulators_and_grouping_pgns(
     Torus *simulators, Torus *grouping_pgns, Torus *src, uint32_t blocks_count,
     uint32_t lwe_size, uint32_t group_size, Torus delta) {
 
@@ -506,19 +536,25 @@ __host__ void host_radix_split_simulators_and_grouping_pgns(
   }
 }
 
-// If group_size = 4, the first group of 4 elements will be transformed as
-// follows:
-//  src1 size num_radix_blocks * lwe_size
-//  src2 size num_group * lwe_size
-//  dest[0] = src1[0] + src2[0]
-//  dest[1] = src1[1] + src2[0]
-//  dest[2] = src1[2] + src2[0]
-//  dest[3] = src1[3] + src2[0]
+/// @brief Adds to each block of src1 the block of src2 of its group.
+///
+/// If group_size = 4, the first group of 4 elements will be transformed as
+/// follows:
+///  dest[0] = src1[0] + src2[0]
+///  dest[1] = src1[1] + src2[0]
+///  dest[2] = src1[2] + src2[0]
+///  dest[3] = src1[3] + src2[0]
+/// @param dest Destination blocks.
+/// @param src1 Source blocks, size num_radix_blocks * lwe_size.
+/// @param src2 One source block per group, size num_group * lwe_size.
+/// @param blocks_count Number of radix blocks.
+/// @param lwe_size Torus elements per LWE block.
+/// @param group_size Number of blocks per group.
 template <typename Torus>
-__global__ void device_radix_sum_in_groups(Torus *dest, Torus *src1,
-                                           Torus *src2, uint32_t blocks_count,
-                                           uint32_t lwe_size,
-                                           uint32_t group_size) {
+static __global__ void
+device_radix_sum_in_groups(Torus *dest, Torus *src1, Torus *src2,
+                           uint32_t blocks_count, uint32_t lwe_size,
+                           uint32_t group_size) {
 
   size_t src1_offset = blockIdx.x * lwe_size;
   size_t src2_index = (blockIdx.x / group_size) * lwe_size;
@@ -567,7 +603,7 @@ __host__ void host_radix_sum_in_groups(cudaStream_t stream, uint32_t gpu_index,
 
 // polynomial_size threads
 template <typename Torus>
-__global__ void
+static __global__ void
 device_pack_bivariate_blocks(Torus *lwe_array_out, Torus const *lwe_indexes_out,
                              Torus const *lwe_array_1, Torus const *lwe_array_2,
                              Torus const *lwe_indexes_in,
@@ -632,8 +668,18 @@ __host__ void host_pack_bivariate_blocks(
 }
 
 // polynomial_size threads
+/// @brief Packs each block of lwe_array_1 with the single block lwe_2:
+/// out = lwe_array_1 * shift + lwe_2.
+/// @param lwe_array_out Destination blocks.
+/// @param lwe_indexes_out Destination block index of each block.
+/// @param lwe_array_1 Source blocks.
+/// @param lwe_2 Single source block.
+/// @param lwe_indexes_in Source block index of each block.
+/// @param lwe_dimension LWE dimension of the blocks.
+/// @param shift Scaling factor applied to lwe_array_1.
+/// @param num_blocks Number of radix blocks.
 template <typename Torus>
-__global__ void device_pack_bivariate_blocks_with_single_block(
+static __global__ void device_pack_bivariate_blocks_with_single_block(
     Torus *lwe_array_out, Torus const *lwe_indexes_out,
     Torus const *lwe_array_1, Torus const *lwe_2, Torus const *lwe_indexes_in,
     uint32_t lwe_dimension, uint32_t shift, uint32_t num_blocks) {
@@ -1888,7 +1934,7 @@ __host__ __device__ __forceinline__ uint32_t sklansky_source(
  * @param forward See sklansky_target
  */
 template <typename Torus>
-__global__ void
+static __global__ void
 device_sklansky_gather_level(Torus *targets_out, Torus *sources_out,
                              Torus const *scan, uint32_t lwe_size,
                              uint32_t half, uint32_t count, uint32_t batch_size,
@@ -1923,7 +1969,7 @@ device_sklansky_gather_level(Torus *targets_out, Torus *sources_out,
  * @param forward See sklansky_target
  */
 template <typename Torus>
-__global__ void device_sklansky_scatter_level(
+static __global__ void device_sklansky_scatter_level(
     Torus *scan, Torus const *src, uint32_t lwe_size, uint32_t half,
     uint32_t count, uint32_t batch_size, uint32_t num_positions, bool forward) {
   size_t tid = (size_t)threadIdx.x + (size_t)blockIdx.x * blockDim.x;
@@ -2193,11 +2239,19 @@ void host_compute_shifted_blocks_and_borrow_states(
 
 // (lwe_dimension+1) threads
 // (num_radix_blocks / 2) thread blocks
+/// @brief Packs each pair of consecutive blocks into one:
+/// out[i] = in[2 * i] + factor * in[2 * i + 1]. An unpaired last block is
+/// copied.
+/// @param lwe_array_out Destination blocks.
+/// @param lwe_array_in Source blocks.
+/// @param lwe_dimension LWE dimension of the blocks.
+/// @param num_radix_blocks Number of source blocks.
+/// @param factor Scaling factor applied to the second block of each pair.
 template <typename Torus>
-__global__ void device_pack_blocks(Torus *lwe_array_out,
-                                   Torus const *lwe_array_in,
-                                   uint32_t lwe_dimension,
-                                   uint32_t num_radix_blocks, uint32_t factor) {
+static __global__ void
+device_pack_blocks(Torus *lwe_array_out, Torus const *lwe_array_in,
+                   uint32_t lwe_dimension, uint32_t num_radix_blocks,
+                   uint32_t factor) {
   int tid = threadIdx.x + blockIdx.x * blockDim.x;
 
   if (tid < (lwe_dimension + 1)) {

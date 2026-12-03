@@ -46,7 +46,7 @@ void create_zero_radix_ciphertext_async(cudaStream_t const stream,
 }
 
 template <typename Torus>
-__global__ void
+static __global__ void
 device_create_trivial_radix(Torus *lwe_array, Torus const *scalar_input,
                             int32_t num_blocks, uint32_t lwe_dimension,
                             uint64_t delta) {

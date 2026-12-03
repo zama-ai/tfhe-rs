@@ -33,9 +33,9 @@ __global__ void cleartext_vec_multiplication(T *output, T const *lwe_input,
 }
 
 template <typename T>
-__global__ void cleartext_multiplication(T *output, T const *lwe_input,
-                                         T cleartext_input,
-                                         const uint32_t num_entries) {
+static __global__ void cleartext_multiplication(T *output, T const *lwe_input,
+                                                T cleartext_input,
+                                                const uint32_t num_entries) {
 
   int tid = threadIdx.x;
   int index = blockIdx.x * blockDim.x + tid;
@@ -213,10 +213,10 @@ __global__ void tgemm(uint M, uint N, uint K, const Torus *A, const Torus *B,
 // small, which matters because the packing keyswitch typically runs on modest
 // batches.
 template <typename Torus, int BM, int BN, int BK, int TM, int LevelCount>
-__global__ void tgemm_all_levels(uint M, uint N, uint K,
-                                 const Torus *__restrict__ A,
-                                 const Torus *__restrict__ B, uint stride_B,
-                                 Torus *C, uint stride_C, uint32_t base_log) {
+static __global__ void
+tgemm_all_levels(uint M, uint N, uint K, const Torus *__restrict__ A,
+                 const Torus *__restrict__ B, uint stride_B, Torus *C,
+                 uint stride_C, uint32_t base_log) {
 
   static_assert(BN == BK * TM, "tgemm tile constraint: BN must equal BK * TM");
   static_assert(BN == BM,
@@ -339,7 +339,7 @@ __global__ void tgemm_all_levels(uint M, uint N, uint K,
 // using non trivial indices.
 template <typename InputTorus, typename KSTorus, int BM, int BN, int BK, int TM,
           int LevelCount, int SplitK, bool NonTrivialIndices>
-__global__ void tgemm_all_levels_split_k(
+static __global__ void tgemm_all_levels_split_k(
     uint M, uint N, uint K, const InputTorus *__restrict__ A,
     const InputTorus *__restrict__ A_indices, const KSTorus *__restrict__ B,
     uint stride_B, KSTorus *C, uint stride_C,

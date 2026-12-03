@@ -137,9 +137,9 @@ void multi_gpu_alloc_lwe_many_lut_output_async(
 // array. This function is needed before communication to perform a single
 // contiguous data movement. Each block handles one lwe.
 template <typename Torus>
-__global__ void align_with_indexes(Torus *d_packed_vector,
-                                   Torus const *d_vector,
-                                   Torus const *d_indexes, int lwe_size) {
+static __global__ void
+align_with_indexes(Torus *d_packed_vector, Torus const *d_vector,
+                   Torus const *d_indexes, int lwe_size) {
 
   int output_offset = blockIdx.x * lwe_size;
   int input_offset = d_indexes[blockIdx.x] * lwe_size;
@@ -151,9 +151,9 @@ __global__ void align_with_indexes(Torus *d_packed_vector,
 // This function takes the aligned array after communication and places it in
 // the corresponding indexes. Each block handles one lwe.
 template <typename Torus>
-__global__ void realign_with_indexes(Torus *d_vector,
-                                     Torus const *d_packed_vector,
-                                     Torus const *d_indexes, int lwe_size) {
+static __global__ void
+realign_with_indexes(Torus *d_vector, Torus const *d_packed_vector,
+                     Torus const *d_indexes, int lwe_size) {
 
   int input_offset = blockIdx.x * lwe_size;
   int output_offset = d_indexes[blockIdx.x] * lwe_size;

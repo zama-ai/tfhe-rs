@@ -174,12 +174,19 @@ static __global__ void prepare_final_pbs_indexes(
   }
 }
 
+/// @brief Sums, for each column, every full chunk of blocks into the first
+/// block of the chunk.
+/// @param input_blocks Blocks summed in place.
+/// @param columns Block indexes of each column.
+/// @param columns_counter Number of blocks in each column.
+/// @param chunk_size Number of blocks per chunk.
+/// @param block_size Torus elements per LWE block.
 template <typename Torus>
-__global__ void calculate_chunks(Torus *const input_blocks,
-                                 const uint32_t *const *const columns,
-                                 const uint32_t *const columns_counter,
-                                 const uint32_t chunk_size,
-                                 const uint32_t block_size) {
+static __global__ void calculate_chunks(Torus *const input_blocks,
+                                        const uint32_t *const *const columns,
+                                        const uint32_t *const columns_counter,
+                                        const uint32_t chunk_size,
+                                        const uint32_t block_size) {
 
   const uint32_t part_size = blockDim.x;
   const uint32_t base_id = blockIdx.x;
@@ -210,8 +217,16 @@ __global__ void calculate_chunks(Torus *const input_blocks,
   }
 }
 
+/// @brief Sums all the blocks of each column into the matching block of
+/// out_radix. Empty columns give zero.
+/// @param out_radix Destination blocks, one per column.
+/// @param input_blocks Source blocks.
+/// @param columns Block indexes of each column.
+/// @param columns_counter Number of blocks in each column.
+/// @param chunk_size Unused.
+/// @param block_size Torus elements per LWE block.
 template <typename Torus>
-__global__ void calculate_final_chunk_into_radix(
+static __global__ void calculate_final_chunk_into_radix(
     Torus *const out_radix, const Torus *const input_blocks,
     const uint32_t *const *const columns, const uint32_t *const columns_counter,
     const uint32_t chunk_size, const uint32_t block_size) {
@@ -706,13 +721,11 @@ __host__ uint64_t scratch_cuda_integer_mult_radix_ciphertext(
 /// @param rhs_idx Right operand block index of each pair.
 /// @param block_size Torus elements per LWE block.
 template <typename Torus>
-__global__ void mul_add_gather_pairs(Torus *__restrict__ lhs_out,
-                                     Torus *__restrict__ rhs_out,
-                                     const Torus *__restrict__ lhs,
-                                     const Torus *__restrict__ rhs,
-                                     const uint32_t *__restrict__ lhs_idx,
-                                     const uint32_t *__restrict__ rhs_idx,
-                                     uint32_t block_size) {
+static __global__ void mul_add_gather_pairs(
+    Torus *__restrict__ lhs_out, Torus *__restrict__ rhs_out,
+    const Torus *__restrict__ lhs, const Torus *__restrict__ rhs,
+    const uint32_t *__restrict__ lhs_idx, const uint32_t *__restrict__ rhs_idx,
+    uint32_t block_size) {
   const size_t pair_id = blockIdx.x;
   const Torus *src_lhs = &lhs[(size_t)lhs_idx[pair_id] * block_size];
   const Torus *src_rhs = &rhs[(size_t)rhs_idx[pair_id] * block_size];
@@ -737,10 +750,9 @@ __global__ void mul_add_gather_pairs(Torus *__restrict__ lhs_out,
 /// @param dst_idx Destination slot in the term matrix for each pair.
 /// @param block_size Torus elements per LWE block.
 template <typename Torus>
-__global__ void mul_add_scatter_products(Torus *__restrict__ terms,
-                                         const Torus *__restrict__ products,
-                                         const uint32_t *__restrict__ dst_idx,
-                                         uint32_t block_size) {
+static __global__ void mul_add_scatter_products(
+    Torus *__restrict__ terms, const Torus *__restrict__ products,
+    const uint32_t *__restrict__ dst_idx, uint32_t block_size) {
   const size_t pair_id = blockIdx.x;
   const Torus *src = &products[pair_id * block_size];
   Torus *dst = &terms[(size_t)dst_idx[pair_id] * block_size];
