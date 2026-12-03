@@ -1,12 +1,15 @@
 use super::scalar_add::ScalarOverflowFlagSource;
 use super::CarryPropagation;
-use crate::core_crypto::prelude::{Cleartext, SignedNumeric, UnsignedNumeric};
+use crate::core_crypto::prelude::Cleartext;
 use crate::integer::block_decomposition::{BlockDecomposer, DecomposableInto};
 use crate::integer::ciphertext::IntegerRadixCiphertext;
 use crate::integer::server_key::radix::neg::NegatedDegreeIter;
-use crate::integer::server_key::radix::scalar_sub::TwosComplementNegation;
-use crate::integer::{BooleanBlock, CheckError, RadixCiphertext, ServerKey, SignedRadixCiphertext};
+use crate::integer::{
+    BooleanBlock, CheckError, IntoRadixClear, RadixCiphertext, RadixClear, ServerKey,
+    SignedRadixCiphertext,
+};
 use crate::shortint::{Ciphertext, PaddingBit};
+use num_bigint::{BigInt, BigUint};
 use rayon::prelude::*;
 
 impl ServerKey {
@@ -46,7 +49,7 @@ impl ServerKey {
     pub fn scalar_sub_parallelized<T, Scalar>(&self, ct: &T, scalar: Scalar) -> T
     where
         T: IntegerRadixCiphertext,
-        Scalar: TwosComplementNegation + DecomposableInto<u8>,
+        Scalar: IntoRadixClear<Clear = T::Clear>,
     {
         let mut ct_res = ct.clone();
         self.scalar_sub_assign_parallelized(&mut ct_res, scalar);
@@ -56,15 +59,10 @@ impl ServerKey {
     pub fn scalar_sub_assign_parallelized<T, Scalar>(&self, ct: &mut T, scalar: Scalar)
     where
         T: IntegerRadixCiphertext,
-        Scalar: TwosComplementNegation + DecomposableInto<u8>,
+        Scalar: IntoRadixClear<Clear = T::Clear>,
     {
-        self.clean_inplace_for_default_op(ct);
-
-        if Scalar::ZERO == scalar {
-            return;
-        }
-
-        self.scalar_add_assign_parallelized(ct, scalar.twos_complement_negation());
+        let radix_bits = ct.blocks().len() as u64 * u64::from(self.message_modulus().0.ilog2());
+        self.scalar_add_assign_parallelized(ct, scalar.into_clear().wrapping_neg(radix_bits));
     }
 
     pub fn unchecked_left_scalar_sub<Scalar, T>(&self, scalar: Scalar, rhs: &T) -> T
@@ -74,7 +72,10 @@ impl ServerKey {
     {
         // a - b <=> a + (-b)
         let mut neg_rhs = self.unchecked_neg(rhs);
-        self.unchecked_scalar_add_assign(&mut neg_rhs, scalar);
+        let scalar_blocks =
+            BlockDecomposer::with_early_stop_at_zero(scalar, self.message_modulus().0.ilog2())
+                .iter_as::<u8>();
+        self.unchecked_add_assign_scalar_blocks(&mut neg_rhs, scalar_blocks);
         neg_rhs
     }
 
@@ -99,7 +100,10 @@ impl ServerKey {
             .zip(neg_degree_iter)
             .map(|(block, neg_degree)| (neg_degree, block.message_modulus, block.carry_modulus));
 
-        self.is_scalar_add_possible_impl(block_metadata_iter, scalar)
+        let scalar_blocks =
+            BlockDecomposer::with_early_stop_at_zero(scalar, self.message_modulus().0.ilog2())
+                .iter_as::<u8>();
+        Self::is_scalar_add_possible_impl(block_metadata_iter, scalar_blocks)
     }
 
     pub fn left_scalar_sub_parallelized<Scalar, T>(&self, scalar: Scalar, rhs: &T) -> T
@@ -134,37 +138,38 @@ impl ServerKey {
         scalar: T,
     ) -> BooleanBlock
     where
-        T: UnsignedNumeric + DecomposableInto<u8> + std::ops::Not<Output = T>,
+        T: IntoRadixClear<Clear = BigUint>,
     {
         self.clean_inplace_for_default_op(lhs);
 
-        match self.carry_propagation() {
+        let scalar = scalar.into_clear();
+        let radix_bits = lhs.blocks.len() as u64 * u64::from(self.message_modulus().0.ilog2());
+        let scalar_exceeds_radix = scalar.bits() > radix_bits;
+        let borrow = match self.carry_propagation() {
             CarryPropagation::Grouped => self
                 .unsigned_overflowing_scalar_sub_assign_parallelized_at_least_4_bits(lhs, scalar),
             CarryPropagation::Ripple1_1 => {
                 self.unsigned_overflowing_scalar_sub_assign_1_1(lhs, scalar)
             }
+        };
+        if scalar_exceeds_radix {
+            self.create_trivial_boolean_block(true)
+        } else {
+            borrow
         }
     }
 
-    fn unsigned_overflowing_scalar_sub_assign_1_1<Scalar>(
+    fn unsigned_overflowing_scalar_sub_assign_1_1(
         &self,
         lhs: &mut RadixCiphertext,
-        scalar: Scalar,
-    ) -> BooleanBlock
-    where
-        Scalar: UnsignedNumeric + DecomposableInto<u8> + std::ops::Not<Output = Scalar>,
-    {
+        scalar: BigUint,
+    ) -> BooleanBlock {
         assert!(!lhs.blocks.is_empty(), "lhs cannot be empty");
 
         // Zero extended to the radix width when the scalar is narrower
-        let scalar_blocks = BlockDecomposer::with_block_count(
-            scalar,
-            self.message_modulus().0.ilog2(),
-            lhs.blocks.len(),
-        )
-        .iter_as::<u8>()
-        .collect::<Vec<_>>();
+        let scalar_blocks = scalar
+            .radix_blocks(self.message_modulus().0.ilog2(), lhs.blocks.len())
+            .iter_as::<u8>();
 
         // If the block does not have a carry after the subtraction, it means it needs to
         // borrow from the next block
@@ -174,7 +179,7 @@ impl ServerKey {
 
         let mut borrow = self.key.create_trivial(0);
         let encoding = self.key.encoding(PaddingBit::Yes);
-        for (lhs_b, scalar_b) in lhs.blocks.iter_mut().zip(scalar_blocks.iter().copied()) {
+        for (lhs_b, scalar_b) in lhs.blocks.iter_mut().zip(scalar_blocks) {
             // Here we use core_crypto instead of shortint scalar_sub_assign
             // because we need a true subtraction, not an addition of the inverse
             crate::core_crypto::algorithms::lwe_ciphertext_plaintext_sub_assign(
@@ -207,28 +212,14 @@ impl ServerKey {
             );
         }
 
-        if BlockDecomposer::new(scalar, self.message_modulus().0.ilog2())
-            .iter_as::<u8>()
-            .skip(lhs.blocks.len())
-            .any(|scalar_block| scalar_block != 0)
-        {
-            // The value we subtracted is bigger than what the ciphertext
-            // can represent, so its a trivial overflow
-            self.create_trivial_boolean_block(true)
-        } else {
-            // borrow of last block indicates overflow
-            BooleanBlock::new_unchecked(borrow)
-        }
+        BooleanBlock::new_unchecked(borrow)
     }
 
-    fn unsigned_overflowing_scalar_sub_assign_parallelized_at_least_4_bits<Scalar>(
+    fn unsigned_overflowing_scalar_sub_assign_parallelized_at_least_4_bits(
         &self,
         lhs: &mut RadixCiphertext,
-        scalar: Scalar,
-    ) -> BooleanBlock
-    where
-        Scalar: UnsignedNumeric + DecomposableInto<u8> + std::ops::Not<Output = Scalar>,
-    {
+        scalar: BigUint,
+    ) -> BooleanBlock {
         let packed_modulus = self.message_modulus().0 * self.message_modulus().0;
 
         let packed_blocks = lhs
@@ -238,10 +229,10 @@ impl ServerKey {
             .collect::<Vec<_>>();
 
         // Zero extended to the radix width when the scalar is narrower
-        let packed_scalar_blocks =
-            BlockDecomposer::with_block_count(scalar, packed_modulus.ilog2(), packed_blocks.len())
-                .iter_as::<u8>()
-                .collect::<Vec<_>>();
+        let packed_scalar_blocks = scalar
+            .radix_blocks(packed_modulus.ilog2(), packed_blocks.len())
+            .iter_as::<u8>()
+            .collect::<Vec<_>>();
 
         let num_blocks = lhs.blocks.len();
         // When the number of blocks is not even, the last packed block's
@@ -387,19 +378,7 @@ impl ServerKey {
             std::mem::swap(out, b);
         }
 
-        // The trivial check has to be done on the unpacked decomposition,
-        // otherwise odd number of blocks could return incorrect overflow result
-        if BlockDecomposer::new(scalar, self.message_modulus().0.ilog2())
-            .iter_as::<u8>()
-            .skip(num_blocks)
-            .any(|scalar_block| scalar_block != 0)
-        {
-            // The value we subtracted is bigger than what the ciphertext
-            // can represent, so its a trivial overflow
-            self.create_trivial_boolean_block(true)
-        } else {
-            BooleanBlock::new_unchecked(overflow_block)
-        }
+        BooleanBlock::new_unchecked(overflow_block)
     }
 
     #[allow(clippy::comparison_chain)]
@@ -632,7 +611,7 @@ impl ServerKey {
         scalar: T,
     ) -> (RadixCiphertext, BooleanBlock)
     where
-        T: UnsignedNumeric + DecomposableInto<u8> + std::ops::Not<Output = T>,
+        T: IntoRadixClear<Clear = BigUint>,
     {
         let mut result = lhs.clone();
         let overflow =
@@ -646,26 +625,20 @@ impl ServerKey {
         scalar: Scalar,
     ) -> BooleanBlock
     where
-        Scalar: SignedNumeric + DecomposableInto<u8> + std::ops::Not<Output = Scalar>,
+        Scalar: IntoRadixClear<Clear = BigInt>,
     {
-        assert!(!lhs.blocks.is_empty(), "input radix must not be empty");
         self.clean_inplace_for_default_op(lhs);
 
-        let flag_source = ScalarOverflowFlagSource::for_signed_radix(
-            scalar,
-            lhs.blocks.len(),
-            self.message_modulus(),
-        );
+        let scalar = scalar.into_clear();
+        let bits_per_block = self.message_modulus().0.ilog2();
+        let flag_source =
+            ScalarOverflowFlagSource::for_radix(&scalar, lhs.blocks.len(), bits_per_block);
 
         const INPUT_CARRY: bool = true;
-        let flipped_scalar = !scalar;
-        let decomposed_flipped_scalar = BlockDecomposer::with_block_count(
-            flipped_scalar,
-            self.message_modulus().0.ilog2(),
-            lhs.blocks.len(),
-        )
-        .iter_as::<u8>()
-        .collect::<Vec<_>>();
+        let decomposed_flipped_scalar = (!scalar)
+            .radix_blocks(bits_per_block, lhs.blocks.len())
+            .iter_as::<u8>()
+            .collect::<Vec<_>>();
         let maybe_overflow = self.add_assign_scalar_blocks_parallelized(
             lhs,
             decomposed_flipped_scalar,
@@ -682,7 +655,7 @@ impl ServerKey {
         scalar: Scalar,
     ) -> (SignedRadixCiphertext, BooleanBlock)
     where
-        Scalar: SignedNumeric + DecomposableInto<u8> + std::ops::Not<Output = Scalar>,
+        Scalar: IntoRadixClear<Clear = BigInt>,
     {
         let mut result = lhs.clone();
         let overflow = self.signed_overflowing_scalar_sub_assign_parallelized(&mut result, scalar);

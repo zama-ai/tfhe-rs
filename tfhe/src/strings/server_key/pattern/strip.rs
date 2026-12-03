@@ -30,7 +30,7 @@ impl<T: Borrow<IntegerServerKey> + Sync> ServerKey<T> {
             let mut mask = is_matched.clone().into_radix(self.num_ascii_blocks(), sk);
 
             // If mask == 0u8, it will now be 255u8. If it was 1u8, it will now be 0u8
-            sk.scalar_sub_assign_parallelized(&mut mask, 1);
+            sk.scalar_sub_assign_parallelized(&mut mask, 1u8);
 
             let mutate_chars = strip_str.chars_mut().par_iter_mut().skip(start).take(
                 if start + pat_len < str_len {
@@ -73,7 +73,7 @@ impl<T: Borrow<IntegerServerKey> + Sync> ServerKey<T> {
             let mut mask = is_matched.clone().into_radix(self.num_ascii_blocks(), sk);
 
             // If mask == 0u8, it will now be 255u8. If it was 1u8, it will now be 0u8
-            sk.scalar_sub_assign_parallelized(&mut mask, 1);
+            sk.scalar_sub_assign_parallelized(&mut mask, 1u8);
 
             let mutate_chars = strip_str.chars_mut().par_iter_mut().skip(start).take(
                 if start + pat_len < str_len {

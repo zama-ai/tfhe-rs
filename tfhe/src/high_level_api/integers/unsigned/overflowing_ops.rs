@@ -1,11 +1,11 @@
-use crate::core_crypto::prelude::UnsignedNumeric;
 use crate::high_level_api::global_state;
 use crate::high_level_api::integers::FheUintId;
 use crate::high_level_api::keys::InternalServerKey;
 use crate::high_level_api::re_randomization::ReRandomizationMetadata;
-use crate::integer::block_decomposition::DecomposableInto;
-use crate::prelude::{CastInto, OverflowingAdd, OverflowingMul, OverflowingNeg, OverflowingSub};
+use crate::integer::IntoRadixClear;
+use crate::prelude::{OverflowingAdd, OverflowingMul, OverflowingNeg, OverflowingSub};
 use crate::{FheBool, FheUint};
+use num_bigint::BigUint;
 
 #[cfg(feature = "hpu")]
 use crate::integer::hpu::ciphertext::HpuRadixCiphertext;
@@ -155,14 +155,14 @@ where
     }
 }
 
-impl<Id, Clear> OverflowingAdd<Clear> for &FheUint<Id>
+impl<Id, T> OverflowingAdd<T> for &FheUint<Id>
 where
     Id: FheUintId,
-    Clear: UnsignedNumeric + DecomposableInto<u8> + CastInto<u64>,
+    T: IntoRadixClear<Clear = BigUint>,
 {
     type Output = FheUint<Id>;
 
-    /// Adds a [FheUint] with a Clear and returns a boolean indicating overflow.
+    /// Adds a clear integer to a [FheUint] and returns a boolean indicating overflow.
     ///
     /// * The operation is modular, i.e on overflow the result wraps around.
     /// * On overflow the [FheBool] is true, otherwise false
@@ -187,7 +187,7 @@ where
     /// );
     /// assert!(overflowed.decrypt(&client_key));
     /// ```
-    fn overflowing_add(self, other: Clear) -> (Self::Output, FheBool) {
+    fn overflowing_add(self, other: T) -> (Self::Output, FheBool) {
         global_state::with_internal_keys(|key| match key {
             InternalServerKey::Cpu(cpu_key) => {
                 let (result, overflow) = cpu_key
@@ -229,11 +229,9 @@ where
             }
             #[cfg(feature = "hpu")]
             InternalServerKey::Hpu(device) => {
+                let imm_rhs = u128::try_from(other.into_clear())
+                    .expect("FheUint::overflowing_add requires the HPU scalar to fit in u128");
                 let hpu_lhs = self.ciphertext.on_hpu(device);
-                let imm_rhs = {
-                    let as_u64: u64 = other.cast_into();
-                    u128::from(as_u64)
-                };
 
                 let opcode = hpu_asm::IOpcode::from(hpu_asm::StaticIOp::OvfAdds);
                 let mut hpu_result = HpuRadixCiphertext::exec(
@@ -262,14 +260,14 @@ where
     }
 }
 
-impl<Id, Clear> OverflowingAdd<Clear> for FheUint<Id>
+impl<Id, T> OverflowingAdd<T> for FheUint<Id>
 where
     Id: FheUintId,
-    Clear: UnsignedNumeric + DecomposableInto<u8> + CastInto<u64>,
+    T: IntoRadixClear<Clear = BigUint>,
 {
     type Output = Self;
 
-    /// Adds a [FheUint] with a Clear and returns a boolean indicating overflow.
+    /// Adds a clear integer to a [FheUint] and returns a boolean indicating overflow.
     ///
     /// * The operation is modular, i.e on overflow the result wraps around.
     /// * On overflow the [FheBool] is true, otherwise false
@@ -294,19 +292,19 @@ where
     /// );
     /// assert!(overflowed.decrypt(&client_key));
     /// ```
-    fn overflowing_add(self, other: Clear) -> (Self::Output, FheBool) {
+    fn overflowing_add(self, other: T) -> (Self::Output, FheBool) {
         (&self).overflowing_add(other)
     }
 }
 
-impl<Id, Clear> OverflowingAdd<&FheUint<Id>> for Clear
+impl<Id, T> OverflowingAdd<&FheUint<Id>> for T
 where
     Id: FheUintId,
-    Clear: UnsignedNumeric + DecomposableInto<u8> + CastInto<u64>,
+    T: IntoRadixClear<Clear = BigUint>,
 {
     type Output = FheUint<Id>;
 
-    /// Adds a Clear with a [FheUint] and returns a boolean indicating overflow.
+    /// Adds a clear integer to a [FheUint] and returns a boolean indicating overflow.
     ///
     /// * The operation is modular, i.e on overflow the result wraps around.
     /// * On overflow the [FheBool] is true, otherwise false
@@ -481,14 +479,14 @@ where
     }
 }
 
-impl<Id, Clear> OverflowingSub<Clear> for &FheUint<Id>
+impl<Id, T> OverflowingSub<T> for &FheUint<Id>
 where
     Id: FheUintId,
-    Clear: UnsignedNumeric + DecomposableInto<u8> + std::ops::Not<Output = Clear> + CastInto<u64>,
+    T: IntoRadixClear<Clear = BigUint>,
 {
     type Output = FheUint<Id>;
 
-    /// Subtracts a [FheUint] with a Clear and returns a boolean indicating overflow.
+    /// Subtracts a clear integer from a [FheUint] and returns a boolean indicating overflow.
     ///
     /// * The operation is modular, i.e on overflow the result wraps around.
     /// * On overflow the [FheBool] is true, otherwise false
@@ -513,7 +511,7 @@ where
     /// );
     /// assert!(overflowed.decrypt(&client_key));
     /// ```
-    fn overflowing_sub(self, other: Clear) -> (Self::Output, FheBool) {
+    fn overflowing_sub(self, other: T) -> (Self::Output, FheBool) {
         global_state::with_internal_keys(|key| match key {
             InternalServerKey::Cpu(cpu_key) => {
                 let (result, overflow) = cpu_key
@@ -538,11 +536,9 @@ where
             }
             #[cfg(feature = "hpu")]
             InternalServerKey::Hpu(device) => {
+                let imm_rhs = u128::try_from(other.into_clear())
+                    .expect("FheUint::overflowing_sub requires the HPU scalar to fit in u128");
                 let hpu_lhs = self.ciphertext.on_hpu(device);
-                let imm_rhs = {
-                    let as_u64: u64 = other.cast_into();
-                    u128::from(as_u64)
-                };
 
                 let opcode = hpu_asm::IOpcode::from(hpu_asm::StaticIOp::OvfSubs);
                 let mut hpu_result = HpuRadixCiphertext::exec(
@@ -571,14 +567,14 @@ where
     }
 }
 
-impl<Id, Clear> OverflowingSub<Clear> for FheUint<Id>
+impl<Id, T> OverflowingSub<T> for FheUint<Id>
 where
     Id: FheUintId,
-    Clear: UnsignedNumeric + DecomposableInto<u8> + std::ops::Not<Output = Clear> + CastInto<u64>,
+    T: IntoRadixClear<Clear = BigUint>,
 {
     type Output = Self;
 
-    /// Subtracts a [FheUint] with a Clear and returns a boolean indicating overflow.
+    /// Subtracts a clear integer from a [FheUint] and returns a boolean indicating overflow.
     ///
     /// * The operation is modular, i.e on overflow the result wraps around.
     /// * On overflow the [FheBool] is true, otherwise false
@@ -603,8 +599,8 @@ where
     /// );
     /// assert!(overflowed.decrypt(&client_key));
     /// ```
-    fn overflowing_sub(self, other: Clear) -> (Self::Output, FheBool) {
-        <&Self as OverflowingSub<Clear>>::overflowing_sub(&self, other)
+    fn overflowing_sub(self, other: T) -> (Self::Output, FheBool) {
+        <&Self as OverflowingSub<T>>::overflowing_sub(&self, other)
     }
 }
 

@@ -1,5 +1,5 @@
 use crate::integer::ciphertext::IntegerRadixCiphertext;
-use crate::integer::{BooleanBlock, ServerKey};
+use crate::integer::{BooleanBlock, RadixClear, ServerKey};
 
 impl ServerKey {
     /// Homomorphically computes the opposite of a ciphertext encrypting an integer message.
@@ -43,7 +43,7 @@ impl ServerKey {
     {
         let ctxt = self.clean_for_default_op(ctxt);
         let mut result = self.bitnot(&*ctxt);
-        self.scalar_add_assign_parallelized(&mut result, 1);
+        self.scalar_add_assign_parallelized(&mut result, T::Clear::ONE);
         result
     }
 
@@ -56,7 +56,8 @@ impl ServerKey {
         let ctxt = self.clean_for_default_op(ctxt);
 
         let mut result = self.bitnot(&*ctxt);
-        let mut overflowed = self.overflowing_scalar_add_assign_parallelized(&mut result, 1);
+        let mut overflowed =
+            self.overflowing_scalar_add_assign_parallelized(&mut result, T::Clear::ONE);
 
         if !T::IS_SIGNED {
             // Computing overflow of !input + 1 only really works for signed integers

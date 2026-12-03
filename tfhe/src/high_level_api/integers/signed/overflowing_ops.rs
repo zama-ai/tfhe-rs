@@ -1,11 +1,11 @@
-use crate::core_crypto::prelude::SignedNumeric;
 use crate::high_level_api::global_state;
 use crate::high_level_api::integers::FheIntId;
 use crate::high_level_api::keys::InternalServerKey;
 use crate::high_level_api::re_randomization::ReRandomizationMetadata;
-use crate::integer::block_decomposition::DecomposableInto;
+use crate::integer::IntoRadixClear;
 use crate::prelude::{OverflowingAdd, OverflowingMul, OverflowingNeg, OverflowingSub};
 use crate::{FheBool, FheInt};
+use num_bigint::BigInt;
 
 impl<Id> OverflowingAdd<Self> for &FheInt<Id>
 where
@@ -125,14 +125,14 @@ where
     }
 }
 
-impl<Id, Clear> OverflowingAdd<Clear> for &FheInt<Id>
+impl<Id, T> OverflowingAdd<T> for &FheInt<Id>
 where
     Id: FheIntId,
-    Clear: SignedNumeric + DecomposableInto<u64> + DecomposableInto<u8>,
+    T: IntoRadixClear<Clear = BigInt>,
 {
     type Output = FheInt<Id>;
 
-    /// Adds a [FheInt] with a Clear and returns a boolean indicating overflow.
+    /// Adds a clear integer to a [FheInt] and returns a boolean indicating overflow.
     ///
     /// * The operation is modular, i.e. on overflow the result wraps around.
     /// * On overflow the [FheBool] is true, otherwise false
@@ -157,7 +157,7 @@ where
     /// );
     /// assert!(overflowed.decrypt(&client_key));
     /// ```
-    fn overflowing_add(self, other: Clear) -> (Self::Output, FheBool) {
+    fn overflowing_add(self, other: T) -> (Self::Output, FheBool) {
         global_state::with_internal_keys(|key| match key {
             InternalServerKey::Cpu(cpu_key) => {
                 let (result, overflow) = cpu_key
@@ -205,14 +205,14 @@ where
     }
 }
 
-impl<Id, Clear> OverflowingAdd<Clear> for FheInt<Id>
+impl<Id, T> OverflowingAdd<T> for FheInt<Id>
 where
     Id: FheIntId,
-    Clear: SignedNumeric + DecomposableInto<u64> + DecomposableInto<u8>,
+    T: IntoRadixClear<Clear = BigInt>,
 {
     type Output = Self;
 
-    /// Adds a [FheInt] with a Clear and returns a boolean indicating overflow.
+    /// Adds a clear integer to a [FheInt] and returns a boolean indicating overflow.
     ///
     /// * The operation is modular, i.e. on overflow the result wraps around.
     /// * On overflow the [FheBool] is true, otherwise false
@@ -237,19 +237,19 @@ where
     /// );
     /// assert!(overflowed.decrypt(&client_key));
     /// ```
-    fn overflowing_add(self, other: Clear) -> (Self::Output, FheBool) {
+    fn overflowing_add(self, other: T) -> (Self::Output, FheBool) {
         (&self).overflowing_add(other)
     }
 }
 
-impl<Id, Clear> OverflowingAdd<&FheInt<Id>> for Clear
+impl<Id, T> OverflowingAdd<&FheInt<Id>> for T
 where
     Id: FheIntId,
-    Clear: SignedNumeric + DecomposableInto<u64> + DecomposableInto<u8>,
+    T: IntoRadixClear<Clear = BigInt>,
 {
     type Output = FheInt<Id>;
 
-    /// Adds a Clear with a [FheInt] and returns a boolean indicating overflow.
+    /// Adds a clear integer to a [FheInt] and returns a boolean indicating overflow.
     ///
     /// * The operation is modular, i.e. on overflow the result wraps around.
     /// * On overflow the [FheBool] is true, otherwise false
@@ -395,17 +395,14 @@ where
     }
 }
 
-impl<Id, Clear> OverflowingSub<Clear> for &FheInt<Id>
+impl<Id, T> OverflowingSub<T> for &FheInt<Id>
 where
     Id: FheIntId,
-    Clear: SignedNumeric
-        + DecomposableInto<u8>
-        + std::ops::Not<Output = Clear>
-        + DecomposableInto<u64>,
+    T: IntoRadixClear<Clear = BigInt>,
 {
     type Output = FheInt<Id>;
 
-    /// Subtracts a [FheInt] with a Clear and returns a boolean indicating overflow.
+    /// Subtracts a clear integer from a [FheInt] and returns a boolean indicating overflow.
     ///
     /// * The operation is modular, i.e. on overflow the result wraps around.
     /// * On overflow the [FheBool] is true, otherwise false
@@ -428,7 +425,7 @@ where
     /// assert_eq!(overflowed.decrypt(&client_key), expected_overflow);
     /// assert!(overflowed.decrypt(&client_key));
     /// ```
-    fn overflowing_sub(self, other: Clear) -> (Self::Output, FheBool) {
+    fn overflowing_sub(self, other: T) -> (Self::Output, FheBool) {
         global_state::with_internal_keys(|key| match key {
             InternalServerKey::Cpu(cpu_key) => {
                 let (result, overflow) = cpu_key
@@ -476,17 +473,14 @@ where
     }
 }
 
-impl<Id, Clear> OverflowingSub<Clear> for FheInt<Id>
+impl<Id, T> OverflowingSub<T> for FheInt<Id>
 where
     Id: FheIntId,
-    Clear: SignedNumeric
-        + DecomposableInto<u8>
-        + std::ops::Not<Output = Clear>
-        + DecomposableInto<u64>,
+    T: IntoRadixClear<Clear = BigInt>,
 {
     type Output = Self;
 
-    /// Subtracts a [FheInt] with a Clear and returns a boolean indicating overflow.
+    /// Subtracts a clear integer from a [FheInt] and returns a boolean indicating overflow.
     ///
     /// * The operation is modular, i.e. on overflow the result wraps around.
     /// * On overflow the [FheBool] is true, otherwise false
@@ -509,8 +503,8 @@ where
     /// assert_eq!(overflowed.decrypt(&client_key), expected_overflow);
     /// assert!(overflowed.decrypt(&client_key));
     /// ```
-    fn overflowing_sub(self, other: Clear) -> (Self::Output, FheBool) {
-        <&Self as OverflowingSub<Clear>>::overflowing_sub(&self, other)
+    fn overflowing_sub(self, other: T) -> (Self::Output, FheBool) {
+        <&Self as OverflowingSub<T>>::overflowing_sub(&self, other)
     }
 }
 
