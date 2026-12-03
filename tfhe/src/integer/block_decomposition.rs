@@ -273,10 +273,12 @@ where
 {
     /// Creates a block decomposer that will stop when the value reaches zero
     pub fn with_early_stop_at_zero(value: T, bits_per_block: u32) -> Self {
-        Self {
-            stop_at_zero: true,
-            ..Self::new(value, bits_per_block)
-        }
+        Self::new(value, bits_per_block).stop_at_zero()
+    }
+
+    pub(crate) fn stop_at_zero(mut self) -> Self {
+        self.stop_at_zero = true;
+        self
     }
 
     /// Creates a block decomposer that will set the surplus bits to a specific value
@@ -587,10 +589,16 @@ mod tests {
     fn test_bigint_block_decomposition() {
         let high = BigUint::from(1u8) << 128u32;
         let unsigned = &high + 7u8;
-        assert!(BlockDecomposer::new(unsigned, 64).eq([7, 0, 1]));
+        assert!(BlockDecomposer::new(unsigned.clone(), 64).eq([7, 0, 1]));
+
+        assert!(BlockDecomposer::with_block_count(unsigned, 64, 4)
+            .stop_at_zero()
+            .eq([7, 0, 1]));
 
         let negative = BigInt::from(7) - BigInt::from(high);
-        assert!(BlockDecomposer::with_block_count(negative, 64, 4).eq([7, 0, u64::MAX, u64::MAX]));
+        assert!(BlockDecomposer::with_block_count(negative, 64, 4)
+            .stop_at_zero()
+            .eq([7, 0, u64::MAX, u64::MAX]));
 
         for (value, expected) in [
             (0, vec![0]),

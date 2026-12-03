@@ -1,6 +1,7 @@
 use super::bigint::static_signed::StaticSignedBigInt;
 use super::bigint::static_unsigned::StaticUnsignedBigInt;
 use super::block_decomposition::{BlockDecomposer, BlockDecompositionInput};
+use crate::core_crypto::prelude::{SignedMarker, Signedness, UnsignedMarker};
 use num_bigint::{BigInt, BigUint};
 
 mod sealed {
@@ -17,6 +18,11 @@ pub trait IntoRadixClear: sealed::Scalar {
 
 /// The clear integer associated with a radix ciphertext.
 pub trait RadixClear: sealed::Clear + Clone + BlockDecompositionInput {
+    /// Whether this clear type can represent negative values.
+    type Signedness: Signedness;
+
+    const IS_SIGNED: bool = <Self::Signedness as Signedness>::IS_SIGNED;
+
     /// Yields exactly `block_count` digits, least significant first. Bits beyond
     /// that width are discarded, and negative values are sign-extended.
     ///
@@ -69,11 +75,15 @@ impl<const N: usize> IntoRadixClear for StaticSignedBigInt<N> {
 
 impl sealed::Clear for BigUint {}
 
-impl RadixClear for BigUint {}
+impl RadixClear for BigUint {
+    type Signedness = UnsignedMarker;
+}
 
 impl sealed::Clear for BigInt {}
 
-impl RadixClear for BigInt {}
+impl RadixClear for BigInt {
+    type Signedness = SignedMarker;
+}
 
 #[cfg(test)]
 mod tests {
