@@ -48,6 +48,20 @@ fn repo() -> FakeRepo {
         .file("HEAD", "tfhe/Cargo.toml", &manifest("1.1.0", ""))
 }
 
+/// [`repo`] once the bump of tfhe is tagged, on HEAD.
+fn tagged_repo() -> FakeRepo {
+    repo()
+        .tags(&[
+            "tfhe-rs-1.0.0",
+            "tfhe-rs-1.1.0",
+            "tfhe-csprng-0.10.0",
+            "tfhe-versionable-0.8.2",
+            "tfhe-versionable-derive-0.8.2",
+        ])
+        .on_head(&["tfhe-rs-1.1.0"])
+        .file("tfhe-rs-1.1.0", "tfhe/Cargo.toml", &manifest("1.1.0", ""))
+}
+
 fn parse(args: &[&str]) -> Result<Args, clap::Error> {
     use clap::Parser;
 
@@ -87,8 +101,25 @@ fn command_line_is_the_one_of_the_makefile() {
 
     // check_release_ready.
     let parsed = args(&["--release-gate", "tfhe-rs-1.1.0", "--crates", "tfhe"]);
-    assert_eq!(parsed.release_gate.as_deref(), Some("tfhe-rs-1.1.0"));
+    assert_eq!(parsed.release_tag(), Some("tfhe-rs-1.1.0"));
     assert_eq!(parsed.pr_gate, None);
+
+    // And without a tag to give: an empty one is not no tag.
+    let parsed = args(&["--release-gate", "", "--crates", "tfhe"]);
+    assert_eq!(parsed.release_tag(), Some(""));
+
+    // Neither a tag nor crates: every crate is checked against HEAD.
+    let parsed = args(&["--files", "--release-gate"]);
+    assert!(parsed.release_gate.is_some());
+    assert_eq!(parsed.release_tag(), None);
+    assert!(parsed.files);
+    assert!(parsed.crates.is_empty());
+
+    // The crates are not taken for the tag.
+    let parsed = args(&["--release-gate", "--crates", "tfhe"]);
+    assert!(parsed.release_gate.is_some());
+    assert_eq!(parsed.release_tag(), None);
+    assert_eq!(parsed.crates, ["tfhe"]);
 
     // check_publish_dry_run.
     let parsed = args(&["--to-release"]);
@@ -102,15 +133,16 @@ fn command_line_is_the_one_of_the_makefile() {
 
 #[test]
 fn commands_exclude_each_other() {
-    let commands: [&[&str]; 4] = [
+    let commands: [&[&str]; 5] = [
         &["--mermaid"],
         &["--release-gate", "tfhe-rs-1.1.0"],
+        &["--release-gate"],
         &["--pr-gate"],
         &["--to-release"],
     ];
     for first in commands {
         for second in commands {
-            if first == second {
+            if first[0] == second[0] {
                 continue;
             }
             let error = parse(&[first, second].concat()).unwrap_err();
@@ -125,11 +157,12 @@ fn commands_exclude_each_other() {
 
 #[test]
 fn to_release_is_printed_alone() {
-    let others: [&[&str]; 5] = [
+    let others: [&[&str]; 6] = [
         &["--files"],
         &["--json"],
         &["--mermaid"],
         &["--release-gate", "tfhe-rs-1.1.0"],
+        &["--release-gate"],
         &["--pr-gate"],
     ];
     for other in others {

@@ -636,7 +636,7 @@ clippy_js_wasm_api: install_rs_check_toolchain
 
 .PHONY: clippy_tasks # Run clippy lints on helper tasks crate.
 clippy_tasks: install_rs_check_toolchain
-	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
+	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
 		-p tasks -- --no-deps -D warnings
 
 .PHONY: clippy_trivium # Run clippy lints on Trivium app
@@ -1821,6 +1821,10 @@ release_status:
 .PHONY: check_release_ready # Check PACKAGE is ready to be released from tag TAG
 check_release_ready:
 	RUSTFLAGS="" cargo xtask release-status --release-gate "$(TAG)" --crates "$(PACKAGE)"
+
+.PHONY: check_release_all_ready # Check every crate is released, or tagged on HEAD and ready to be released
+check_release_all_ready:
+	RUSTFLAGS="" cargo xtask release-status --files --release-gate
 
 # In a pull_request workflow actions/checkout produces a merge commit whose first parent
 # is the base branch, so HEAD^1 is the changes the pull request introduces. Locally

@@ -40,6 +40,9 @@ const SHARED_TAGS: [&[&str]; 1] = [&["tfhe-versionable", "tfhe-versionable-deriv
 /// line with two flags of a group.
 const COMMAND: &str = "command";
 
+/// What `--release-gate` checks a release against when it is given no tag.
+const HEAD: &str = "HEAD";
+
 #[derive(clap::Args, Debug, Default)]
 pub struct Args {
     /// Only report these crates
@@ -58,8 +61,17 @@ pub struct Args {
     #[arg(long, group = COMMAND)]
     mermaid: bool,
 
-    /// Gate a release: exit with 1 unless the selected crates are ready to be released from TAG
-    #[arg(long, value_name = "TAG", group = COMMAND)]
+    /// Gate a release made from HEAD: exit with 1 unless each selected crate is either released,
+    /// or tagged on HEAD at a version crates.io does not have, with its dependencies on crates.io
+    /// or selected too. With TAG, the tag the release is made from, each selected crate has to be
+    /// named by it and not released yet
+    #[arg(
+        long,
+        value_name = "TAG",
+        num_args = 0..=1,
+        default_missing_value = HEAD,
+        group = COMMAND
+    )]
     release_gate: Option<String>,
 
     /// Gate a pull request: judge only what changed since REF, defaulting to the branch's fork
@@ -78,6 +90,13 @@ pub struct Args {
     /// when a crate is in no state to be released
     #[arg(long, group = COMMAND, conflicts_with_all = ["files", "json"])]
     to_release: bool,
+}
+
+impl Args {
+    /// The tag the release to gate is made from, `None` when it is given none.
+    fn release_tag(&self) -> Option<&str> {
+        self.release_gate.as_deref().filter(|from| *from != HEAD)
+    }
 }
 
 /// How a command prints the statuses.
@@ -208,8 +227,8 @@ fn execute(
     // At most one of these flags is set, see `COMMAND`.
     if args.mermaid {
         commands::mermaid(workspace, out)
-    } else if let Some(tag) = &args.release_gate {
-        commands::release_gate(&sources, &names, tag, format, out)
+    } else if args.release_gate.is_some() {
+        commands::release_gate(&sources, &names, args.release_tag(), format, out)
     } else if let Some(base) = &args.pr_gate {
         commands::pr_gate(&sources, &names, base, format, out)
     } else if args.to_release {

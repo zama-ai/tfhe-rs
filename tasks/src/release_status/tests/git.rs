@@ -198,6 +198,33 @@ fn tags_are_listed() {
 }
 
 #[test]
+fn tag_is_on_head_when_it_leads_to_its_commit() {
+    let repo = TempRepo::new();
+    repo.commit("previous release");
+    repo.git(&["tag", "tfhe-rs-1.0.0"]);
+    repo.git(&["tag", "-a", "-m", "release", "tfhe-csprng-0.1.0"]);
+    repo.commit("release");
+    repo.git(&["tag", "tfhe-rs-1.1.0"]);
+    repo.git(&["tag", "-a", "-m", "release", "tfhe-csprng-0.2.0"]);
+    // A branch named as a tag is not that tag.
+    repo.git(&["branch", "tfhe-rs-1.0.0"]);
+
+    let git = repo.as_git();
+    assert!(git.is_on_head("tfhe-rs-1.1.0").unwrap());
+    assert!(git.is_on_head("tfhe-csprng-0.2.0").unwrap());
+    assert!(!git.is_on_head("tfhe-rs-1.0.0").unwrap());
+    assert!(!git.is_on_head("tfhe-csprng-0.1.0").unwrap());
+
+    // The tags are where they were, HEAD is not.
+    repo.commit("after the release");
+    assert!(!git.is_on_head("tfhe-rs-1.1.0").unwrap());
+    assert!(!git.is_on_head("tfhe-csprng-0.2.0").unwrap());
+
+    let error = git.is_on_head("not-a-tag");
+    assert!(matches!(error, Err(Error::Fatal(_))), "{error:?}");
+}
+
+#[test]
 fn fork_point_is_the_parent_of_the_first_own_commit() {
     let repo = TempRepo::new();
     let main = repo.commit("main");
