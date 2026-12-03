@@ -726,6 +726,18 @@ __host__ void host_difference_check(
 /// cumulative-sum blocks, bootstrap them in a single batch, and reuse the
 /// existing group-carry resolvers. This matches the CPU implementation.
 ///
+/// When the last block starts a group (no block of its group lies below it),
+/// its simulator is a trivial 1, as in the full path
+/// (device_radix_split_simulators_and_grouping_pgns), and only the
+/// `num_groups - 1` group totals are bootstrapped:
+///
+///   n = 13, group_size = 4:  [0 1 2 3] [4 5 6 7] [8 9 10 11] [12]
+///                                  ^         ^          ^      ^
+///                            group totals (bootstrapped)      trivial 1
+///
+/// Block n-2 then is the previous group's total, encoded for the group-carry
+/// resolver (shifted by its sequential inner index), not a simulator.
+///
 /// @param block_states each block has a previously computed state (borrow,
 /// carry, etc.)
 /// @param mem borrow-propagation memory (cumulative sums, group PGNs,
@@ -751,10 +763,15 @@ __host__ void host_compute_reduced_pgns_and_carries_for_comparison(
       streams.stream(0), streams.gpu_index(0), propagation_cum_sums,
       block_states, num_radix_blocks, group_size);
 
-  // Gather the G cumulative-sum blocks the comparison actually needs into
+  // The simulator of the last block comes from block num_radix_blocks-2 only
+  // when that block is in the same group (see the function header).
+  bool last_block_starts_group = (num_radix_blocks - 1) % group_size == 0;
+  uint32_t num_slots = last_block_starts_group ? num_groups - 1 : num_groups;
+
+  // Gather the cumulative-sum blocks the comparison actually needs into
   // grouping_pgns: slots [0, num_groups-1) are the group totals (last block of
-  // each propagating group); the final slot is the source of the last
-  // simulator (block num_radix_blocks-2). The gather order must match the
+  // each propagating group); the final slot, when used, is the source of the
+  // last simulator (block num_radix_blocks-2). The gather order must match the
   // reduced LUT-index / corrector maps installed at scratch time.
   for (uint32_t g = 0; g + 1 < num_groups; g++) {
     uint32_t src = (g + 1) * group_size - 1;
@@ -762,28 +779,41 @@ __host__ void host_compute_reduced_pgns_and_carries_for_comparison(
         streams.stream(0), streams.gpu_index(0), grouping_pgns, g, g + 1,
         propagation_cum_sums, src, src + 1);
   }
-  copy_radix_ciphertext_slice_async<Torus>(
-      streams.stream(0), streams.gpu_index(0), grouping_pgns, num_groups - 1,
-      num_groups, propagation_cum_sums, num_radix_blocks - 2,
-      num_radix_blocks - 1);
+  if (!last_block_starts_group) {
+    copy_radix_ciphertext_slice_async<Torus>(
+        streams.stream(0), streams.gpu_index(0), grouping_pgns, num_groups - 1,
+        num_groups, propagation_cum_sums, num_radix_blocks - 2,
+        num_radix_blocks - 1);
+  }
 
-  // Single G-block bootstrap. The reduced LUT-index map (installed at scratch)
-  // selects, per slot, the same LUT the full path applies at that position.
+  // Single bootstrap of the slots. The reduced LUT-index map (installed at
+  // scratch) selects, per slot, the same LUT the full path applies at that
+  // position.
   integer_radix_apply_univariate_lookup_table<Torus>(
       streams, grouping_pgns, grouping_pgns, bsks, ksks,
-      mem->luts_array_second_step, num_groups);
+      mem->luts_array_second_step, num_slots);
 
   // Reduced negacyclic corrector map (installed at scratch).
   host_scalar_addition_inplace<Torus>(
       streams, grouping_pgns, mem->scalar_array_cum_sum,
-      mem->h_scalar_array_cum_sum, num_groups, message_modulus, carry_modulus);
+      mem->h_scalar_array_cum_sum, num_slots, message_modulus, carry_modulus);
 
-  // Move the last simulator into simulators[n-1] for the overflow combine;
-  // grouping_pgns[0 .. num_groups-2] stay in place for the resolvers (which
-  // never read the final slot).
-  copy_radix_ciphertext_slice_async<Torus>(
-      streams.stream(0), streams.gpu_index(0), simulators, num_radix_blocks - 1,
-      num_radix_blocks, grouping_pgns, num_groups - 1, num_groups);
+  // Set simulators[n-1] for the overflow combine; grouping_pgns[0 ..
+  // num_groups-2] stay in place for the resolvers (which never read the final
+  // slot).
+  if (last_block_starts_group) {
+    CudaRadixCiphertextFFI last_simulator;
+    as_radix_ciphertext_slice<Torus>(&last_simulator, simulators,
+                                     num_radix_blocks - 1, num_radix_blocks);
+    set_single_scalar_trivial_radix_ciphertext_async<Torus>(
+        streams.stream(0), streams.gpu_index(0), &last_simulator, 1,
+        message_modulus, carry_modulus);
+  } else {
+    copy_radix_ciphertext_slice_async<Torus>(
+        streams.stream(0), streams.gpu_index(0), simulators,
+        num_radix_blocks - 1, num_radix_blocks, grouping_pgns, num_groups - 1,
+        num_groups);
+  }
 
   // Group-carry resolution: reused verbatim from the full path.
   auto resolved_carries = mem->resolved_carries;

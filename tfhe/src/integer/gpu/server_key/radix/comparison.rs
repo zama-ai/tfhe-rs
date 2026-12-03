@@ -150,10 +150,7 @@ impl CudaServerKey {
         let mut tmp_lhs;
         let mut tmp_rhs;
 
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(streams);
@@ -206,12 +203,12 @@ impl CudaServerKey {
             self.carry_modulus,
         );
         // Dirty operands are duplicated then propagated; the copies stay alive until the end
-        let lhs_copy = if ct_left.block_carries_are_empty() {
+        let lhs_copy = if ct_left.is_clean() {
             0
         } else {
             self.get_ciphertext_size_on_gpu(ct_left)
         };
-        let rhs_copy = if ct_right.block_carries_are_empty() {
+        let rhs_copy = if ct_right.is_clean() {
             0
         } else {
             self.get_ciphertext_size_on_gpu(ct_right)
@@ -303,10 +300,7 @@ impl CudaServerKey {
         let mut tmp_lhs;
         let mut tmp_rhs;
 
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(streams);
@@ -401,10 +395,7 @@ impl CudaServerKey {
         let mut tmp_lhs;
         let mut tmp_rhs;
 
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(streams);
@@ -477,10 +468,7 @@ impl CudaServerKey {
         let mut tmp_lhs;
         let mut tmp_rhs;
 
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(streams);
@@ -565,10 +553,7 @@ impl CudaServerKey {
         let mut tmp_lhs;
         let mut tmp_rhs;
 
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(streams);
@@ -653,10 +638,7 @@ impl CudaServerKey {
         let mut tmp_lhs;
         let mut tmp_rhs;
 
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(streams);
@@ -836,10 +818,7 @@ impl CudaServerKey {
         let mut tmp_lhs;
         let mut tmp_rhs;
 
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(streams);
@@ -870,10 +849,7 @@ impl CudaServerKey {
         let mut tmp_lhs;
         let mut tmp_rhs;
 
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(streams);
