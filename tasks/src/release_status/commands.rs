@@ -8,7 +8,7 @@ use super::crate_registry::CrateRegistry;
 use super::git::Vcs;
 use super::status::{Report, Status, crate_status};
 use super::workspace::{ReleaseCrate, Workspace};
-use super::{Error, Format, SHARED_TAGS, Sources, Verdict, render, tag_prefix};
+use super::{Error, Format, Sources, Verdict, render};
 use cargo_metadata::semver::Version;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -47,28 +47,41 @@ pub(super) fn mermaid(workspace: &Workspace, out: &mut dyn Write) -> Result<Verd
 /// HEAD at a version crates.io does not have, with its dependencies on crates.io or in `names`
 /// too.
 ///
-/// With `tag`, the tag the release is made from, each crate of `names` also has to be named by it
-/// and not released yet. In practice this is called for single crates 
+/// With `from`, the ref the release is made from. It is checked to be the commit checked out for
+/// consistency (i.e. if the requested commit does not match, we error out with indicating the
+/// inconsistent state). Each crate of `names` also has to not released yet when a reference is
+/// given.
+///
+/// In practice this is called for single crates to check they are releasable individually.
 pub(super) fn release_gate(
     sources: &Sources,
     names: &[&str],
-    tag: Option<&str>,
+    from: Option<&str>,
     format: Format,
     out: &mut dyn Write,
 ) -> Result<Verdict, Error> {
-    if let Some(tag) = tag {
-        if tag.is_empty() {
-            // An empty tag is an error, it is not the same as giving no tag
+    if let Some(from) = from {
+        if from.is_empty() {
+            // An empty ref is an error, it is not the same as giving no ref
             return Err(Error::Usage(
-                "--release-gate got an empty tag: give the tag the release is made from, or none \
+                "--release-gate got an empty ref: give the ref the release is made from, or none \
                 to check against HEAD"
                     .to_owned(),
             ));
         }
-        // Offline, so a tag naming the wrong crate fails before any crates.io call.
-        for name in names {
-            let krate = released(sources.workspace, name)?;
-            writeln!(out, "{}", check_release_tag(tag, krate)?)?;
+        if from.starts_with('-') {
+            // Git would take it for one of its options.
+            return Err(Error::Usage(format!(
+                "--release-gate: `{from}` is not a git revision"
+            )));
+        }
+        // The statuses are computed on the commit checked out: when `from` points at it, a tag
+        // on HEAD is a tag on `from`.
+        if !sources.vcs.is_head(from)? {
+            return Err(Error::Fatal(format!(
+                "the release is made from {from}, which is not the commit checked out: check it \
+                out first"
+            )));
         }
     }
 
@@ -93,11 +106,13 @@ pub(super) fn release_gate(
         let accepted = match report.status {
             // Tagged on HEAD at a version crates.io does not have yet.
             Status::NeedsPublish => true,
-            // Already on crates.io: nothing to publish, acceptable when no tag is given.
-            // When a specific tag is given we are asked to verify that it's not already published.
-            Status::AlreadyPublished => tag.is_none(),
+            // Already on crates.io: nothing to publish, acceptable when no ref is given (grouped
+            // "unguided" release).
+            // When a specific ref is given we are asked to verify that it's not already published.
+            Status::AlreadyPublished => from.is_none(),
             // Not ready to publish
             Status::NeedsBump | Status::NeedsTag | Status::Mismatch => false,
+            Status::PrUntouched => return Err(inconsistent_release_status(report)),
         };
         if !accepted {
             rejected.push((report, report.why_not_ready()));
@@ -117,7 +132,7 @@ pub(super) fn release_gate(
             print_lines(out, render::table(&reports))?;
             // A gate only answers its own question: the steps of a release are left out.
             print_lines(out, render::actions(&reports, files, true))?;
-            print_lines(out, render::not_ready(&rejected, tag))?;
+            print_lines(out, render::not_ready_to_release(&rejected, from))?;
         }
     }
     Ok(if rejected.is_empty() {
@@ -148,29 +163,6 @@ fn unavailable_dependencies<'a>(
     Ok(unavailable)
 }
 
-/// Check the release tag names the crate and the version declared at this commit.
-pub(super) fn check_release_tag(tag: &str, krate: &ReleaseCrate) -> Result<String, Error> {
-    let mut released_together = BTreeSet::from([krate.name.as_str()]);
-    for group in SHARED_TAGS {
-        if group.contains(&krate.name.as_str()) {
-            released_together.extend(group);
-        }
-    }
-    let expected: BTreeSet<String> = released_together
-        .into_iter()
-        .map(|name| format!("{}-{}", tag_prefix(name), krate.version))
-        .collect();
-
-    if !expected.contains(tag) {
-        return Err(Error::Fatal(format!(
-            "{tag} does not release {}, expected {}",
-            krate.name,
-            Vec::from_iter(expected).join(" or ")
-        )));
-    }
-    Ok(format!("{tag} releases {} {}", krate.name, krate.version))
-}
-
 /// Gate a pull request: judge the crates of `names` only on what changed since `base`, and
 /// reject on a change that comes without a version bump.
 ///
@@ -194,11 +186,12 @@ pub(super) fn pr_gate(
         base => base.to_owned(),
     };
     let reports = crate_statuses(sources, names, &tags, Some(&base))?;
-    // TAG means the bump was made, which is what the gate asked for.
+    // NeedsTag means the bump was made, which is what the gate asked for, and an untouched crate is
+    // not the pull request's doing.
     let accepted = reports.iter().all(|report| {
         matches!(
             report.status,
-            Status::AlreadyPublished | Status::NeedsTag | Status::NeedsPublish
+            Status::PrUntouched | Status::NeedsTag | Status::NeedsPublish
         )
     });
 
@@ -242,18 +235,37 @@ pub(super) fn to_release(
             unsettled.join("\n")
         )));
     }
-    let awaiting_release: Vec<&str> = reports
-        .iter()
-        .filter(|report| report.status.awaits_release())
-        .map(|report| report.name.as_str())
-        .collect();
+    let mut awaiting_release = Vec::new();
+    for report in &reports {
+        if awaits_release(report)? {
+            awaiting_release.push(report.name.as_str());
+        }
+    }
     writeln!(out, "{}", awaiting_release.join(" "))?;
     Ok(Verdict::Accepted)
+}
+
+/// Whether the crate of `report` is to release: it changed since its release, or the version it
+/// declares is not on crates.io.
+fn awaits_release(report: &Report) -> Result<bool, Error> {
+    match report.status {
+        Status::NeedsBump | Status::NeedsTag | Status::NeedsPublish => Ok(true),
+        Status::AlreadyPublished => Ok(false),
+        // Neither tells whether the crate is to release.
+        Status::Mismatch | Status::PrUntouched => Err(inconsistent_release_status(report)),
+    }
 }
 
 // -------------------------------------------------------------------------------------------------
 // HELPERS SHARED BY THE COMMANDS
 // -------------------------------------------------------------------------------------------------
+
+fn inconsistent_release_status(report: &Report) -> Error {
+    Error::Fatal(format!(
+        "{} status is inconsistent with release checks, aborting.",
+        report.name
+    ))
+}
 
 fn released<'a>(workspace: &'a Workspace, name: &str) -> Result<&'a ReleaseCrate, Error> {
     workspace

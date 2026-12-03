@@ -101,24 +101,26 @@ fn command_line_is_the_one_of_the_makefile() {
 
     // check_release_ready.
     let parsed = args(&["--release-gate", "tfhe-rs-1.1.0", "--crates", "tfhe"]);
-    assert_eq!(parsed.release_tag(), Some("tfhe-rs-1.1.0"));
+    assert_eq!(parsed.release_gate, Some(Some("tfhe-rs-1.1.0".to_owned())));
     assert_eq!(parsed.pr_gate, None);
 
-    // And without a tag to give: an empty one is not no tag.
+    // And without a ref to give: an empty one is not no ref.
     let parsed = args(&["--release-gate", "", "--crates", "tfhe"]);
-    assert_eq!(parsed.release_tag(), Some(""));
+    assert_eq!(parsed.release_gate, Some(Some(String::new())));
 
-    // Neither a tag nor crates: every crate is checked against HEAD.
+    // HEAD is a ref like any other.
+    let parsed = args(&["--release-gate", "HEAD"]);
+    assert_eq!(parsed.release_gate, Some(Some("HEAD".to_owned())));
+
+    // check_release_all_ready: neither a ref nor crates, every crate is checked against HEAD.
     let parsed = args(&["--files", "--release-gate"]);
-    assert!(parsed.release_gate.is_some());
-    assert_eq!(parsed.release_tag(), None);
+    assert_eq!(parsed.release_gate, Some(None));
     assert!(parsed.files);
     assert!(parsed.crates.is_empty());
 
-    // The crates are not taken for the tag.
+    // The crates are not taken for the ref.
     let parsed = args(&["--release-gate", "--crates", "tfhe"]);
-    assert!(parsed.release_gate.is_some());
-    assert_eq!(parsed.release_tag(), None);
+    assert_eq!(parsed.release_gate, Some(None));
     assert_eq!(parsed.crates, ["tfhe"]);
 
     // check_publish_dry_run.

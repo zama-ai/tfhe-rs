@@ -1,4 +1,4 @@
-use super::super::render::{MERMAID_HEADER, actions, mermaid, needs, not_ready, table};
+use super::super::render::{MERMAID_HEADER, actions, mermaid, needs, not_ready_to_release, table};
 use super::super::status::{Report, Status};
 use super::super::workspace::Workspace;
 use super::testing::krate;
@@ -155,14 +155,14 @@ fn rejected(report: &Report) -> (&Report, String) {
 fn not_ready_says_why() {
     let tag = Some("tfhe-rs-1.1.0");
     assert_eq!(
-        not_ready(&[rejected(&report("tfhe", "1.1.0", Status::NeedsTag))], tag),
+        not_ready_to_release(&[rejected(&report("tfhe", "1.1.0", Status::NeedsTag))], tag),
         [
             "",
             "tfhe is not ready to release from tfhe-rs-1.1.0: no tag names this version"
         ]
     );
     assert_eq!(
-        not_ready(
+        not_ready_to_release(
             &[rejected(&report("tfhe", "1.1.0", Status::AlreadyPublished))],
             tag
         ),
@@ -173,7 +173,7 @@ fn not_ready_says_why() {
         ]
     );
     assert_eq!(
-        not_ready(
+        not_ready_to_release(
             &[rejected(&report("tfhe", "1.1.0", Status::NeedsBump))],
             tag
         ),
@@ -188,14 +188,14 @@ fn not_ready_says_why() {
         ..report("tfhe", "1.1.0", Status::Mismatch)
     };
     assert_eq!(
-        not_ready(&[rejected(&mismatch)], tag),
+        not_ready_to_release(&[rejected(&mismatch)], tag),
         [
             "",
             "tfhe is not ready to release from tfhe-rs-1.1.0: manifest version is behind \
             crates.io (1.1.1)"
         ]
     );
-    assert!(not_ready(&[], tag).is_empty());
+    assert!(not_ready_to_release(&[], tag).is_empty());
 }
 
 #[test]
@@ -211,7 +211,7 @@ fn not_ready_lists_what_stops_a_release_that_is_not_made_from_one_tag() {
     let missing = krate("tfhe-versionable", "0.8.1", &[]);
 
     assert_eq!(
-        not_ready(
+        not_ready_to_release(
             &[
                 rejected(&not_tagged),
                 rejected(&tagged_elsewhere),

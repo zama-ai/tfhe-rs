@@ -21,6 +21,9 @@ pub enum Status {
     NeedsPublish,
     /// The manifest, the tags and crates.io contradict each other, the report has the detail.
     Mismatch,
+    /// Only when judging a pull request: the crate did not change since its base, whatever
+    /// crates.io has of it.
+    PrUntouched,
 }
 
 impl Status {
@@ -31,15 +34,7 @@ impl Status {
             Status::NeedsTag => "TAG",
             Status::NeedsPublish => "PUBLISH",
             Status::Mismatch => "MISMATCH",
-        }
-    }
-
-    /// Whether the crate is to release: it changed since its release, or the version it declares
-    /// is not on crates.io.
-    pub fn awaits_release(self) -> bool {
-        match self {
-            Status::NeedsBump | Status::NeedsTag | Status::NeedsPublish => true,
-            Status::AlreadyPublished | Status::Mismatch => false,
+            Status::PrUntouched => "PR UNTOUCHED - OK",
         }
     }
 }
@@ -102,6 +97,9 @@ impl Report {
             Status::NeedsTag => "no tag names this version".to_owned(),
             // Ready: no release rejects it.
             Status::NeedsPublish => String::new(),
+            Status::PrUntouched => {
+                "it is only judged against the base of a pull request".to_owned()
+            }
             Status::Mismatch => self.detail.clone(),
         }
     }
@@ -162,7 +160,7 @@ pub fn crate_status(
 
     let (status, detail) = if base.is_some() && changed.is_empty() {
         // A crate the pull request does not touch is never its problem.
-        (Status::AlreadyPublished, String::new())
+        (Status::PrUntouched, String::new())
     } else if published.contains(version) {
         let status = if changed.is_empty() {
             Status::AlreadyPublished

@@ -13,6 +13,9 @@ pub trait Vcs {
     /// Whether `tag` is on HEAD, the commit a release is made from.
     fn is_on_head(&self, tag: &str) -> Result<bool, Error>;
 
+    /// Whether `rev` is HEAD, or another name of its commit.
+    fn is_head(&self, rev: &str) -> Result<bool, Error>;
+
     /// Commit this branch was cut from, be it main or a release branch.
     fn fork_point(&self) -> Result<String, Error>;
 
@@ -58,14 +61,14 @@ impl Vcs for Git {
     }
 
     fn is_on_head(&self, tag: &str) -> Result<bool, Error> {
+        self.is_head(&format!("refs/tags/{tag}"))
+    }
+
+    fn is_head(&self, rev: &str) -> Result<bool, Error> {
         // An annotated tag is an object of its own, what counts is the commit it leads to.
-        let tagged = self.run(&[
-            "rev-parse",
-            "--verify",
-            &format!("refs/tags/{tag}^{{commit}}"),
-        ])?;
+        let commit = self.run(&["rev-parse", "--verify", &format!("{rev}^{{commit}}")])?;
         let head = self.run(&["rev-parse", "--verify", "HEAD^{commit}"])?;
-        Ok(tagged == head)
+        Ok(commit == head)
     }
 
     fn fork_point(&self) -> Result<String, Error> {

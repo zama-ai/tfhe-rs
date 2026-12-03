@@ -161,10 +161,10 @@ pub fn actions(reports: &[Report], show_files: bool, brief: bool) -> Vec<String>
     lines
 }
 
-/// Each crate of `rejected` with why it stops the release, which is made from `tag` when there is
-/// one.
-pub fn not_ready(rejected: &[(&Report, String)], tag: Option<&str>) -> Vec<String> {
-    let from = tag.map(|tag| format!(" from {tag}")).unwrap_or_default();
+/// Each crate of `rejected` with why it stops the release, which is made from the ref `from` when
+/// there is one.
+pub fn not_ready_to_release(rejected: &[(&Report, String)], from: Option<&str>) -> Vec<String> {
+    let from = from.map(|from| format!(" from {from}")).unwrap_or_default();
     let mut lines = Vec::new();
     if !rejected.is_empty() {
         lines.push(String::new());
