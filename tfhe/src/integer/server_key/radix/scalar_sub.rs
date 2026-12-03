@@ -1,21 +1,5 @@
-use crate::core_crypto::prelude::Numeric;
-use crate::integer::block_decomposition::{BlockDecomposer, DecomposableInto, PaddingBitValue};
 use crate::integer::ciphertext::IntegerRadixCiphertext;
-use crate::integer::ServerKey;
-
-pub trait TwosComplementNegation {
-    fn twos_complement_negation(self) -> Self;
-}
-
-impl<T> TwosComplementNegation for T
-where
-    T: Numeric + std::ops::Not<Output = Self> + std::ops::Add<Self, Output = Self>,
-{
-    fn twos_complement_negation(self) -> Self {
-        let flipped = !self;
-        flipped + Self::ONE
-    }
-}
+use crate::integer::{IntoRadixClear, RadixClear, ServerKey};
 
 impl ServerKey {
     /// Computes homomorphically a subtraction between a ciphertext and a scalar.
@@ -50,68 +34,19 @@ impl ServerKey {
     pub fn unchecked_scalar_sub<T, Scalar>(&self, ct: &T, scalar: Scalar) -> T
     where
         T: IntegerRadixCiphertext,
-        Scalar: TwosComplementNegation + DecomposableInto<u8>,
+        Scalar: IntoRadixClear<Clear = T::Clear>,
     {
         let mut result = ct.clone();
         self.unchecked_scalar_sub_assign(&mut result, scalar);
         result
     }
 
-    // Creates an iterator that return decomposed blocks of the negated
-    // value of `scalar`
-    //
-    // Returns
-    // - `None` if scalar is zero
-    // - `Some` if scalar is non-zero
-    //
-    pub(crate) fn create_negated_block_decomposer<Scalar>(
-        &self,
-        scalar: Scalar,
-    ) -> Option<impl Iterator<Item = u8>>
-    where
-        Scalar: TwosComplementNegation + DecomposableInto<u8>,
-    {
-        if scalar == Scalar::ZERO {
-            return None;
-        }
-        let bits_in_message = self.key.message_modulus.0.ilog2();
-        assert!(bits_in_message <= u8::BITS);
-
-        // The whole idea behind this iterator we construct is:
-        // - to support combos of parameters and num blocks for which the total number of bits is
-        //   not a multiple of T::BITS
-        //
-        // - Support subtraction in the case the T::BITS is lower than the target ciphertext bits.
-        //   In clear rust this would require an upcast, to support that we have to do a few things
-
-        let neg_scalar = scalar.twos_complement_negation();
-
-        // If we had upcasted the scalar, its msb would be zeros (0)
-        // then they would become ones (1) after the bitwise_not (!).
-        // The only case where these msb could become 0 after the addition
-        // is if scalar == T::ZERO (=> !T::ZERO == T::MAX => T::MAX + 1 == overflow),
-        // but this case has been handled earlier.
-        let pad_block = (1 << bits_in_message as u8) - 1;
-
-        let decomposer =
-            BlockDecomposer::with_padding_bit(neg_scalar, bits_in_message, PaddingBitValue::One)
-                .iter_as::<u8>()
-                .chain(std::iter::repeat(pad_block));
-        Some(decomposer)
-    }
-
     pub fn unchecked_scalar_sub_assign<T, Scalar>(&self, ct: &mut T, scalar: Scalar)
     where
         T: IntegerRadixCiphertext,
-        Scalar: TwosComplementNegation + DecomposableInto<u8>,
+        Scalar: IntoRadixClear<Clear = T::Clear>,
     {
-        let Some(decomposer) = self.create_negated_block_decomposer(scalar) else {
-            // subtraction by zero
-            return;
-        };
-        for (ciphertext_block, scalar_block) in ct.blocks_mut().iter_mut().zip(decomposer) {
-            self.key
-                .unchecked_scalar_add_assign(ciphertext_block, scalar_block);
-        }
+        let radix_bits = ct.blocks().len() as u64 * u64::from(self.message_modulus().0.ilog2());
+        self.unchecked_scalar_add_assign(ct, scalar.into_clear().wrapping_neg(radix_bits));
     }
 }

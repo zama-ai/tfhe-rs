@@ -745,16 +745,15 @@ impl ServerKey {
         let numerator_bits = self.key.message_modulus.0.ilog2() * numerator.blocks.len() as u32;
 
         if divisor < T::ZERO {
-            //dsign = XSIGN(d
-            // Rust uses arithmetic shift by default
-            let dsign = divisor >> (T::BITS - 1);
+            // The divisor is negative here, so its sign mask is always -1.
+            let dsign = -1i8;
 
             // nsign = XSIGN(OR(n, n + dsign))
             let mut nsign = self.scalar_add_parallelized(numerator, dsign);
             self.unchecked_bitor_assign_parallelized(&mut nsign, numerator);
             self.scalar_right_shift_assign_parallelized(&mut nsign, numerator_bits - 1);
 
-            // dsign is -1 (all bits set to 1 due to the arith shift done),
+            // dsign is -1 (all bits set),
             // so XOR with dsign complements every bit.
             let qsign = self.bitnot(&nsign);
 
