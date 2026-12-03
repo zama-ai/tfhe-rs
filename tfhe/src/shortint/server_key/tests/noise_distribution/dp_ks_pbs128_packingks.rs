@@ -26,7 +26,7 @@ use crate::shortint::parameters::{
     AtomicPatternParameters, CarryModulus, MetaParameters, NoiseSquashingCompressionParameters,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonGuard, TestKind,
+    TestJsonRecorder, TestKind,
 };
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
@@ -252,7 +252,7 @@ fn sanity_check_encrypt_dp_ks_standard_pbs128_packing_ks(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_cpu(
+    let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -351,7 +351,7 @@ fn sanity_check_encrypt_dp_ks_standard_pbs128_packing_ks(
 
     let sanity_check_valid = after_packing.as_view() == extracted.as_view();
 
-    guard.write_without_result(sanity_check_valid, None);
+    recorder.write_without_result(sanity_check_valid, None);
 
     assert_eq!(after_packing.as_view(), extracted.as_view());
 }
@@ -664,7 +664,7 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_noise(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_cpu(
+    let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -821,7 +821,7 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_noise(
     );
     let (mean_variance_ok, variance, mean) = mean_variance_result;
     noise_check(
-        &guard,
+        &recorder,
         (
             mean_variance_ok && post_noise_squashing_bound_is_ok,
             variance,
@@ -844,7 +844,7 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_pfail(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_cpu(
+    let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -1020,7 +1020,7 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_pfail(
 
     let test_result = PfailTestResult { measured_fails };
 
-    pfail_check(&pfail_test_meta, test_result, &guard);
+    pfail_check(&pfail_test_meta, test_result, &recorder);
 }
 
 create_parameterized_stringified_test!(

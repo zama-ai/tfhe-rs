@@ -21,7 +21,7 @@ use crate::shortint::parameters::{
     AtomicPatternParameters, CarryModulus, CiphertextModulusLog, CompressionParameters,
     MessageModulus, MetaParameters, Variance,
 };
-use crate::shortint::server_key::tests::noise_distribution::utils::to_json::TestJsonGuard;
+use crate::shortint::server_key::tests::noise_distribution::utils::to_json::TestJsonRecorder;
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
 use crate::shortint::{PaddingBit, ShortintEncoding};
@@ -100,7 +100,7 @@ where
 
 fn sanity_check_encrypt_br_dp_packing_ks_ms(meta_params: MetaParameters, filename_suffix: &str) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_cpu(
+    let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -168,7 +168,7 @@ fn sanity_check_encrypt_br_dp_packing_ks_ms(meta_params: MetaParameters, filenam
 
     let sanity_check_valid = after_ms.as_view() == extracted.as_view();
 
-    guard.write_without_result(sanity_check_valid, None);
+    recorder.write_without_result(sanity_check_valid, None);
 
     assert_eq!(after_ms.as_view(), extracted.as_view());
 }
@@ -395,7 +395,7 @@ fn noise_check_encrypt_br_dp_packing_ks_ms_noise(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_cpu(
+    let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -528,7 +528,7 @@ fn noise_check_encrypt_br_dp_packing_ks_ms_noise(
     );
 
     noise_check(
-        &guard,
+        &recorder,
         mean_variance_result,
         Some(before_ms_normality.null_hypothesis_is_valid),
     );
@@ -544,7 +544,7 @@ fn noise_check_encrypt_br_dp_packing_ks_ms_pfail(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_cpu(
+    let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -708,7 +708,7 @@ fn noise_check_encrypt_br_dp_packing_ks_ms_pfail(
 
     let test_result = PfailTestResult { measured_fails };
 
-    pfail_check(&pfail_test_meta, test_result, &guard);
+    pfail_check(&pfail_test_meta, test_result, &recorder);
 }
 
 create_parameterized_stringified_test!(noise_check_encrypt_br_dp_packing_ks_ms_pfail {

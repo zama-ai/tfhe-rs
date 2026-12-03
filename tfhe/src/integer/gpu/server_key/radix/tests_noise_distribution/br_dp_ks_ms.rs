@@ -26,7 +26,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     NoiseSimulationLweKeyswitchKey, NoiseSimulationModulus,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonGuard, TestKind,
+    TestJsonRecorder, TestKind,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     mean_and_variance_check, noise_check, normality_check, pfail_check, update_ap_params_for_pfail,
@@ -42,7 +42,7 @@ use rayon::iter::{IntoParallelIterator, ParallelIterator};
 /// implemented in shortint for GPU
 fn sanity_check_encrypt_br_dp_ks_pbs_gpu(meta_params: MetaParameters, filename_suffix: &str) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_gpu(
+    let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -170,7 +170,7 @@ fn sanity_check_encrypt_br_dp_ks_pbs_gpu(meta_params: MetaParameters, filename_s
         .iter()
         .all(|(lhs, rhs)| lhs.as_view() == rhs.as_view());
 
-    guard.write_without_result(res_cond, None);
+    recorder.write_without_result(res_cond, None);
 
     // We check each step to preserve failure details and print the invalid case if one occurs
     for (after_pbs_ct, shortint_res_ct) in results.iter() {
@@ -374,7 +374,7 @@ fn encrypt_br_dp_ks_any_ms_pfail_helper_gpu(
 
 fn noise_check_encrypt_br_dp_ks_ms_noise(meta_params: MetaParameters, filename_suffix: &str) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_gpu(
+    let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -522,7 +522,7 @@ fn noise_check_encrypt_br_dp_ks_ms_noise(meta_params: MetaParameters, filename_s
     );
 
     noise_check(
-        &guard,
+        &recorder,
         mean_variance_result,
         Some(before_ms_normality.null_hypothesis_is_valid),
     );
@@ -536,7 +536,7 @@ create_gpu_parameterized_stringified_test!(noise_check_encrypt_br_dp_ks_ms_noise
 
 fn noise_check_encrypt_br_dp_ks_ms_pfail_gpu(meta_params: MetaParameters, filename_suffix: &str) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_gpu(
+    let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -622,7 +622,7 @@ fn noise_check_encrypt_br_dp_ks_ms_pfail_gpu(meta_params: MetaParameters, filena
     });
     let test_result = PfailTestResult { measured_fails };
 
-    pfail_check(&pfail_test_meta, test_result, &guard);
+    pfail_check(&pfail_test_meta, test_result, &recorder);
 }
 
 create_gpu_parameterized_stringified_test!(noise_check_encrypt_br_dp_ks_ms_pfail_gpu {

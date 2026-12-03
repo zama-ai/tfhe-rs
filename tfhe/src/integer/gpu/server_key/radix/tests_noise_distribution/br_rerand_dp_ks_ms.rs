@@ -70,7 +70,7 @@ use crate::core_crypto::gpu::lwe_compact_ciphertext_list::CudaLweCompactCipherte
 use crate::core_crypto::prelude::LweCiphertext;
 use crate::integer::ClientKey;
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonGuard, TestKind,
+    TestJsonRecorder, TestKind,
 };
 
 use crate::this_function_name;
@@ -503,7 +503,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise_gpu(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_gpu(
+    let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -760,7 +760,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise_gpu(
     );
 
     noise_check(
-        &guard,
+        &recorder,
         mean_variance_result,
         Some(before_ms_normality.null_hypothesis_is_valid),
     );
@@ -777,7 +777,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail_gpu(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_gpu(
+    let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -917,7 +917,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail_gpu(
 
     let test_result = PfailTestResult { measured_fails };
 
-    pfail_check(&pfail_test_meta, test_result, &guard);
+    pfail_check(&pfail_test_meta, test_result, &recorder);
 }
 
 create_gpu_parameterized_stringified_test!(noise_check_encrypt_br_rerand_dp_ks_ms_pfail_gpu {
@@ -931,7 +931,7 @@ fn sanity_check_encrypt_br_rerand_dp_ks_ms_pbs_gpu(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_gpu(
+    let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -1215,7 +1215,7 @@ fn sanity_check_encrypt_br_rerand_dp_ks_ms_pbs_gpu(
         .iter()
         .all(|(lhs, rhs)| lhs.as_view() == rhs.as_view());
 
-    guard.write_without_result(res_cond, None);
+    recorder.write_without_result(res_cond, None);
     // We check each step to preserve failure details and print the invalid case if one occurs
     for (after_pbs_ct, shortint_res_ct) in results.iter() {
         assert_eq!(after_pbs_ct.as_view(), shortint_res_ct.as_view());

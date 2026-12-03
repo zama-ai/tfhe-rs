@@ -14,7 +14,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonGuard, TestKind,
+    TestJsonRecorder, TestKind,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     mean_and_variance_check, noise_check, post_squashing_noise_check, DecryptionAndNoiseResult,
@@ -188,7 +188,7 @@ fn encrypt_dp_ks_pbs128_noise_helper(
 
 fn noise_check_encrypt_dp_ks_pbs128_noise(meta_params: MetaParameters, filename_suffix: &str) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_cpu(
+    let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -302,7 +302,7 @@ fn noise_check_encrypt_dp_ks_pbs128_noise(meta_params: MetaParameters, filename_
         post_squashing_noise_check(&noise_samples_after_pbs128, noise_squashing_params);
     let (mean_variance_ok, variance, mean) = mean_variance_result;
     noise_check(
-        &guard,
+        &recorder,
         (
             mean_variance_ok && post_noise_squashing_bound_is_ok,
             variance,

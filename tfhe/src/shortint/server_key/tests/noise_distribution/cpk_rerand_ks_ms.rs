@@ -3,7 +3,7 @@ use super::utils::noise_simulation::{
     DynLwe, DynLweSecretKeyView, NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey,
     NoiseSimulationModulusSwitchConfig,
 };
-use super::utils::to_json::{TestJsonGuard, TestKind};
+use super::utils::to_json::{TestJsonRecorder, TestKind};
 use super::utils::traits::*;
 use super::utils::{
     mean_and_variance_check, noise_check, normality_check, pfail_check, update_ap_params_for_pfail,
@@ -380,7 +380,7 @@ fn noise_check_encrypt_cpk_rerand_ks_any_ms_noise(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_cpu(
+    let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -531,7 +531,7 @@ fn noise_check_encrypt_cpk_rerand_ks_any_ms_noise(
     );
 
     noise_check(
-        &guard,
+        &recorder,
         mean_variance_result,
         Some(before_ms_normality.null_hypothesis_is_valid),
     );
@@ -548,7 +548,7 @@ fn noise_check_encrypt_cpk_rerand_ks_any_ms_pfail(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_cpu(
+    let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -640,7 +640,7 @@ fn noise_check_encrypt_cpk_rerand_ks_any_ms_pfail(
 
     let test_result = PfailTestResult { measured_fails };
 
-    pfail_check(&pfail_test_meta, test_result, &guard);
+    pfail_check(&pfail_test_meta, test_result, &recorder);
 }
 
 create_parameterized_stringified_test!(noise_check_encrypt_cpk_rerand_ks_any_ms_pfail {
@@ -761,7 +761,7 @@ fn sanity_check_encrypt_cpk_rerand_ks_any_ms_worst_case(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_cpu(
+    let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -955,7 +955,7 @@ fn sanity_check_encrypt_cpk_rerand_ks_any_ms_worst_case(
         },
     );
 
-    guard.write_without_result(all_decryptions_are_correct, None);
+    recorder.write_without_result(all_decryptions_are_correct, None);
 
     let mut all_ok = true;
 
@@ -1039,7 +1039,7 @@ fn sanity_check_encrypt_cpk_rerand_ks_any_ms_pbs(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_cpu(
+    let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -1186,7 +1186,7 @@ fn sanity_check_encrypt_cpk_rerand_ks_any_ms_pbs(
         .iter()
         .all(|(lhs, rhs)| lhs.as_lwe_64() == rhs.ct.as_view());
 
-    guard.write_without_result(all_result_match, None);
+    recorder.write_without_result(all_result_match, None);
 
     // We check each step to preserve failure details and print the invalid case if one occurs
     for (pbs_result, shortint_res) in results.iter() {

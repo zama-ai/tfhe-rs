@@ -19,7 +19,7 @@ macro_rules! this_function_name {
     }};
 }
 
-pub struct TestJsonGuard<'a> {
+pub struct TestJsonRecorder<'a> {
     meta_param: &'a MetaParameters,
     param_name: &'a str,
     function_name: &'a str,
@@ -28,7 +28,7 @@ pub struct TestJsonGuard<'a> {
     run: Option<RunContext>,
 }
 
-impl<'a> TestJsonGuard<'a> {
+impl<'a> TestJsonRecorder<'a> {
     pub fn new_cpu(
         meta_param: &'a MetaParameters,
         param_name: &'a str,
@@ -55,7 +55,7 @@ impl<'a> TestJsonGuard<'a> {
         kind: TestKind,
         backend: Backend,
     ) -> Self {
-        let guard = Self {
+        let recorder = Self {
             meta_param,
             param_name,
             function_name,
@@ -63,8 +63,8 @@ impl<'a> TestJsonGuard<'a> {
             backend,
             run: run_context_from_env(),
         };
-        guard.write_without_result(false, None);
-        guard
+        recorder.write_without_result(false, None);
+        recorder
     }
 
     fn write(&self, pass: bool, warning: Option<String>, results: Option<TestResult>) {

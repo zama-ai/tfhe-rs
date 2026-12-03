@@ -45,7 +45,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
     BoundedMeasurement, Measurement, NoiseCheckResult, PfailMetadata, PfailTestResultJson,
-    TestJsonGuard,
+    TestJsonRecorder,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -344,14 +344,14 @@ impl PfailTestMeta {
 
 #[track_caller]
 pub fn noise_check(
-    guard: &TestJsonGuard,
+    recorder: &TestJsonRecorder,
     mean_variance_result: (bool, BoundedMeasurement, BoundedMeasurement),
     normality_valid: Option<bool>,
 ) {
     let (mv_ok, bounded_variance, bounded_mean) = mean_variance_result;
     let valid = mv_ok && normality_valid.unwrap_or(true);
 
-    guard.write_results(
+    recorder.write_results(
         valid,
         None,
         NoiseCheckResult::new(bounded_variance, bounded_mean, normality_valid),
@@ -439,7 +439,7 @@ pub struct PfailTestResult {
 pub fn pfail_check(
     pfail_test_meta: &PfailTestMeta,
     pfail_test_result: PfailTestResult,
-    guard: &TestJsonGuard,
+    recorder: &TestJsonRecorder,
 ) {
     let measured_fails = pfail_test_result.measured_fails;
     let total_runs_for_expected_fails = pfail_test_meta.total_runs_for_expected_fails;
@@ -492,7 +492,7 @@ pub fn pfail_check(
                       pass: bool,
                       pfail_serialized: BoundedMeasurement,
                       pfail_original_serialized: BoundedMeasurement| {
-        guard.write_results(
+        recorder.write_results(
             pass,
             warning,
             PfailTestResultJson::new(

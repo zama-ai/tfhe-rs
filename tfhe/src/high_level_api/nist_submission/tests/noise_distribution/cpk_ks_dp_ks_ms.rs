@@ -13,7 +13,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     DynLwe, NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonGuard, TestKind,
+    TestJsonRecorder, TestKind,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::traits::{
     AllocateCenteredBinaryShiftedStandardModSwitchResult,
@@ -289,7 +289,7 @@ fn cpk_ks_dp_ks_any_ms_noise_helper(
 
 fn noise_check_encrypt_cpk_ks_dp_ks_ms_noise(meta_params: MetaParameters, filename_suffix: &str) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_cpu(
+    let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -437,7 +437,7 @@ fn noise_check_encrypt_cpk_ks_dp_ks_ms_noise(meta_params: MetaParameters, filena
     );
 
     noise_check(
-        &guard,
+        &recorder,
         mean_variance_result,
         Some(before_ms_normality.null_hypothesis_is_valid),
     );
@@ -449,7 +449,7 @@ create_parameterized_stringified_test!(noise_check_encrypt_cpk_ks_dp_ks_ms_noise
 
 fn noise_check_encrypt_cpk_ks_dp_ks_ms_pfail(meta_params: MetaParameters, filename_suffix: &str) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new_cpu(
+    let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
         function_name.as_str(),
@@ -548,7 +548,7 @@ fn noise_check_encrypt_cpk_ks_dp_ks_ms_pfail(meta_params: MetaParameters, filena
 
     let test_result = PfailTestResult { measured_fails };
 
-    pfail_check(&pfail_test_meta, test_result, &guard);
+    pfail_check(&pfail_test_meta, test_result, &recorder);
 }
 
 create_parameterized_stringified_test!(noise_check_encrypt_cpk_ks_dp_ks_ms_pfail {
