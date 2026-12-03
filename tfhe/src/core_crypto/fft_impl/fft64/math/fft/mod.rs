@@ -10,7 +10,7 @@ use crate::core_crypto::commons::plan::GenericPlanMap;
 use crate::core_crypto::commons::traits::{Container, ContainerMut, IntoContainerOwned};
 use crate::core_crypto::commons::utils::izip_eq;
 use crate::core_crypto::entities::*;
-use aligned_vec::{avec, ABox};
+use aligned_vec::{avec, ABox, AVec};
 use dyn_stack::{PodStack, StackReq};
 use rayon::prelude::*;
 use std::any::TypeId;
@@ -674,6 +674,10 @@ impl<C: Container<Element = c64>> serde::Serialize for FourierPolynomialList<C> 
     }
 }
 
+/// Largest polynomial size accepted when deserializing a [`FourierPolynomialList`]. An FFT plan
+/// of that size is created before the polynomials are read.
+const MAX_DESERIALIZED_POLYNOMIAL_SIZE: PolynomialSize = PolynomialSize(1 << 20);
+
 impl<'de, C: IntoContainerOwned<Element = c64>> serde::Deserialize<'de>
     for FourierPolynomialList<C>
 {
@@ -694,8 +698,6 @@ impl<'de, C: IntoContainerOwned<Element = c64>> serde::Deserialize<'de>
                 self,
                 mut seq: A,
             ) -> Result<Self::Value, A::Error> {
-                use crate::core_crypto::commons::traits::Split;
-
                 let str = "sequence of two fields and Fourier polynomials";
 
                 let Some(polynomial_size) = seq.next_element::<PolynomialSize>()? else {
@@ -722,17 +724,38 @@ impl<'de, C: IntoContainerOwned<Element = c64>> serde::Deserialize<'de>
                     }
                 }
 
-                let mut data = C::collect(
-                    (0..(polynomial_size.to_fourier_polynomial_size().0 * chunk_count))
-                        .map(|_| c64::default()),
-                );
+                if !polynomial_size.0.is_multiple_of(2) {
+                    return Err(serde::de::Error::custom(format!(
+                        "Invalid polynomial size {}, must be a multiple of 2",
+                        polynomial_size.0
+                    )));
+                }
+
+                let fourier_polynomial_size = polynomial_size.to_fourier_polynomial_size();
+
+                if chunk_count != 0
+                    && (!fourier_polynomial_size.0.is_power_of_two()
+                        || polynomial_size > MAX_DESERIALIZED_POLYNOMIAL_SIZE)
+                {
+                    return Err(serde::de::Error::custom(format!(
+                        "Invalid polynomial size {}, must be a power of 2 and at most {}",
+                        polynomial_size.0, MAX_DESERIALIZED_POLYNOMIAL_SIZE.0
+                    )));
+                }
+
+                // Grow the buffer as polynomials are read, so that memory usage is bounded by the
+                // size of the serialized data rather than by the untrusted chunk count.
+                let mut data = AVec::<c64>::new(0);
 
                 if chunk_count != 0 {
                     let fft = Fft::new(polynomial_size);
-                    for (i, buf) in data.as_mut().split_into(chunk_count).enumerate() {
+                    for i in 0..chunk_count {
+                        let start = data.len();
+                        data.resize(start + fourier_polynomial_size.0, c64::default());
+
                         match seq.next_element_seed(FillFourier {
                             fft: fft.as_view(),
-                            buf,
+                            buf: &mut data[start..],
                         })? {
                             Some(()) => (),
                             None => {
@@ -746,7 +769,7 @@ impl<'de, C: IntoContainerOwned<Element = c64>> serde::Deserialize<'de>
                 }
 
                 Ok(FourierPolynomialList {
-                    data,
+                    data: C::from_avec(data),
                     polynomial_size,
                 })
             }
