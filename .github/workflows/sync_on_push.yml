@@ -16,6 +16,7 @@ concurrency:
 jobs:
   sync-repo:
     name: sync_on_push/sync-repo
+    environment: sync-on-push
     if: ${{ github.repository == 'zama-ai/tfhe-rs' }}
     runs-on: ubuntu-latest
     permissions: {}
