@@ -497,6 +497,23 @@ where
     }
 }
 
+/// For unary operations as the radix test harness passes them: in a one element tuple.
+///
+/// Unwraps the tuple and forwards to the impl taking the bare input, so the harness and the
+/// older tests run a unary operation through the same impl.
+impl<F, I, O> FunctionExecutor<(I,), O> for GpuFunctionExecutor<F>
+where
+    Self: FunctionExecutor<I, O>,
+{
+    fn setup(&mut self, cks: &RadixClientKey, sks: Arc<ServerKey>) {
+        <Self as FunctionExecutor<I, O>>::setup(self, cks, sks);
+    }
+
+    fn execute(&mut self, input: (I,)) -> O {
+        <Self as FunctionExecutor<I, O>>::execute(self, input.0)
+    }
+}
+
 // Unary Function
 impl<'a, F> FunctionExecutor<&'a RadixCiphertext, RadixCiphertext> for GpuFunctionExecutor<F>
 where
