@@ -42,6 +42,15 @@ impl Status {
             Status::Publish | Status::Mismatch => "",
         }
     }
+
+    /// Whether the crate is to release: it changed since its release, or the version it declares
+    /// is not on crates.io.
+    pub fn awaits_release(self) -> bool {
+        match self {
+            Status::Bump | Status::Tag | Status::Publish => true,
+            Status::Ok | Status::Mismatch => false,
+        }
+    }
 }
 
 impl fmt::Display for Status {

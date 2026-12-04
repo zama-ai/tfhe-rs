@@ -4,6 +4,8 @@
 //!   - which crates changed since their last release and need a version bump?
 //!   - which crates are bumped in Cargo.toml but not published on crates.io yet?
 //!
+//! And lists the crates to release, which is what a release starts from, or a dry run of one.
+//!
 //! Everything is derived, nothing is hand-maintained: the crate list, versions and the dependency
 //! graph come from `cargo metadata`, releases from the git tags, published versions from the
 //! crates.io index.
@@ -58,6 +60,15 @@ pub struct Args {
     /// point, and exit with 1 on a missing bump
     #[arg(long, value_name = "REF", num_args = 0..=1, default_missing_value = "")]
     pr_gate: Option<String>,
+
+    /// Print the crates to release on one line, in the order to publish them: the ones that
+    /// changed since their release or whose version is not on crates.io. Exit with 1 and no list
+    /// when a crate is in no state to be released
+    #[arg(
+        long,
+        conflicts_with_all = ["files", "json", "mermaid", "release_gate", "pr_gate"]
+    )]
+    to_release: bool,
 }
 
 /// Why no verdict could be given.
@@ -209,6 +220,15 @@ fn execute(
     }
 
     let tags = vcs.tags()?;
+    if args.to_release && tags.is_empty() {
+        // Rather than a shorter list: without a release to compare it to, a crate whose version
+        // is on crates.io passes for unchanged and is left out.
+        return Err(Error::Fatal(
+            "this clone has no tags, and the release tags are what tells which crates changed \
+            since their release: fetch them (`fetch-depth: 0` with actions/checkout)"
+                .to_owned(),
+        ));
+    }
     let base = match args.pr_gate.as_deref() {
         None => None,
         Some("") => Some(vcs.fork_point()?),
@@ -233,6 +253,11 @@ fn execute(
             base.as_deref(),
             vcs,
         )?);
+    }
+
+    if args.to_release {
+        writeln!(out, "{}", to_release(&reports)?.join(" "))?;
+        return Ok(Verdict::Accepted);
     }
 
     let gate = Gate::of(args);
@@ -264,6 +289,30 @@ fn execute(
     } else {
         Verdict::Rejected
     })
+}
+
+/// Names of the crates of `reports` that are to release: the ones that changed since their
+/// release, bumped or not, and the ones whose version is not on crates.io.
+///
+/// The crates left out are released, crates.io has them as they are in this repository.
+fn to_release(reports: &[Report]) -> Result<Vec<&str>, Error> {
+    let unsettled: Vec<String> = reports
+        .iter()
+        .filter(|report| report.status == Status::Mismatch)
+        .map(|report| format!("  {}: {}", report.name, report.detail))
+        .collect();
+    if !unsettled.is_empty() {
+        // Rather than a shorter list: what is released from it would miss these crates.
+        return Err(Error::Fatal(format!(
+            "cannot tell what is to release, to sort out first:\n{}",
+            unsettled.join("\n")
+        )));
+    }
+    Ok(reports
+        .iter()
+        .filter(|report| report.status.awaits_release())
+        .map(|report| report.name.as_str())
+        .collect())
 }
 
 fn released<'a>(workspace: &'a Workspace, name: &str) -> Result<&'a ReleaseCrate, Error> {
@@ -365,7 +414,7 @@ mod tests {
             .file("HEAD", "tfhe/Cargo.toml", &manifest("1.1.0", ""))
     }
 
-    fn args(args: &[&str]) -> Args {
+    fn parse(args: &[&str]) -> Result<Args, clap::Error> {
         use clap::Parser;
 
         #[derive(Parser)]
@@ -373,9 +422,11 @@ mod tests {
             #[command(flatten)]
             args: Args,
         }
-        Cli::try_parse_from(std::iter::once(&"release-status").chain(args))
-            .unwrap()
-            .args
+        Cli::try_parse_from(std::iter::once(&"release-status").chain(args)).map(|cli| cli.args)
+    }
+
+    fn args(args: &[&str]) -> Args {
+        parse(args).unwrap()
     }
 
     fn run_on(
@@ -404,6 +455,11 @@ mod tests {
         let parsed = args(&["--release-gate", "tfhe-rs-1.1.0", "--crates", "tfhe"]);
         assert_eq!(parsed.release_gate.as_deref(), Some("tfhe-rs-1.1.0"));
         assert_eq!(parsed.pr_gate, None);
+
+        // check_publish_dry_run.
+        let parsed = args(&["--to-release"]);
+        assert!(parsed.to_release);
+        assert!(parsed.crates.is_empty());
 
         let parsed = args(&["--crates", "tfhe", "--json", "--crates", "tfhe-csprng"]);
         assert_eq!(parsed.crates, ["tfhe", "tfhe-csprng"]);
@@ -672,6 +728,123 @@ tfhe   1.1.0     1.0.0      tfhe-rs-1.1.0  0        PUBLISH
                     .to_owned()
             ))
         );
+    }
+
+    #[test]
+    fn to_release_lists_what_changed_or_is_not_published() {
+        // tfhe-csprng changed after its release without a bump, tfhe is bumped and not tagged.
+        let repo = repo().change(
+            "tfhe-csprng-0.10.0",
+            "tfhe-csprng",
+            &["tfhe-csprng/src/lib.rs"],
+        );
+        let (verdict, out) = run_on(&args(&["--to-release"]), &repo, &registry());
+
+        assert_eq!(verdict, Ok(Verdict::Accepted));
+        // Nothing else is printed: the line is what a command takes its crates from. tfhe comes
+        // after the tfhe-csprng it depends on, the crates that are released are left out.
+        assert_eq!(out, "tfhe-csprng tfhe\n");
+    }
+
+    #[test]
+    fn to_release_lists_a_tagged_crate() {
+        let repo = repo().tags(&["tfhe-rs-1.0.0", "tfhe-rs-1.1.0"]).file(
+            "tfhe-rs-1.1.0",
+            "tfhe/Cargo.toml",
+            &manifest("1.1.0", ""),
+        );
+        let (verdict, out) = run_on(&args(&["--to-release"]), &repo, &registry());
+
+        assert_eq!(verdict, Ok(Verdict::Accepted));
+        assert_eq!(out, "tfhe\n");
+    }
+
+    #[test]
+    fn to_release_is_an_empty_line_once_everything_is_released() {
+        let registry = registry().publish("tfhe", &["1.0.0", "1.1.0"]);
+        let repo = repo().tags(&[
+            "tfhe-rs-1.0.0",
+            "tfhe-rs-1.1.0",
+            "tfhe-csprng-0.10.0",
+            "tfhe-versionable-0.8.2",
+            "tfhe-versionable-derive-0.8.2",
+        ]);
+        let (verdict, out) = run_on(&args(&["--to-release"]), &repo, &registry);
+
+        assert_eq!(verdict, Ok(Verdict::Accepted));
+        assert_eq!(out, "\n");
+    }
+
+    #[test]
+    fn to_release_only_lists_the_selected_crates() {
+        let repo = repo().change(
+            "tfhe-csprng-0.10.0",
+            "tfhe-csprng",
+            &["tfhe-csprng/src/lib.rs"],
+        );
+        let (verdict, out) = run_on(
+            &args(&["--to-release", "--crates", "tfhe", "tfhe-versionable"]),
+            &repo,
+            &registry(),
+        );
+
+        assert_eq!(verdict, Ok(Verdict::Accepted));
+        assert_eq!(out, "tfhe\n");
+    }
+
+    #[test]
+    fn to_release_lists_nothing_on_a_mismatch() {
+        // 1.1.1 is out, and the manifest of tfhe declares a 1.1.0 that is not.
+        let registry = registry().publish("tfhe", &["1.0.0", "1.1.1"]);
+        let repo = repo().change(
+            "tfhe-csprng-0.10.0",
+            "tfhe-csprng",
+            &["tfhe-csprng/src/lib.rs"],
+        );
+        let (verdict, out) = run_on(&args(&["--to-release"]), &repo, &registry);
+
+        let error = verdict.unwrap_err();
+        assert_eq!(
+            error,
+            Error::Fatal(
+                "cannot tell what is to release, to sort out first:\n  \
+                tfhe: manifest version is behind crates.io (1.1.1)"
+                    .to_owned()
+            )
+        );
+        assert_eq!(error.exit_code(), 1);
+        // Not even tfhe-csprng, which is fine: a command would go on with the shorter list.
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn to_release_needs_the_release_tags() {
+        // What a shallow clone looks like: every crate passes for never released.
+        let (verdict, out) = run_on(&args(&["--to-release"]), &repo().tags(&[]), &registry());
+
+        let error = verdict.unwrap_err();
+        assert!(matches!(error, Error::Fatal(_)), "{error:?}");
+        assert_eq!(error.exit_code(), 1);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn to_release_is_printed_alone() {
+        let others: [&[&str]; 5] = [
+            &["--files"],
+            &["--json"],
+            &["--mermaid"],
+            &["--release-gate", "tfhe-rs-1.1.0"],
+            &["--pr-gate"],
+        ];
+        for other in others {
+            let error = parse(&[&["--to-release"], other].concat()).unwrap_err();
+            assert_eq!(
+                error.kind(),
+                clap::error::ErrorKind::ArgumentConflict,
+                "{other:?}"
+            );
+        }
     }
 
     #[test]

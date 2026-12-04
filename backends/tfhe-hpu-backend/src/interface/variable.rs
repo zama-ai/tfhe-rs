@@ -25,11 +25,20 @@ static C2H_BUFS: Mutex<Vec<&'static mut [u64]>> = Mutex::new(Vec::new());
 /// Map `len` words on 2 MiB huge pages
 fn huge_buf(len: usize) -> &'static mut [u64] {
     let size_b = (len * std::mem::size_of::<u64>()).div_ceil(1 << 21) << 21;
-    let flags = libc::MAP_PRIVATE
-        | libc::MAP_ANONYMOUS
-        | libc::MAP_HUGETLB
-        | libc::MAP_HUGE_2MB
-        | libc::MAP_POPULATE;
+    let flags = {
+        let flags_common = libc::MAP_PRIVATE | libc::MAP_ANONYMOUS;
+
+        // HPU is not really usable outside linux, but to be able to run some checks on dev machines
+        // We need this gate because some of those flags may not exist in libc
+        #[cfg(target_os = "linux")]
+        {
+            flags_common | libc::MAP_HUGETLB | libc::MAP_HUGE_2MB | libc::MAP_POPULATE
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            flags_common
+        }
+    };
     let prot = libc::PROT_READ | libc::PROT_WRITE;
 
     // SAFETY: fresh anonymous mapping, never unmapped: valid until the process exits
