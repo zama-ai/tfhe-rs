@@ -535,13 +535,27 @@ impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> ParameterSetConfor
             ciphertext_modulus,
         } = self;
 
-        data.container_len()
-            == parameter_set.len
-                * seeded_ggsw_ciphertext_size(*glwe_size, *polynomial_size, *decomp_level_count)
-            && *decomp_base_log == parameter_set.decomp_base_log
-            && *decomp_level_count == parameter_set.decomp_level_count
-            && *glwe_size == parameter_set.glwe_size
-            && *polynomial_size == parameter_set.polynomial_size
-            && *ciphertext_modulus == parameter_set.ciphertext_modulus
+        let GgswCiphertextListConformanceParams {
+            len: expected_len,
+            glwe_size: expected_glwe_size,
+            polynomial_size: expected_polynomial_size,
+            decomp_base_log: expected_decomp_base_log,
+            decomp_level_count: expected_decomp_level_count,
+            ciphertext_modulus: expected_ciphertext_modulus,
+        } = parameter_set;
+
+        let expected_container_len = expected_len
+            * seeded_ggsw_ciphertext_size(
+                *expected_glwe_size,
+                *expected_polynomial_size,
+                *expected_decomp_level_count,
+            );
+
+        data.container_len() == expected_container_len
+            && decomp_base_log == expected_decomp_base_log
+            && decomp_level_count == expected_decomp_level_count
+            && glwe_size == expected_glwe_size
+            && polynomial_size == expected_polynomial_size
+            && ciphertext_modulus == expected_ciphertext_modulus
     }
 }
