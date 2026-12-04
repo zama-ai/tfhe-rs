@@ -285,11 +285,71 @@ impl<G: Curve> PublicParams<G> {
 
     /// Check if the crs can be used to generate or verify a proof
     ///
-    /// This means checking that the points are:
+    /// This means checking that the parameters are correct and that the points are:
     /// - valid points of the curve
     /// - in the correct subgroup
+    /// - the size of the list is correct and the element at index n is 0
     pub fn is_usable(&self) -> bool {
-        self.g_lists.is_valid(self.n)
+        self.has_valid_params() && self.g_lists.is_valid(self.n)
+    }
+
+    /// Check that the CRS scalar parameters lie inside the bounds
+    /// required by the verification to avoid panics.
+    pub fn has_valid_params(&self) -> bool {
+        let &Self {
+            big_d,
+            n,
+            d,
+            k,
+            b,
+            b_r,
+            q,
+            t,
+            msbs_zero_padding_bit_count,
+            // The validity of the list of points is only tested in `is_usable`. Since these tests
+            // are heavier, they are only done in the conformance checks.
+            g_lists: _,
+            // The remaining fields are ignored because they cannot trigger a panic in the
+            // verification
+            sid: _,
+            domain_separators: _,
+        } = self;
+
+        if k > d {
+            return false;
+        }
+        // div-by-zero on `decoded_q / t`.
+        if t == 0 || t as u128 >= decode_q(q) {
+            return false;
+        }
+
+        // `t >> msbs_zero_padding_bit_count` is undefined for shifts >= width.
+        if msbs_zero_padding_bit_count >= u64::BITS as u64 {
+            return false;
+        }
+        // `effective_t.ilog2()` panics on zero.
+        let effective_t = t >> msbs_zero_padding_bit_count;
+        if effective_t < 2 {
+            return false;
+        }
+
+        // `b.ilog2()` and `b_r.ilog2()` panic on zero.
+        if b == 0 || b_r != d as u64 / 2 + 1 {
+            return false;
+        }
+
+        // Same formula as `compute_crs_params`, with overflow checks
+        let Some(big_d_expected) = d.checked_add(k).and_then(|dk| {
+            let noise_bits = 2 + b.ilog2() as usize + b_r.ilog2() as usize;
+            let msg_bits = k.checked_mul(effective_t.ilog2() as usize)?;
+            dk.checked_mul(noise_bits)?
+                .checked_add(msg_bits)?
+                .checked_add(d)
+        }) else {
+            return false;
+        };
+
+        big_d == big_d_expected && Some(n) == big_d_expected.checked_add(1)
     }
 }
 
@@ -1162,6 +1222,10 @@ pub fn verify<G: Curve>(
     public: (&PublicParams<G>, &PublicCommit<G>),
     metadata: &[u8],
 ) -> Result<(), ()> {
+    if !public.0.has_valid_params() {
+        return Err(());
+    }
+
     let &Proof {
         c_hat,
         c_y,
@@ -2293,6 +2357,68 @@ pub(crate) mod tests {
 
             verify(&proof, (&public_param, &public_commit), &testcase.metadata).unwrap()
         }
+    }
+
+    /// Test the `is_usable` method, that checks the correctness of the crs
+    #[test]
+    fn test_crs_usable() {
+        let PkeTestParameters {
+            d,
+            k,
+            B,
+            q,
+            t,
+            msbs_zero_padding_bit_count,
+        } = PKEV1_TEST_PARAMS;
+
+        let seed = thread_rng().gen();
+        println!("pke_crs_usable seed: {seed:x}");
+        let rng = &mut StdRng::seed_from_u64(seed);
+
+        let testcase = PkeTestcase::gen(rng, PKEV1_TEST_PARAMS);
+        let ct = testcase.encrypt(PKEV1_TEST_PARAMS);
+
+        let public_param = crs_gen::<Curve>(d, k, B, q, t, msbs_zero_padding_bit_count, rng);
+
+        assert!(public_param.is_usable());
+
+        let (public_commit, private_commit) = commit(
+            testcase.a.clone(),
+            testcase.b.clone(),
+            ct.c1.clone(),
+            ct.c2.clone(),
+            testcase.r.clone(),
+            testcase.e1.clone(),
+            testcase.m.clone(),
+            testcase.e2.clone(),
+            &public_param,
+        );
+
+        let proof = prove(
+            (&public_param, &public_commit),
+            &private_commit,
+            &testcase.metadata,
+            ComputeLoad::Proof,
+            &seed.to_le_bytes(),
+        );
+
+        let mut bad_crs = public_param.clone();
+        bad_crs.g_lists.g_list[public_param.n + 1] = bad_crs.g_lists.g_list[public_param.n];
+        assert!(!bad_crs.is_usable());
+
+        let mut bad_crs = public_param.clone();
+        bad_crs.b_r = 0;
+        assert!(!bad_crs.is_usable());
+        assert!(verify(&proof, (&bad_crs, &public_commit), &testcase.metadata).is_err());
+
+        let mut bad_crs = public_param.clone();
+        bad_crs.big_d += 1;
+        assert!(!bad_crs.is_usable());
+
+        let mut bad_crs = public_param;
+        bad_crs.n = 0;
+        bad_crs.g_lists = GroupElements::from_vec(Vec::new(), Vec::new());
+        assert!(!bad_crs.is_usable());
     }
 
     /// Test the `is_usable` method, that checks the correctness of the EC points in the proof
