@@ -1,9 +1,9 @@
 //! Stand-ins for git and crates.io, and shorthands to describe a situation in a test.
 
-use super::Error;
-use super::crate_registry::CrateRegistry;
-use super::git::Vcs;
-use super::workspace::ReleaseCrate;
+use super::super::Error;
+use super::super::crate_registry::CrateRegistry;
+use super::super::git::Vcs;
+use super::super::workspace::ReleaseCrate;
 use cargo_metadata::semver::Version;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
