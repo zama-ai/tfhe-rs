@@ -1,4 +1,5 @@
 use super::scalar_add::ScalarOverflowFlagSource;
+use super::CarryPropagation;
 use crate::core_crypto::prelude::{Cleartext, SignedNumeric, UnsignedNumeric};
 use crate::integer::block_decomposition::{BlockDecomposer, DecomposableInto};
 use crate::integer::ciphertext::IntegerRadixCiphertext;
@@ -137,14 +138,16 @@ impl ServerKey {
     {
         self.clean_inplace_for_default_op(lhs);
 
-        if self.is_eligible_for_parallel_single_carry_propagation(lhs.blocks.len()) {
-            self.unsigned_overflowing_scalar_sub_assign_parallelized_at_least_4_bits(lhs, scalar)
-        } else {
-            self.unsigned_overflowing_scalar_sub_assign_parallelized_sequential(lhs, scalar)
+        match self.carry_propagation() {
+            CarryPropagation::Grouped => self
+                .unsigned_overflowing_scalar_sub_assign_parallelized_at_least_4_bits(lhs, scalar),
+            CarryPropagation::Ripple1_1 => {
+                self.unsigned_overflowing_scalar_sub_assign_1_1(lhs, scalar)
+            }
         }
     }
 
-    fn unsigned_overflowing_scalar_sub_assign_parallelized_sequential<Scalar>(
+    fn unsigned_overflowing_scalar_sub_assign_1_1<Scalar>(
         &self,
         lhs: &mut RadixCiphertext,
         scalar: Scalar,

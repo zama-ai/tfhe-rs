@@ -1,3 +1,4 @@
+use super::CarryPropagation;
 use crate::core_crypto::commons::numeric::UnsignedInteger;
 use crate::integer::ciphertext::IntegerRadixCiphertext;
 use crate::integer::{BooleanBlock, RadixCiphertext, ServerKey, SignedRadixCiphertext};
@@ -5,12 +6,6 @@ use crate::shortint::ciphertext::Degree;
 use crate::shortint::Ciphertext;
 use rayon::prelude::*;
 
-#[derive(Copy, Clone, PartialEq, Eq, Debug)]
-pub(crate) enum CarryPropagationAlgorithm {
-    Sequential,
-    Parallel,
-    Automatic,
-}
 /// Possible output flag that the advanced_add_assign_with_carry family of
 /// functions can compute.
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -49,64 +44,6 @@ impl OutputFlag {
             Self::Carry
         }
     }
-}
-
-fn should_parallel_propagation_be_faster(
-    full_modulus: u64,
-    num_blocks: usize,
-    num_threads: usize,
-) -> bool {
-    const PARALLEL_LATENCY_PENALTY: usize = 1;
-    // However that penalty only kicks in when certain level of
-    // parallelism is used
-    let penalty_threshold = num_threads / 2;
-
-    // The unit of latency is a PBS
-    let compute_latency_of_one_layer = |num_blocks: usize, num_threads: usize| -> usize {
-        let latency = num_blocks.div_ceil(num_threads);
-        if num_blocks >= penalty_threshold {
-            latency * PARALLEL_LATENCY_PENALTY
-        } else {
-            latency
-        }
-    };
-
-    // Estimate the latency of the parallelized algorithm
-    // One pre-processing layer, one layer to compute what happens in each grouping,
-    // one final post processing layer
-    let mut parallel_expected_latency = 3 * compute_latency_of_one_layer(num_blocks, num_threads);
-
-    let grouping_size = full_modulus.ilog2();
-    let num_groups = num_blocks.div_ceil(grouping_size as usize);
-
-    let num_carry_to_resolve = num_groups.saturating_sub(1);
-
-    let sequential_depth = (num_carry_to_resolve.saturating_sub(1) as u32) / (grouping_size - 1);
-    let hillis_steel_depth = if num_carry_to_resolve == 0 {
-        0
-    } else {
-        num_carry_to_resolve.ceil_ilog2()
-    };
-
-    let parallel_algo_uses_sequential_to_resolve_grouping_carries =
-        sequential_depth <= hillis_steel_depth;
-
-    if parallel_algo_uses_sequential_to_resolve_grouping_carries {
-        parallel_expected_latency += sequential_depth as usize
-            * compute_latency_of_one_layer(grouping_size as usize, num_threads);
-    } else {
-        let max_depth = num_blocks.ceil_ilog2();
-        let mut space = 1;
-        for _ in 0..max_depth {
-            let num_block_at_iter = num_blocks - space;
-            let iter_latency = compute_latency_of_one_layer(num_block_at_iter, num_threads);
-            parallel_expected_latency += iter_latency;
-            space *= 2;
-        }
-    }
-
-    // the other algorithm has num_blocks latency
-    parallel_expected_latency < num_blocks
 }
 
 impl ServerKey {
@@ -310,26 +247,6 @@ impl ServerKey {
         (result, overflowed)
     }
 
-    pub(crate) fn is_eligible_for_parallel_single_carry_propagation(
-        &self,
-        num_blocks: usize,
-    ) -> bool {
-        // having 4-bits is a hard requirement
-        // as the parallel implementation uses a bivariate BPS where individual values need
-        // 2 bits
-        let total_modulus = self.key.message_modulus.0 * self.key.carry_modulus.0;
-        let has_enough_bits_per_block = total_modulus >= (1 << 4);
-        if !has_enough_bits_per_block {
-            return false;
-        }
-
-        should_parallel_propagation_be_faster(
-            self.message_modulus().0 * self.carry_modulus().0,
-            num_blocks,
-            rayon::current_num_threads(),
-        )
-    }
-
     /// Does lhs += (rhs + carry)
     pub fn add_assign_with_carry_parallelized<T>(
         &self,
@@ -346,7 +263,6 @@ impl ServerKey {
             rhs.blocks(),
             input_carry,
             OutputFlag::None,
-            CarryPropagationAlgorithm::Automatic,
         );
     }
 
@@ -367,20 +283,15 @@ impl ServerKey {
             rhs.blocks(),
             input_carry,
             OutputFlag::from_signedness(T::IS_SIGNED),
-            CarryPropagationAlgorithm::Automatic,
         )
         .expect("internal error, overflow computation was not returned as was requested")
     }
 
     /// Computes the result of `lhs += rhs + input_carry`
     ///
-    /// This will select what seems to be the best algorithm to propagate carries
-    /// (fully parallel vs sequential) by looking at the number of blocks and
-    /// number of threads.
-    ///
     /// - `lhs` and `rhs` must have the same `len()`, empty is allowed
     /// - `blocks of lhs` and `rhs` must all be without carry
-    /// - blocks must have at least one bit of message and one bit of carry
+    /// - parameters must be 1_1, or X_Y with X >= 2 and Y >= X, other parameters panic
     ///
     /// Returns `Some(...)` if requested_flag != ComputationFlags::None
     pub(crate) fn advanced_add_assign_with_carry_parallelized(
@@ -389,56 +300,27 @@ impl ServerKey {
         rhs: &[Ciphertext],
         input_carry: Option<&BooleanBlock>,
         requested_flag: OutputFlag,
-        mut algorithm: CarryPropagationAlgorithm,
     ) -> Option<BooleanBlock> {
-        // having 4-bits is a hard requirement
-        // So to protect against bad carry prop choice we do this check
-        let total_modulus = self.key.message_modulus.0 * self.key.carry_modulus.0;
-        let has_enough_bits_per_block = total_modulus >= (1 << 4);
-        if !has_enough_bits_per_block {
-            algorithm = CarryPropagationAlgorithm::Sequential;
-        }
-
-        if algorithm == CarryPropagationAlgorithm::Automatic {
-            if should_parallel_propagation_be_faster(
-                self.message_modulus().0 * self.carry_modulus().0,
-                lhs.len(),
-                rayon::current_num_threads(),
-            ) {
-                algorithm = CarryPropagationAlgorithm::Parallel;
-            } else {
-                algorithm = CarryPropagationAlgorithm::Sequential
+        match self.carry_propagation() {
+            CarryPropagation::Grouped => self.advanced_add_assign_with_carry_at_least_4_bits(
+                lhs,
+                rhs,
+                input_carry,
+                requested_flag,
+            ),
+            CarryPropagation::Ripple1_1 => {
+                self.advanced_add_assign_with_carry_1_1(lhs, rhs, input_carry, requested_flag)
             }
-        }
-        match algorithm {
-            CarryPropagationAlgorithm::Parallel => self
-                .advanced_add_assign_with_carry_at_least_4_bits(
-                    lhs,
-                    rhs,
-                    input_carry,
-                    requested_flag,
-                ),
-            CarryPropagationAlgorithm::Sequential => self
-                .advanced_add_assign_with_carry_sequential_parallelized(
-                    lhs,
-                    rhs,
-                    input_carry,
-                    requested_flag,
-                ),
-            CarryPropagationAlgorithm::Automatic => unreachable!(),
         }
     }
 
-    /// Computes the result of `lhs += rhs + input_carry`
+    /// Computes `lhs += rhs + input_carry`.
     ///
-    /// This uses the sequential algorithm to propagate the carries
-    ///
-    /// - `lhs` and `rhs` must have the same `len()`, empty is allowed
-    /// - `blocks of lhs` and `rhs` must all be without carry
-    /// - blocks must have at least one bit of message and one bit of carry
-    ///
-    /// Returns `Some(...)` if requested_flag != ComputationFlags::None
-    pub(crate) fn advanced_add_assign_with_carry_sequential_parallelized(
+    /// - The parameters must have one message bit and one carry bit.
+    /// - `lhs` and `rhs` must have the same number of blocks.
+    /// - All blocks of both operands must have empty carries.
+    /// - Each block sum must have enough noise budget for its incoming carry.
+    fn advanced_add_assign_with_carry_1_1(
         &self,
         lhs: &mut [Ciphertext],
         rhs: &[Ciphertext],
@@ -450,259 +332,61 @@ impl ServerKey {
             rhs.len(),
             "Both operands must have the same number of blocks"
         );
-
-        if lhs.is_empty() {
-            return if requested_flag == OutputFlag::None {
-                None
-            } else {
-                Some(self.create_trivial_boolean_block(false))
-            };
+        for (lhs_block, rhs_block) in lhs.iter_mut().zip(rhs) {
+            self.key.unchecked_add_assign(lhs_block, rhs_block);
         }
-
-        let carry =
-            input_carry.map_or_else(|| self.create_trivial_boolean_block(false), Clone::clone);
-
-        // 2_2, 3_3, 4_4
-        // If we have at least 2 bits and at least as much carries
-        //
-        // The num blocks == 1 + requested_flag == OverflowFlag will actually result in one more
-        // PBS of latency than num_blocks == 1 && requested_flag != OverflowFlag
-        //
-        // It happens because the computation of the overflow flag requires 2 steps,
-        // and we insert these two steps in parallel to normal carry propagation.
-        // The first step is done when processing the first block,
-        // the second step is done when processing the last block.
-        // So if the number of block is smaller than 2 then,
-        // the overflow computation adds additional layer of PBS.
-        if self.key.message_modulus.0 >= 4 && self.key.carry_modulus.0 >= self.key.message_modulus.0
-        {
-            self.advanced_add_assign_sequential_at_least_4_bits(
-                requested_flag,
-                lhs,
-                rhs,
-                carry,
-                input_carry,
-            )
-        } else if self.key.message_modulus.0 == 2
-            && self.key.carry_modulus.0 >= self.key.message_modulus.0
-        {
-            self.advanced_add_assign_sequential_at_least_2_bits(lhs, rhs, carry, requested_flag)
-        } else {
-            panic!(
-                "Invalid combo of message modulus ({}) and carry modulus ({}) \n\
-                This function requires the message modulus >= 2 and carry modulus >= message_modulus \n\
-                I.e. PARAM_MESSAGE_X_CARRY_Y where X >= 1 and Y >= X.",
-                self.key.message_modulus.0, self.key.carry_modulus.0
-            );
-        }
+        self.ripple_carry_propagate_1_1(lhs, input_carry, requested_flag)
     }
 
-    /// Computes lhs += (rhs + carry) using the sequential propagation of carries
-    ///
-    /// parameters of blocks must have 4 bits, parameters in the form X_Y where X >= 2 && Y >= X
-    fn advanced_add_assign_sequential_at_least_4_bits(
+    /// Each block must have room for its incoming carry in both degree and noise.
+    pub(super) fn ripple_carry_propagate_1_1(
         &self,
-        requested_flag: OutputFlag,
-        lhs: &mut [Ciphertext],
-        rhs: &[Ciphertext],
-        carry: BooleanBlock,
+        blocks: &mut [Ciphertext],
         input_carry: Option<&BooleanBlock>,
+        requested_flag: OutputFlag,
     ) -> Option<BooleanBlock> {
-        let mut carry = carry.0;
-
-        let mut overflow_flag = if requested_flag == OutputFlag::Overflow {
-            let mut block = self
-                .key
-                .unchecked_scalar_mul(lhs.last().as_ref().unwrap(), self.message_modulus().0 as u8);
-            self.key
-                .unchecked_add_assign(&mut block, rhs.last().as_ref().unwrap());
-            Some(block)
-        } else {
-            None
+        debug_assert_eq!((self.message_modulus().0, self.carry_modulus().0), (2, 2));
+        let Some((last, lower)) = blocks.split_last_mut() else {
+            return (requested_flag != OutputFlag::None)
+                .then(|| self.create_trivial_boolean_block(false));
         };
 
-        // Handle the first block
-        self.key.unchecked_add_assign(&mut lhs[0], &rhs[0]);
-        self.key.unchecked_add_assign(&mut lhs[0], &carry);
-
-        // To be able to use carry_extract_assign in it
-        carry.clone_from(&lhs[0]);
-        rayon::scope(|s| {
-            s.spawn(|_| {
-                self.key.message_extract_assign(&mut lhs[0]);
-            });
-
-            s.spawn(|_| {
-                self.key.carry_extract_assign(&mut carry);
-            });
-
-            if requested_flag == OutputFlag::Overflow {
-                s.spawn(|_| {
-                    // Computing the overflow flag requires an extra step for the first block
-
-                    let overflow_flag = overflow_flag.as_mut().unwrap();
-                    let num_bits_in_message = self.message_modulus().0.ilog2() as u64;
-                    let lut = self.key.generate_lookup_table(|lhs_rhs| {
-                        let lhs = lhs_rhs / self.message_modulus().0;
-                        let rhs = lhs_rhs % self.message_modulus().0;
-                        overflow_flag_preparation_lut(lhs, rhs, num_bits_in_message)
-                    });
-                    self.key.apply_lookup_table_assign(overflow_flag, &lut);
-                });
-            }
-        });
-
-        let num_blocks = lhs.len();
-
-        // We did the first block before, the last block is done after this if,
-        // so we need 3 blocks at least to enter this
-        if num_blocks >= 3 {
-            for (lhs_b, rhs_b) in lhs[1..num_blocks - 1]
-                .iter_mut()
-                .zip(rhs[1..num_blocks - 1].iter())
-            {
-                self.key.unchecked_add_assign(lhs_b, rhs_b);
-                self.key.unchecked_add_assign(lhs_b, &carry);
-
-                carry.clone_from(lhs_b);
-                rayon::join(
-                    || self.key.message_extract_assign(lhs_b),
-                    || self.key.carry_extract_assign(&mut carry),
-                );
-            }
-        }
-
-        if num_blocks >= 2 {
-            // Handle the last block
-            self.key
-                .unchecked_add_assign(&mut lhs[num_blocks - 1], &rhs[num_blocks - 1]);
-            self.key
-                .unchecked_add_assign(&mut lhs[num_blocks - 1], &carry);
-        }
-
-        if let Some(block) = overflow_flag.as_mut() {
-            if num_blocks == 1 && input_carry.is_some() {
-                self.key
-                    .unchecked_add_assign(block, input_carry.map(|b| &b.0).unwrap());
-            } else if num_blocks > 1 {
-                self.key.unchecked_add_assign(block, &carry);
-            }
-        }
-
-        // Note that here when num_blocks == 1 && requested_flag != Overflow nothing
-        // will actually be spawned.
-        rayon::scope(|s| {
-            if num_blocks >= 2 {
-                // To be able to use carry_extract_assign in it
-                carry.clone_from(&lhs[num_blocks - 1]);
-
-                // These would already have been done when the first block was processed
-                s.spawn(|_| {
-                    self.key.message_extract_assign(&mut lhs[num_blocks - 1]);
-                });
-
-                s.spawn(|_| {
-                    self.key.carry_extract_assign(&mut carry);
-                });
-            }
-
-            if requested_flag == OutputFlag::Overflow {
-                s.spawn(|_| {
-                    let overflow_flag_block = overflow_flag.as_mut().unwrap();
-                    // Computing the overflow flag requires and extra step for the first block
-                    let overflow_flag_lut = self.key.generate_lookup_table(|block| {
-                        let input_carry = block & 1;
-                        let does_overflow_if_carry_is_1 = (block >> 3) & 1;
-                        let does_overflow_if_carry_is_0 = (block >> 2) & 1;
-                        if input_carry == 1 {
-                            does_overflow_if_carry_is_1
-                        } else {
-                            does_overflow_if_carry_is_0
-                        }
-                    });
-
-                    self.key
-                        .apply_lookup_table_assign(overflow_flag_block, &overflow_flag_lut);
-                });
-            }
-        });
-
-        match requested_flag {
-            OutputFlag::None => None,
-            OutputFlag::Overflow => {
-                assert!(
-                    overflow_flag.is_some(),
-                    "internal error, overflow_flag should exist"
-                );
-                overflow_flag.map(BooleanBlock::new_unchecked)
-            }
-            OutputFlag::Carry => {
-                carry.degree = Degree::new(1);
-                Some(BooleanBlock::new_unchecked(carry))
-            }
-        }
-    }
-
-    /// Computes lhs += (rhs + carry) using the sequential propagation of carries
-    ///
-    /// parameters of blocks must have 2 bits, parameters in the form X_Y where X >= 1 && Y >= X
-    // so 1_X parameters
-    //
-    // Same idea as other algorithms, however since we have 1 bit per block
-    // we do not have to resolve any inner propagation but it adds one more
-    // sequential PBS when we are interested in the OverflowFlag
-    fn advanced_add_assign_sequential_at_least_2_bits(
-        &self,
-        lhs: &mut [Ciphertext],
-        rhs: &[Ciphertext],
-        carry: BooleanBlock,
-        requested_flag: OutputFlag,
-    ) -> Option<BooleanBlock> {
-        let mut carry = carry.0;
-
-        fn block_add_assign_returning_carry(
-            sks: &ServerKey,
-            lhs: &mut Ciphertext,
-            rhs: &Ciphertext,
-            carry: &Ciphertext,
-        ) -> Ciphertext {
-            sks.key.unchecked_add_assign(lhs, rhs);
-            sks.key.unchecked_add_assign(lhs, carry);
-            let (carry, message) = rayon::join(
-                || sks.key.carry_extract(lhs),
-                || sks.key.message_extract(lhs),
+        let mut carry = input_carry.map_or_else(|| self.key.create_trivial(0), |b| b.0.clone());
+        let add_carry = |block: &mut Ciphertext, carry: &Ciphertext| {
+            assert!(self
+                .key
+                .is_add_possible(block.noise_degree(), carry.noise_degree())
+                .is_ok());
+            self.key.unchecked_add_assign(block, carry);
+        };
+        for block in lower {
+            add_carry(block, &carry);
+            (carry, *block) = rayon::join(
+                || self.key.carry_extract(block),
+                || self.key.message_extract(block),
             );
-
-            *lhs = message;
-
-            carry
-        }
-        let num_blocks = lhs.len();
-        for (lhs_b, rhs_b) in lhs[..num_blocks - 1]
-            .iter_mut()
-            .zip(rhs[..num_blocks - 1].iter())
-        {
-            carry = block_add_assign_returning_carry(self, lhs_b, rhs_b, &carry);
         }
 
-        let mut output_carry = block_add_assign_returning_carry(
-            self,
-            &mut lhs[num_blocks - 1],
-            &rhs[num_blocks - 1],
-            &carry,
+        add_carry(last, &carry);
+        let (message, flag) = rayon::join(
+            || self.key.message_extract(last),
+            || match requested_flag {
+                OutputFlag::None => None,
+                OutputFlag::Carry => {
+                    let mut carry_out = self.key.carry_extract(last);
+                    carry_out.degree = Degree::new(1);
+                    Some(BooleanBlock::new_unchecked(carry_out))
+                }
+                OutputFlag::Overflow => {
+                    let carry_out = self.key.carry_extract(last);
+                    Some(BooleanBlock::new_unchecked(
+                        self.key.not_equal(&carry_out, &carry),
+                    ))
+                }
+            },
         );
-
-        match requested_flag {
-            OutputFlag::None => None,
-            OutputFlag::Overflow => {
-                let overflowed = self.key.not_equal(&output_carry, &carry);
-                Some(BooleanBlock::new_unchecked(overflowed))
-            }
-            OutputFlag::Carry => {
-                output_carry.degree = Degree::new(1);
-                Some(BooleanBlock::new_unchecked(output_carry))
-            }
-        }
+        *last = message;
+        flag
     }
 
     /// Does lhs += (rhs + carry)
@@ -712,6 +396,8 @@ impl ServerKey {
     ///
     /// - Parameters must have at least 2 bits of message, 2 bits of carry
     /// - blocks of lhs and rhs must be clean (no carries)
+    /// - Each operand block must have at most nominal noise.
+    /// - The input carry, if present, must have at most nominal noise.
     /// - lhs and rhs must have the same length
     pub(crate) fn advanced_add_assign_with_carry_at_least_4_bits(
         &self,
@@ -1405,7 +1091,7 @@ fn overflow_flag_preparation_lut(
 
 #[cfg(test)]
 mod tests {
-    use super::{should_parallel_propagation_be_faster, OutputFlag, PropagationFlag};
+    use super::{OutputFlag, PropagationFlag};
     use crate::integer::gen_keys_radix;
     use crate::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128;
 
@@ -1426,6 +1112,37 @@ mod tests {
     }
 
     #[test]
+    fn test_ripple_add_single_bit_flags_with_input_carry() {
+        use crate::shortint::parameters::test_params::TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128;
+
+        let (_, sks) = gen_keys_radix(TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128, 1);
+        for lhs in 0..=1 {
+            for rhs in 0..=1 {
+                for carry_in in [false, true] {
+                    let sum = lhs + rhs + u64::from(carry_in);
+                    let carry_out = sum >= 2;
+                    for (flag, expected) in [
+                        (OutputFlag::Carry, carry_out),
+                        (OutputFlag::Overflow, carry_in != carry_out),
+                    ] {
+                        let mut blocks = [sks.key.create_trivial(lhs)];
+                        let result = sks
+                            .advanced_add_assign_with_carry_parallelized(
+                                &mut blocks,
+                                &[sks.key.create_trivial(rhs)],
+                                Some(&sks.create_trivial_boolean_block(carry_in)),
+                                flag,
+                            )
+                            .unwrap();
+                        assert_eq!(blocks[0].decrypt_trivial().unwrap(), sum % 2);
+                        assert_eq!(result.decrypt_trivial().unwrap(), expected);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn test_grouped_add_single_block_signed_overflow_with_input_carry() {
         let (_, sks) = gen_keys_radix(PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128, 1);
         let rhs = [sks.key.create_trivial(0)];
@@ -1442,120 +1159,6 @@ mod tests {
                 .unwrap();
             assert_eq!(lhs[0].decrypt_trivial().unwrap(), 1 + u64::from(carry));
             assert_eq!(overflow.decrypt_trivial().unwrap(), carry);
-        }
-    }
-
-    #[test]
-    fn test_propagation_choice() {
-        struct ExpectedChoices {
-            num_threads: usize,
-            bit_sizes: Vec<(usize, bool)>,
-        }
-
-        // These cases have been tested in real conditions by running benchmarks for
-        // add_parallelized with `RAYON_NUM_THREADS`
-        let cases = [
-            ExpectedChoices {
-                num_threads: 2,
-                bit_sizes: vec![
-                    (2, false),
-                    (4, false),
-                    (8, false),
-                    (16, false),
-                    (32, false),
-                    (64, false),
-                    (128, false),
-                    (256, false),
-                    (512, false),
-                ],
-            },
-            ExpectedChoices {
-                num_threads: 4,
-                bit_sizes: vec![
-                    (2, false),
-                    (4, false),
-                    (8, true),
-                    (16, true),
-                    (32, true),
-                    (64, true),
-                    (128, true),
-                    (256, false),
-                    (512, false),
-                ],
-            },
-            ExpectedChoices {
-                num_threads: 8,
-                bit_sizes: vec![
-                    (2, false),
-                    (4, false),
-                    (8, true),
-                    (16, true),
-                    (32, true),
-                    (64, true),
-                    (128, true),
-                    (256, false),
-                    (512, false),
-                ],
-            },
-            ExpectedChoices {
-                num_threads: 12,
-                bit_sizes: vec![
-                    (2, false),
-                    (4, false),
-                    (8, true),
-                    (16, true),
-                    (32, true),
-                    (64, true),
-                    (128, true),
-                    (256, true),
-                    (512, true),
-                ],
-            },
-            ExpectedChoices {
-                num_threads: 128,
-                bit_sizes: vec![
-                    (2, false),
-                    (4, false),
-                    (8, true),
-                    (16, true),
-                    (32, true),
-                    (64, true),
-                    (128, true),
-                    (256, true),
-                    (512, true),
-                ],
-            },
-        ];
-
-        const FULL_MODULUS: u64 = 32; // This is 2_2 parameters
-
-        fn bool_to_algo_name(parallel_chosen: bool) -> &'static str {
-            if parallel_chosen {
-                "parallel"
-            } else {
-                "sequential"
-            }
-        }
-
-        for case in cases {
-            for (bit_size, expect_parallel) in case.bit_sizes {
-                let num_blocks = bit_size / 2;
-                let chose_parallel = should_parallel_propagation_be_faster(
-                    FULL_MODULUS,
-                    num_blocks,
-                    case.num_threads,
-                );
-                assert_eq!(
-                    chose_parallel,
-                    expect_parallel,
-                    "Wrong propagation algorithm chosen for {bit_size} bits ({num_blocks} blocks) and {} threads\n\
-                        Expected '{}' but '{}' was chosen\
-                    ",
-                    case.num_threads,
-                    bool_to_algo_name(expect_parallel),
-                    bool_to_algo_name(chose_parallel)
-                );
-            }
         }
     }
 }
