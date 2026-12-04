@@ -1,10 +1,16 @@
 use crate::integer::keycache::KEY_CACHE;
+use crate::integer::server_key::radix_parallel::test_harness::{
+    default_scalar_fixed_cases, ExecuteOn, OpCost, TestBuilder, TestContext, TestScalar,
+};
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
-use crate::integer::server_key::radix_parallel::tests_signed::{signed_mul_under_modulus, NB_CTXT};
+use crate::integer::server_key::radix_parallel::tests_signed::{
+    narrow_scalar_cases, signed_mul_under_modulus, NB_CTXT,
+};
 use crate::integer::server_key::radix_parallel::tests_unsigned::{
-    nb_tests_for_params, CpuFunctionExecutor,
+    narrow_scalar_input_sizes, nb_tests_for_params, CpuFunctionExecutor,
 };
 use crate::integer::tests::create_parameterized_test;
+use crate::integer::tests::int::Int;
 use crate::integer::{RadixClientKey, ServerKey, SignedRadixCiphertext};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
@@ -13,6 +19,8 @@ use std::sync::Arc;
 
 create_parameterized_test!(integer_signed_unchecked_scalar_mul);
 create_parameterized_test!(integer_signed_unchecked_scalar_mul_corner_cases);
+create_parameterized_test!(integer_signed_default_scalar_mul);
+create_parameterized_test!(integer_signed_default_scalar_mul_narrow_i8);
 
 fn integer_signed_unchecked_scalar_mul<P>(param: P)
 where
@@ -28,6 +36,57 @@ where
 {
     let executor = CpuFunctionExecutor::new(&ServerKey::unchecked_scalar_mul_parallelized);
     signed_unchecked_scalar_mul_corner_cases_test(param, executor);
+}
+
+fn integer_signed_default_scalar_mul<P>(param: P)
+where
+    P: Into<TestParameters>,
+{
+    let ctx = TestContext::from_env(param);
+    let mut executor =
+        CpuFunctionExecutor::new(&ServerKey::scalar_mul_parallelized::<SignedRadixCiphertext, i64>);
+    executor.setup_with_server_key(ctx.server_key());
+    signed_default_scalar_mul_test(&ctx, executor);
+}
+
+pub(crate) fn signed_default_scalar_mul_test<E>(ctx: &TestContext, executor: E)
+where
+    E: ExecuteOn<(SignedRadixCiphertext, i64), SignedRadixCiphertext>,
+{
+    TestBuilder::new(ctx)
+        .cost(OpCost::Quadratic)
+        .fixed_cases(default_scalar_fixed_cases::<i64>)
+        .execute(executor, |(lhs, rhs): (Int, TestScalar<i64>)| {
+            // The scalar is taken as its two's complement bits on the radix width
+            lhs.wrapping_mul(rhs.cast(lhs.bits()))
+        });
+}
+
+fn integer_signed_default_scalar_mul_narrow_i8<P>(param: P)
+where
+    P: Into<TestParameters>,
+{
+    let ctx = TestContext::from_env(param);
+    let mut executor =
+        CpuFunctionExecutor::new(&ServerKey::scalar_mul_parallelized::<SignedRadixCiphertext, i8>);
+    executor.setup_with_server_key(ctx.server_key());
+    narrow_scalar_scalar_mul_test(&ctx, executor);
+}
+
+/// Only the cases a scalar narrower than the radix adds, see [`narrow_scalar_cases`].
+pub(crate) fn narrow_scalar_scalar_mul_test<E>(ctx: &TestContext, executor: E)
+where
+    E: ExecuteOn<(SignedRadixCiphertext, i8), SignedRadixCiphertext>,
+{
+    TestBuilder::new(ctx)
+        .input_sizes(narrow_scalar_input_sizes(ctx))
+        // Only fixed_cases: signed_default_scalar_mul_test already draws random inputs, this test
+        // only adds the edges of a scalar narrower than the radix
+        .fixed_cases_only()
+        .fixed_cases(narrow_scalar_cases)
+        .execute(executor, |(lhs, rhs): (Int, TestScalar<i8>)| {
+            lhs.wrapping_mul(rhs.cast(lhs.bits()))
+        });
 }
 
 pub(crate) fn signed_unchecked_scalar_mul_test<P, T>(param: P, mut executor: T)

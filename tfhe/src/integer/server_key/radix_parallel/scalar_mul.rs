@@ -40,8 +40,10 @@ impl ServerKey {
 
         let num_blocks = lhs.blocks().len();
         let msg_bits = self.key.message_modulus.0.ilog2() as usize;
+        let num_ciphertext_bits = msg_bits * num_blocks;
 
-        let scalar_bits = BlockDecomposer::with_early_stop_at_zero(scalar, 1)
+        // This will correctly sign extend if needed
+        let scalar_bits = BlockDecomposer::with_block_count(scalar, 1, num_ciphertext_bits)
             .iter_as::<u8>()
             .collect::<Vec<_>>();
 
@@ -68,11 +70,9 @@ impl ServerKey {
             })
             .collect::<Vec<_>>();
 
-        let num_ciphertext_bits = msg_bits * num_blocks;
         let all_shifted_lhs = scalar_bits
             .iter()
             .enumerate()
-            .take(num_ciphertext_bits) // shift beyond that are technically resulting in 0s
             .filter(|(_, &rhs_bit)| rhs_bit == 1)
             .map(|(i, _)| self.blockshift(&preshifted_lhs[i % msg_bits], i / msg_bits))
             .collect::<Vec<_>>();
@@ -133,9 +133,7 @@ impl ServerKey {
         T: IntegerRadixCiphertext,
         Scalar: ScalarMultiplier + DecomposableInto<u8>,
     {
-        if !lhs.block_carries_are_empty() {
-            self.full_propagate_parallelized(lhs);
-        }
+        self.clean_inplace_for_default_op(lhs);
 
         self.unchecked_scalar_mul_assign_parallelized(lhs, scalar);
     }
