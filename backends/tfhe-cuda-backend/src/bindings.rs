@@ -1493,6 +1493,7 @@ unsafe extern "C" {
         ksk_params: CudaLweKeyswitchKeyParamsFFI,
         num_radix_blocks: u32,
         num_original_blocks: u32,
+        pack_by_pairs: bool,
         message_modulus: u32,
         carry_modulus: u32,
         allocate_gpu_memory: bool,

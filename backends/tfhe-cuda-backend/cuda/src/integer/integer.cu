@@ -274,12 +274,14 @@ uint64_t scratch_cuda_apply_noise_squashing_mem(
     CudaStreamsFFI streams, int_radix_params params,
     int_noise_squashing_lut<uint64_t> **mem_ptr, uint32_t glwe_dimension,
     uint32_t polynomial_size, uint32_t num_radix_blocks,
-    uint32_t original_num_blocks, bool allocate_gpu_memory) {
+    uint32_t original_num_blocks, bool pack_by_pairs,
+    bool allocate_gpu_memory) {
   PUSH_RANGE("scratch noise squashing")
   uint64_t size_tracker = 0;
   *mem_ptr = new int_noise_squashing_lut<uint64_t>(
       CudaStreams(streams), params, glwe_dimension, polynomial_size,
-      num_radix_blocks, original_num_blocks, allocate_gpu_memory, size_tracker);
+      num_radix_blocks, original_num_blocks, pack_by_pairs, allocate_gpu_memory,
+      size_tracker);
   POP_RANGE()
   return size_tracker;
 }
@@ -288,7 +290,7 @@ uint64_t scratch_cuda_apply_noise_squashing_async(
     CudaStreamsFFI streams, int8_t **mem_ptr,
     CudaLweBootstrapKeyParamsFFI bsk_params, uint32_t input_glwe_dimension,
     uint32_t input_polynomial_size, CudaLweKeyswitchKeyParamsFFI ksk_params,
-    uint32_t num_radix_blocks, uint32_t num_original_blocks,
+    uint32_t num_radix_blocks, uint32_t num_original_blocks, bool pack_by_pairs,
     uint32_t message_modulus, uint32_t carry_modulus,
     bool allocate_gpu_memory) {
   int_radix_params params(bsk_params, ksk_params, message_modulus,
@@ -297,7 +299,7 @@ uint64_t scratch_cuda_apply_noise_squashing_async(
   return scratch_cuda_apply_noise_squashing_mem(
       streams, params, (int_noise_squashing_lut<uint64_t> **)mem_ptr,
       input_glwe_dimension, input_polynomial_size, num_radix_blocks,
-      num_original_blocks, allocate_gpu_memory);
+      num_original_blocks, pack_by_pairs, allocate_gpu_memory);
 }
 
 void cuda_apply_noise_squashing_async(

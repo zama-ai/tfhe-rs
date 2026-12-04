@@ -20,10 +20,26 @@
 #[cfg(test)]
 mod test;
 
+use std::num::NonZeroUsize;
+use std::slice;
+
+use crate::core_crypto::gpu::lwe_ciphertext_list::CudaLweCiphertextList;
 use crate::core_crypto::gpu::vec::GpuIndex;
 use crate::core_crypto::gpu::CudaStreams;
+use crate::core_crypto::prelude::{CiphertextModulus, LweCiphertextCount, LweDimension};
+use crate::integer::ciphertext::DataKind;
+use crate::integer::gpu::ciphertext::compressed_ciphertext_list::CudaCompressedCiphertextList;
 use crate::integer::gpu::ciphertext::info::CudaRadixCiphertextInfo;
-use crate::integer::gpu::ciphertext::{CudaIntegerRadixCiphertext, CudaUnsignedRadixCiphertext};
+use crate::integer::gpu::ciphertext::squashed_noise::CudaSquashedNoiseRadixCiphertext;
+use crate::integer::gpu::ciphertext::{
+    CudaCompressedSquashedNoiseCiphertextList, CudaIntegerRadixCiphertext,
+    CudaUnsignedRadixCiphertext,
+};
+use crate::integer::gpu::list_compression::server_keys::{
+    CudaCompressionKey, CudaDecompressionKey, CudaNoiseSquashingCompressionKey,
+    CudaPackedGlweCiphertextList,
+};
+use crate::integer::gpu::noise_squashing::keys::CudaNoiseSquashingKey;
 use crate::integer::gpu::transciphering::{
     get_apply_keystream_size_on_gpu, CudaFheKeyStream, CudaIntegerTranscipherer,
     CudaTranscipheringServerKey,
@@ -32,8 +48,10 @@ use crate::integer::gpu::CudaServerKey;
 use crate::integer::RadixCiphertext;
 use crate::shortint::oprf::OprfSeed;
 use crate::transciphering::{
-    FheKeyStreamError, InsufficientKeystream, KeyStreamLayout, MaskGenerationError,
-    OneTimePadFheSecretMask, StreamCipherKind, StreamCiphertext, TranscipherError,
+    packed_squashed_layout, CompressedOneTimePadFheSecretMask,
+    CompressedSquashedNoiseOneTimePadFheSecretMask, FheKeyStreamError, InsufficientKeystream,
+    KeyStreamLayout, MaskGenerationError, OneTimePadFheSecretMask,
+    SquashedNoiseOneTimePadFheSecretMask, StreamCipherKind, StreamCiphertext, TranscipherError,
     TranscipheringOutputLayout,
 };
 
@@ -45,6 +63,28 @@ pub struct CudaOneTimePadFheSecretMask {
 }
 
 impl CudaOneTimePadFheSecretMask {
+    /// Same checks as [OneTimePadFheSecretMask::try_new], on the degree and noise level of each
+    /// block
+    pub fn try_new(
+        secret_mask: CudaUnsignedRadixCiphertext,
+        layout: KeyStreamLayout,
+    ) -> crate::Result<Self> {
+        OneTimePadFheSecretMask::check_ciphertexts(
+            secret_mask
+                .as_ref()
+                .info
+                .blocks
+                .iter()
+                .map(|block| (block.degree, block.noise_level)),
+            &layout,
+        )?;
+
+        Ok(Self {
+            secret_mask,
+            layout,
+        })
+    }
+
     /// Same bits as [OneTimePadFheSecretMask::new_random] for the same seed and key material. The
     /// mask sent to the KMS and the one used for transciphering may come from different
     /// devices.
@@ -176,10 +216,296 @@ impl CudaOneTimePadFheSecretMask {
         }
     }
 
+    /// Same list as [OneTimePadFheSecretMask::compress], built on GPU. The result is the CPU type,
+    /// since it is what gets stored. A mask compressed on one device can then be decompressed on
+    /// the other.
+    pub fn compress(
+        &self,
+        comp_key: &CudaCompressionKey,
+        streams: &CudaStreams,
+    ) -> crate::Result<CompressedOneTimePadFheSecretMask> {
+        let blocks = self.secret_mask.as_ref();
+        // As on CPU, an empty mask is compressed into an empty list without any check
+        let ciphertexts = match blocks.info.blocks.first() {
+            Some(first) => {
+                OneTimePadFheSecretMask::check_compressible(
+                    &self.layout,
+                    first.message_modulus,
+                    first.carry_modulus,
+                )?;
+                slice::from_ref(blocks)
+            }
+            None => &[],
+        };
+
+        let packed_list = comp_key.compress_ciphertexts_into_list(ciphertexts, streams);
+        let list = CudaCompressedCiphertextList {
+            packed_list,
+            info: Vec::new(),
+        }
+        .to_compressed_ciphertext_list(streams)?
+        .packed_list;
+
+        Ok(CompressedOneTimePadFheSecretMask::from_compressed_list(
+            list,
+            self.layout.clone(),
+        ))
+    }
+
+    /// GPU memory used by [Self::compress], in bytes
+    pub fn get_compress_size_on_gpu(
+        &self,
+        comp_key: &CudaCompressionKey,
+        streams: &CudaStreams,
+    ) -> u64 {
+        let blocks = self.secret_mask.as_ref();
+        let Some(first) = blocks.info.blocks.first() else {
+            return 0;
+        };
+        comp_key.get_compression_size_on_gpu(
+            blocks.d_blocks.lwe_ciphertext_count().0 as u32,
+            blocks.d_blocks.lwe_dimension(),
+            first.message_modulus,
+            first.carry_modulus,
+            streams,
+        )
+    }
+
+    /// GPU counterpart of [CompressedOneTimePadFheSecretMask::decompress]. All the mask
+    /// ciphertexts are decompressed in one call to the backend.
+    pub fn decompress(
+        compressed: &CompressedOneTimePadFheSecretMask,
+        decomp_key: &CudaDecompressionKey,
+        streams: &CudaStreams,
+    ) -> crate::Result<Self> {
+        let packed_list = CudaPackedGlweCiphertextList::try_from_compressed_ciphertext_list(
+            compressed.compressed_list(),
+            streams,
+        )?;
+
+        let secret_mask = match NonZeroUsize::new(packed_list.bodies_count()) {
+            Some(ct_count) => CudaUnsignedRadixCiphertext {
+                ciphertext: decomp_key.unpack(
+                    &packed_list,
+                    DataKind::Unsigned(ct_count),
+                    0,
+                    ct_count.get() - 1,
+                    streams,
+                )?,
+            },
+            // The backend cannot decompress an empty list
+            None => CudaUnsignedRadixCiphertext::new(
+                CudaLweCiphertextList::new(
+                    decomp_key.blind_rotate_key.output_lwe_dimension(),
+                    LweCiphertextCount(0),
+                    decomp_key.ciphertext_modulus,
+                    streams,
+                ),
+                CudaRadixCiphertextInfo { blocks: Vec::new() },
+            ),
+        };
+
+        Self::try_new(secret_mask, compressed.layout().clone())
+    }
+
+    /// GPU memory used by [Self::decompress], in bytes. The compressed list is copied to the GPU
+    /// and stays there while its ciphertexts are decompressed.
+    pub fn get_decompress_size_on_gpu(
+        compressed: &CompressedOneTimePadFheSecretMask,
+        decomp_key: &CudaDecompressionKey,
+        streams: &CudaStreams,
+    ) -> u64 {
+        let list = compressed.compressed_list();
+        let copy_len: usize = list
+            .modulus_switched_glwe_ciphertext_list
+            .iter()
+            .map(|glwe| glwe.packed_integers().packed_coeffs().len())
+            .sum();
+
+        (copy_len * std::mem::size_of::<u64>()) as u64
+            + decomp_key.get_cpu_list_unpack_size_on_gpu(list, 0..list.len(), streams)
+    }
+
+    /// GPU counterpart of [OneTimePadFheSecretMask::squash_noise], first step towards the KMS.
+    /// Same choice as on CPU, a mask that uses the message space is packed by pairs when the
+    /// parameters allow it, any other mask is squashed block by block.
+    pub fn squash_noise(
+        &self,
+        nsk: &CudaNoiseSquashingKey,
+        sks: &CudaServerKey,
+        streams: &CudaStreams,
+    ) -> crate::Result<CudaSquashedNoiseOneTimePadFheSecretMask> {
+        let blocks = self.secret_mask.as_ref();
+        let ct_count = blocks.d_blocks.lwe_ciphertext_count().0;
+        let packed_layout = self.packed_squashed_layout(sks);
+
+        if let Some(layout) = &packed_layout {
+            if !ct_count.is_multiple_of(2) {
+                return Err(crate::error!(
+                    "This mask is squashed by pairs of ciphertexts, so it must hold a multiple of \
+                    {} bits (got {})",
+                    layout.bits_per_ct(),
+                    self.bit_count(),
+                ));
+            }
+        }
+
+        let secret_mask = if ct_count == 0 {
+            empty_squashed_blocks(streams)
+        } else if packed_layout.is_some() {
+            nsk.checked_squash_ciphertext_noise(blocks, sks, streams)?
+        } else {
+            nsk.checked_squash_ciphertext_noise_without_packing(blocks, sks, streams)?
+        };
+
+        Ok(CudaSquashedNoiseOneTimePadFheSecretMask {
+            secret_mask,
+            layout: packed_layout.unwrap_or_else(|| self.layout.clone()),
+        })
+    }
+
+    /// GPU memory used by [Self::squash_noise], in bytes
+    pub fn get_squash_noise_size_on_gpu(
+        &self,
+        nsk: &CudaNoiseSquashingKey,
+        sks: &CudaServerKey,
+        streams: &CudaStreams,
+    ) -> u64 {
+        let ct_count = self.secret_mask.as_ref().d_blocks.lwe_ciphertext_count().0;
+        if ct_count == 0 {
+            0
+        } else if self.packed_squashed_layout(sks).is_some() {
+            nsk.get_squash_ciphertext_noise_size_on_gpu(sks, ct_count, streams)
+        } else {
+            nsk.get_squash_ciphertext_noise_without_packing_size_on_gpu(sks, ct_count, streams)
+        }
+    }
+
+    /// Layout of the squashed mask when its ciphertexts are packed by pairs, None when they are
+    /// squashed one by one
+    fn packed_squashed_layout(&self, sks: &CudaServerKey) -> Option<KeyStreamLayout> {
+        packed_squashed_layout(
+            &self.layout,
+            sks.message_modulus,
+            sks.carry_modulus,
+            sks.max_noise_level,
+        )
+    }
+
     /// Number of input bits this mask can encrypt
     fn bit_count(&self) -> u64 {
         let ct_count = self.secret_mask.as_ref().d_blocks.lwe_ciphertext_count().0;
         u64::try_from(ct_count).unwrap() * u64::from(self.layout.bits_per_ct().get())
+    }
+}
+
+/// Squashed blocks of a mask without ciphertext. The backend cannot squash an empty list, and a
+/// mask squashed on CPU has no ciphertext to take the LWE size from. Nothing reads this size in
+/// an empty list.
+fn empty_squashed_blocks(streams: &CudaStreams) -> CudaSquashedNoiseRadixCiphertext {
+    CudaSquashedNoiseRadixCiphertext {
+        packed_d_blocks: CudaLweCiphertextList::new(
+            LweDimension(0),
+            LweCiphertextCount(0),
+            CiphertextModulus::new_native(),
+            streams,
+        ),
+        info: CudaRadixCiphertextInfo { blocks: Vec::new() },
+        original_block_count: 0,
+    }
+}
+
+/// GPU counterpart of [SquashedNoiseOneTimePadFheSecretMask]. The radix is only a container, its
+/// blocks are the squashed mask ciphertexts, with the layout chosen by
+/// [CudaOneTimePadFheSecretMask::squash_noise].
+pub struct CudaSquashedNoiseOneTimePadFheSecretMask {
+    secret_mask: CudaSquashedNoiseRadixCiphertext,
+    layout: KeyStreamLayout,
+}
+
+impl CudaSquashedNoiseOneTimePadFheSecretMask {
+    /// For a mask squashed on CPU and compressed with a key on GPU
+    pub fn from_cpu(mask: &SquashedNoiseOneTimePadFheSecretMask, streams: &CudaStreams) -> Self {
+        let blocks = mask.ciphertexts();
+        let secret_mask = if blocks.is_empty() {
+            empty_squashed_blocks(streams)
+        } else {
+            CudaSquashedNoiseRadixCiphertext::from_cpu_blocks(blocks, streams)
+        };
+
+        Self {
+            secret_mask,
+            layout: mask.layout().clone(),
+        }
+    }
+
+    pub fn gpu_indexes(&self) -> &[GpuIndex] {
+        self.secret_mask.gpu_indexes()
+    }
+
+    pub fn duplicate(&self, streams: &CudaStreams) -> Self {
+        Self {
+            secret_mask: self.secret_mask.duplicate(streams),
+            layout: self.layout.clone(),
+        }
+    }
+
+    /// For decryption, which only exists on CPU
+    pub fn to_cpu(&self, streams: &CudaStreams) -> SquashedNoiseOneTimePadFheSecretMask {
+        let blocks = self
+            .secret_mask
+            .to_squashed_noise_radix_ciphertext(streams)
+            .packed_blocks;
+        SquashedNoiseOneTimePadFheSecretMask::from_squashed_ciphertexts(blocks, self.layout.clone())
+    }
+
+    /// Same list as [SquashedNoiseOneTimePadFheSecretMask::compress], built on GPU. The result is
+    /// the CPU type, since it is what the KMS receives.
+    pub fn compress(
+        &self,
+        comp_key: &CudaNoiseSquashingCompressionKey,
+        streams: &CudaStreams,
+    ) -> crate::Result<CompressedSquashedNoiseOneTimePadFheSecretMask> {
+        // As on CPU, an empty mask is compressed into an empty list
+        let ciphertexts = if self.secret_mask.info.blocks.is_empty() {
+            &[]
+        } else {
+            slice::from_ref(&self.secret_mask)
+        };
+        let packed_list =
+            comp_key.compress_noise_squashed_ciphertexts_into_list(ciphertexts, streams);
+        let list = CudaCompressedSquashedNoiseCiphertextList {
+            packed_list,
+            info: Vec::new(),
+        }
+        .to_compressed_squashed_noise_ciphertext_list(streams)?
+        .list;
+
+        Ok(
+            CompressedSquashedNoiseOneTimePadFheSecretMask::from_compressed_list(
+                list,
+                self.layout.clone(),
+            ),
+        )
+    }
+
+    /// GPU memory used by [Self::compress], in bytes
+    pub fn get_compress_size_on_gpu(
+        &self,
+        comp_key: &CudaNoiseSquashingCompressionKey,
+        streams: &CudaStreams,
+    ) -> u64 {
+        let blocks = &self.secret_mask;
+        let Some(first) = blocks.info.blocks.first() else {
+            return 0;
+        };
+        comp_key.get_compression_size_on_gpu(
+            blocks.packed_d_blocks.lwe_ciphertext_count().0 as u32,
+            blocks.packed_d_blocks.ciphertext_modulus(),
+            first.message_modulus,
+            first.carry_modulus,
+            streams,
+        )
     }
 }
 

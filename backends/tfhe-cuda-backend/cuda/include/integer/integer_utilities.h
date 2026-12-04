@@ -1695,18 +1695,21 @@ struct int_noise_squashing_lut
 
   std::vector<InputTorus *> lwe_aligned_scatter_vec;
   std::vector<__uint128_t *> lwe_aligned_gather_vec;
+  /// Each PBS takes two input blocks packed in one if true, one block if false
+  bool pack_by_pairs;
   // noise squashing constructor
   int_noise_squashing_lut(CudaStreams streams, int_radix_params params,
                           uint32_t input_glwe_dimension,
                           uint32_t input_polynomial_size,
                           uint32_t num_radix_blocks,
-                          uint32_t original_num_blocks,
+                          uint32_t original_num_blocks, bool pack_by_pairs,
                           bool allocate_gpu_memory, uint64_t &size_tracker)
 
       : int_radix_lut_custom_input_output<InputTorus, __uint128_t>(
             streams, input_glwe_dimension * input_polynomial_size, params, 1,
             num_radix_blocks, original_num_blocks, allocate_gpu_memory,
-            size_tracker) {
+            size_tracker),
+        pack_by_pairs(pack_by_pairs) {
 
     // lut for the squashing
     auto f_squash = [](__uint128_t block) -> __uint128_t { return block; };
