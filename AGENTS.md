@@ -30,9 +30,9 @@ Each layer is a module in `tfhe/src/`, built only on the layers below it. `core_
 | `core_crypto` | LWE/GLWE ciphertexts and keys | Cryptographic primitives: encryption, keyswitch, programmable bootstrap (PBS), FFT. No notion of message semantics |
 | `shortint` (and the independent, legacy `boolean`: add no new features to it) | One LWE ciphertext holding a few message and carry bits | Small-integer arithmetic and lookup tables via PBS; owns the parameter sets and tracks noise |
 | `integer` | Vectors of shortint blocks (radix or CRT) | Arbitrary-size integer arithmetic, carry propagation, parallel algorithms; `gpu/` and `hpu/` hold the backend variants |
-| `high_level_api` | `FheUint*`, `FheInt*`, `FheBool`, … (re-exported at the crate root) | Typed user API with operator overloading, key management and backend dispatch |
+| `high_level_api` (abbreviated `hl` or `hlapi`) | `FheUint*`, `FheInt*`, `FheBool`, … (re-exported at the crate root) | Typed user API with operator overloading, key management and backend dispatch |
 
-Alongside the layers: `strings/` (on `integer`), `zk/`, `transciphering/`, and the bindings `c_api/` and `js_on_wasm_api/`, which wrap the other layers.
+Alongside the layers: `strings/` (built on `integer`, behind the `strings` feature), `zk/`, `transciphering/`, and the bindings `c_api/` and `js_on_wasm_api/`, which wrap the other layers.
 
 Things each layer expects that are easy to miss:
 
@@ -58,7 +58,7 @@ Changes to the CUDA crates are also subject to semver and version-bump checks in
 
 - New FFI interfaces take key parameters through `params_ffi()`, not as separate `u32` arguments for dimension, level or base log.
 - Reusable workspace must be allocated in `scratch_*` and freed in the matching `cleanup_*`, which calls the buffer's `release()`. `release()` must synchronize the stream before it returns (directly or through a sub-buffer's `release()`), so that queued GPU operations complete before the caller continues. `make semgrep_and_lint_gpu_code` checks the scratch/cleanup pairing at the Rust call sites and that each `release()` synchronizes.
-- `make fmt` formats only Rust. After a change to C++ or CUDA code, run `make fmt_gpu`, which needs `clang-format-15` and `cmake-format`.
+- `make fmt` formats only Rust. After a change to C++ or CUDA code, run `make fmt_gpu`, which needs `clang-format-15` and `cmake-format`; after a change to TOML files, `make fmt_toml`; to JS files, `make fmt_js`.
 - In `integer`, GPU algorithms go in `integer/gpu/`. CPU algorithm modules get no `cfg(feature = "gpu")` gates; shared test modules can have them.
 
 ### Parameters and performance
@@ -79,7 +79,10 @@ For a new operation, design the algorithm for production parameters first (rule 
 
 ## Commands
 
-- Run things through `make`, which sets the right toolchain, features and flags. Tests use the stable toolchain from `rust-toolchain.toml`; fmt, clippy and docs use the nightly named in `nightly-toolchain.txt` (`make install_rs_check_toolchain`). Plain `cargo fmt` / `cargo clippy` on stable will not match CI.
+- Run things through `make`, which picks the right toolchain, features and flags:
+  - Plain `cargo` in the repo uses the stable toolchain pinned in `rust-toolchain.toml`, for builds and tests.
+  - fmt, clippy and docs use the nightly named in `nightly-toolchain.txt` (install it with `make install_rs_check_toolchain`). Stable `cargo fmt` / `cargo clippy` won't match CI: `rustfmt.toml` uses nightly-only options, and the code allows lints only the nightly recognizes.
+  - The `*-c-api` features need that nightly too, even for builds and tests, because `tfhe/build.rs` generates the C headers with cbindgen's macro expansion, which uses the nightly-only `-Zunpretty=expanded`.
 - `tfhe`'s default features build only `core_crypto`. For the other layers, pass their feature (`shortint`, `integer`, …).
 - Checks before pushing: `make fpcc` is the fast subset (formatting, typos, doc checks; no clippy). `make pcc` is the full set CI runs and is slow; prefer the per-layer target for what you touched (`make clippy_core`, `clippy_shortint`, `clippy_integer`, …). `make conformance` rewrites files (formatting and newlines). For a broad clippy check that needs no CUDA install, see "GPU code without a GPU".
 - Clippy runs with `-D warnings` over several feature combinations per layer. Code behind `cfg(feature = ...)` is only checked by the matching make target.
@@ -94,6 +97,7 @@ RUSTFLAGS="-C target-cpu=native" cargo test --profile devo \
   integer::block_decomposition::tests::test_bit_block_decomposer --exact
 ```
 
+- Tests reuse generated keys through `tfhe/src/keycache/` (`internal-keycache` feature).
 - Take the feature list from the layer's `test_*` target in the Makefile (`test_core_crypto`, `test_shortint`, `test_integer`, `test_high_level_api`, …).
 - `--profile devo` is optimized without LTO and compiles much faster than the Makefile default (`release`, fat LTO). `make test_integer CARGO_PROFILE=devo` runs the whole integer suite with this profile.
 - Most shortint/integer tests are generated per parameter set by `create_parameterized_test!`; filter on the function name to run every variant, or on the full generated name for one.
@@ -134,7 +138,7 @@ Serialized data from past releases must stay readable. This is the most common s
 - Match the surrounding code: naming, comment density, module structure. When an established in-repo pattern exists for a situation, copy it rather than inventing a variant. When you introduce a new helper or constant, replace every existing occurrence it covers instead of leaving mixed conventions.
 - Extend existing functions, helpers and parameterized tests to cover the new case. Do not copy them. Reuse test helpers from lower layers. Versioned type snapshots are the exception: they are copies on purpose.
 - Use the narrowest visibility that works: no modifier if only the module and its descendants use an item, then `pub(super)`, `pub(in path)`, and `pub(crate)` only for real crate-wide use.
-- Prefer making the code explicit (naming, types, a small function) over commenting it. Comment only what the code can't say: why, non-obvious invariants, spec or paper references. For a workaround of an upstream limitation, link the upstream issue. Comments and identifiers describe the code as it stands: never mention the change, the request or a previous version ("now uses…", "fixed…", a `new_foo` or `foo_v2` next to the `foo` it replaces). Versioned type snapshots (`FooV0`, `FooV1`, …) are the exception.
+- Prefer making the code explicit (naming, types, a small function) over commenting it. Comment only what the code can't say: why, non-obvious invariants, spec or paper references. For a workaround of an upstream limitation, link the upstream issue. Write comments and choose names for a reader who has never seen earlier versions of the code: never mention the change, the request or code that was replaced ("now uses…", "fixed…"). Backward compatibility code (`FooV0`, `Upgrade` impls, …) keeps old versions of types to read data serialized by older releases: its comments may describe these old versions and how they are upgraded.
 
 ## Conventions
 
