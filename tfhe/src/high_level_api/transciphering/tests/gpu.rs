@@ -1,12 +1,14 @@
+use rand::Rng;
 use tfhe_safe_serialize::{safe_deserialize, safe_serialize};
 
 use super::{
     classical_config, mixed_stream_ciphertext_list, squashed_noise_config,
     test_case_empty_stream_ciphertext_list, test_case_mixed_stream_ciphertext_list,
     test_case_one_time_pad_rejected_inputs, test_case_one_time_pad_squashed_noise,
-    test_case_one_time_pad_using_oprf, test_case_several_stream_ciphertext_lists,
-    test_case_stream_ciphertext_list, test_case_stream_ciphertext_list_past_the_pad,
-    test_case_tampered_stream_ciphertext_list, SIZE_LIMIT,
+    test_case_one_time_pad_transcipher_from_shared_pad, test_case_one_time_pad_using_oprf,
+    test_case_several_stream_ciphertext_lists, test_case_stream_ciphertext_list,
+    test_case_stream_ciphertext_list_past_the_pad, test_case_tampered_stream_ciphertext_list,
+    SIZE_LIMIT,
 };
 use crate::shortint::parameters::{OprfParameters, TranscipheringParameters};
 use crate::shortint::prelude::LweDimension;
@@ -135,6 +137,45 @@ fn test_gpu_one_time_pad_rejected_inputs() {
     let client_key = set_gpu_server_key();
 
     test_case_one_time_pad_rejected_inputs(&client_key);
+}
+
+/// A pad held by the other device than the server key must be copied to it
+#[test]
+fn test_gpu_one_time_pad_transcipher_from_shared_pad() {
+    use crate::high_level_api::transciphering::OneTimePadFheSecretMask;
+    use crate::prelude::*;
+    use crate::transciphering::{OneTimePadPlainSecretMask, OneTimePadPlainState};
+    use crate::{
+        set_server_key, ClientKey, CompressedServerKey, Device, FheUint32, HlStreamCipher,
+    };
+
+    let client_key = ClientKey::generate(classical_config());
+    let compressed_server_key = CompressedServerKey::new(&client_key);
+
+    set_server_key(compressed_server_key.decompress_to_gpu());
+    test_case_one_time_pad_transcipher_from_shared_pad(&client_key);
+
+    let plain_mask = OneTimePadPlainSecretMask::new(vec![0x1F, 0x3E, 0x5D, 0x7C], 32);
+    let clear: u32 = rand::thread_rng().gen();
+    let input = OneTimePadPlainState::new(plain_mask.clone())
+        .try_encrypt(clear)
+        .unwrap();
+    let transciphered = |mask: &OneTimePadFheSecretMask| -> u32 {
+        let output: FheUint32 = mask.transcipher(&input).unwrap();
+        output.decrypt(&client_key)
+    };
+    let gpu_mask = OneTimePadFheSecretMask::try_encrypt(plain_mask.clone(), &client_key).unwrap();
+    assert_eq!(gpu_mask.current_device(), Device::CudaGpu);
+
+    // Server key on CPU, pad on GPU
+    set_server_key(compressed_server_key.decompress());
+    let cpu_mask = OneTimePadFheSecretMask::try_encrypt(plain_mask, &client_key).unwrap();
+    assert_eq!(cpu_mask.current_device(), Device::Cpu);
+    assert_eq!(transciphered(&gpu_mask), clear);
+
+    // Server key on GPU, pad on CPU
+    set_server_key(compressed_server_key.decompress_to_gpu());
+    assert_eq!(transciphered(&cpu_mask), clear);
 }
 
 #[test]
