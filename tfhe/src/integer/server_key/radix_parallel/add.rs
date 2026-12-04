@@ -29,6 +29,16 @@ pub(crate) enum OutputFlag {
     Carry,
 }
 
+#[derive(Copy, Clone)]
+pub(super) enum PropagationFlag<'a> {
+    None,
+    Carry,
+    Overflow {
+        lhs_msb: &'a Ciphertext,
+        rhs_msb: &'a Ciphertext,
+    },
+}
+
 impl OutputFlag {
     /// Returns which flag shall be computed in order to get the flag
     /// telling the overflow status
@@ -360,10 +370,6 @@ impl ServerKey {
             CarryPropagationAlgorithm::Automatic,
         )
         .expect("internal error, overflow computation was not returned as was requested")
-    }
-
-    pub(crate) fn propagate_single_carry_parallelized(&self, radix: &mut [Ciphertext]) {
-        self.advanced_add_assign_with_carry_at_least_4_bits(radix, &[], None, OutputFlag::None);
     }
 
     /// Computes the result of `lhs += rhs + input_carry`
@@ -714,48 +720,54 @@ impl ServerKey {
         input_carry: Option<&BooleanBlock>,
         requested_flag: OutputFlag,
     ) -> Option<BooleanBlock> {
-        // Empty rhs is a specially allowed 'weird' case to
-        // act like a 'propagate single carry' function.
-        // This is not made explicit in the docs as we have a
-        // `propagate_single_carry_parallelized` function which wraps this special case
-        if rhs.is_empty() {
-            // Technically, CarryFlag is computable, but OverflowFlag is not
-            assert_eq!(
-                requested_flag,
-                OutputFlag::None,
-                "Cannot compute flags when called in propagation mode"
-            );
-        } else {
-            assert_eq!(
-                lhs.len(),
-                rhs.len(),
-                "Both operands must have the same number of blocks"
-            );
-        }
-
+        assert_eq!(
+            lhs.len(),
+            rhs.len(),
+            "Both operands must have the same number of blocks"
+        );
         if lhs.is_empty() {
-            // Then both are empty
-            if requested_flag == OutputFlag::None {
-                return None;
-            }
-            return Some(self.create_trivial_boolean_block(false));
+            return (requested_flag != OutputFlag::None)
+                .then(|| self.create_trivial_boolean_block(false));
         }
 
-        let saved_last_blocks = if requested_flag == OutputFlag::Overflow {
-            Some((lhs.last().cloned().unwrap(), rhs.last().cloned().unwrap()))
-        } else {
-            None
+        let lhs_msb;
+        let flag = match requested_flag {
+            OutputFlag::None => PropagationFlag::None,
+            OutputFlag::Carry => PropagationFlag::Carry,
+            OutputFlag::Overflow => {
+                lhs_msb = lhs.last().unwrap().clone();
+                PropagationFlag::Overflow {
+                    lhs_msb: &lhs_msb,
+                    rhs_msb: rhs.last().unwrap(),
+                }
+            }
         };
 
-        // Perform the block additions
-        for (lhs_b, rhs_b) in lhs.iter_mut().zip(rhs.iter()) {
+        for (lhs_b, rhs_b) in lhs.iter_mut().zip(rhs) {
             self.key.unchecked_add_assign(lhs_b, rhs_b);
         }
+        self.propagate_single_carry_parallelized(lhs, input_carry, flag)
+    }
+
+    /// Propagates a single carry per block using the grouped algorithm
+    ///
+    /// Requires at least 4 bits per block
+    ///
+    /// For signed overflow, the flag requires the top digits before addition.
+    pub(super) fn propagate_single_carry_parallelized(
+        &self,
+        blocks: &mut [Ciphertext],
+        input_carry: Option<&BooleanBlock>,
+        requested_flag: PropagationFlag<'_>,
+    ) -> Option<BooleanBlock> {
+        if blocks.is_empty() {
+            return (!matches!(requested_flag, PropagationFlag::None))
+                .then(|| self.create_trivial_boolean_block(false));
+        }
         if let Some(carry) = input_carry {
-            self.key.unchecked_add_assign(&mut lhs[0], &carry.0);
+            self.key.unchecked_add_assign(&mut blocks[0], &carry.0);
         }
 
-        let blocks = lhs;
         let num_blocks = blocks.len();
 
         let message_modulus = self.message_modulus().0;
@@ -773,13 +785,13 @@ impl ServerKey {
 
         // First step
         let (shifted_blocks, block_states) = match requested_flag {
-            OutputFlag::None => {
+            PropagationFlag::None => {
                 let (shifted_blocks, mut block_states) =
                     self.compute_shifted_blocks_and_block_states(blocks);
                 let _ = block_states.pop().unwrap();
                 (shifted_blocks, block_states)
             }
-            OutputFlag::Overflow => {
+            PropagationFlag::Overflow { lhs_msb, rhs_msb } => {
                 let (block, (shifted_blocks, block_states)) = rayon::join(
                     || {
                         // When used on the last block of `lhs` and `rhs`, this will create a
@@ -788,12 +800,8 @@ impl ServerKey {
                         let lut = self.key.generate_lookup_table_bivariate(|lhs, rhs| {
                             overflow_flag_preparation_lut(lhs, rhs, num_bits_in_message)
                         });
-                        let (last_lhs_block, last_rhs_block) = saved_last_blocks.as_ref().unwrap();
-                        self.key.unchecked_apply_lookup_table_bivariate(
-                            last_lhs_block,
-                            last_rhs_block,
-                            &lut,
-                        )
+                        self.key
+                            .unchecked_apply_lookup_table_bivariate(lhs_msb, rhs_msb, &lut)
                     },
                     || {
                         let (shifted_blocks, mut block_states) =
@@ -806,7 +814,7 @@ impl ServerKey {
                 output_flag = Some(block);
                 (shifted_blocks, block_states)
             }
-            OutputFlag::Carry => {
+            PropagationFlag::Carry => {
                 let (shifted_blocks, mut block_states) =
                     self.compute_shifted_blocks_and_block_states(blocks);
                 let last_block_state = block_states.pop().unwrap();
@@ -828,18 +836,9 @@ impl ServerKey {
                     self.key.unchecked_add_assign(block, simulator);
                 });
 
-            match requested_flag {
-                OutputFlag::None => {}
-                OutputFlag::Overflow => {
-                    let block = output_flag.as_mut().unwrap();
-                    self.key
-                        .unchecked_add_assign(block, &propagation_simulators[num_blocks - 1]);
-                }
-                OutputFlag::Carry => {
-                    let block = output_flag.as_mut().unwrap();
-                    self.key
-                        .unchecked_add_assign(block, &propagation_simulators[num_blocks - 1]);
-                }
+            if let Some(block) = &mut output_flag {
+                self.key
+                    .unchecked_add_assign(block, &propagation_simulators[num_blocks - 1]);
             }
 
             (prepared_blocks, resolved_carries)
@@ -865,10 +864,10 @@ impl ServerKey {
         };
 
         match requested_flag {
-            OutputFlag::None => {
+            PropagationFlag::None => {
                 add_carries_and_cleanup();
             }
-            OutputFlag::Overflow => {
+            PropagationFlag::Overflow { .. } => {
                 let overflow_flag_lut = self.key.generate_lookup_table(|block| {
                     let input_carry = (block >> 1) & 1;
                     let does_overflow_if_carry_is_1 = (block >> 3) & 1;
@@ -898,7 +897,7 @@ impl ServerKey {
                     add_carries_and_cleanup,
                 );
             }
-            OutputFlag::Carry => {
+            PropagationFlag::Carry => {
                 let carry_flag_lut = self.key.generate_lookup_table(|block| (block >> 2) & 1);
 
                 rayon::join(
@@ -917,12 +916,7 @@ impl ServerKey {
 
         blocks.clone_from_slice(&prepared_blocks);
 
-        match requested_flag {
-            OutputFlag::None => None,
-            OutputFlag::Overflow | OutputFlag::Carry => {
-                output_flag.map(BooleanBlock::new_unchecked)
-            }
-        }
+        output_flag.map(BooleanBlock::new_unchecked)
     }
 
     pub(crate) fn compute_propagation_simulators_and_groups_carries(
@@ -1411,7 +1405,7 @@ fn overflow_flag_preparation_lut(
 
 #[cfg(test)]
 mod tests {
-    use super::should_parallel_propagation_be_faster;
+    use super::{should_parallel_propagation_be_faster, OutputFlag, PropagationFlag};
     use crate::integer::gen_keys_radix;
     use crate::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128;
 
@@ -1420,8 +1414,35 @@ mod tests {
         // Parameters and num blocks do not matter here
         let (_, sks) = gen_keys_radix(PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128, 4);
 
-        sks.propagate_single_carry_parallelized(&mut []);
-        // The most interesting part we test is that the code does not panic
+        assert!(sks
+            .propagate_single_carry_parallelized(&mut [], None, PropagationFlag::None)
+            .is_none());
+        for flag in [OutputFlag::Carry, OutputFlag::Overflow] {
+            let result = sks
+                .advanced_add_assign_with_carry_at_least_4_bits(&mut [], &[], None, flag)
+                .unwrap();
+            assert_eq!(result, sks.create_trivial_boolean_block(false));
+        }
+    }
+
+    #[test]
+    fn test_grouped_add_single_block_signed_overflow_with_input_carry() {
+        let (_, sks) = gen_keys_radix(PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128, 1);
+        let rhs = [sks.key.create_trivial(0)];
+        for carry in [false, true] {
+            // In two signed bits, 1 + 0 overflows exactly when the input carry is set.
+            let mut lhs = [sks.key.create_trivial(1)];
+            let overflow = sks
+                .advanced_add_assign_with_carry_at_least_4_bits(
+                    &mut lhs,
+                    &rhs,
+                    Some(&sks.create_trivial_boolean_block(carry)),
+                    OutputFlag::Overflow,
+                )
+                .unwrap();
+            assert_eq!(lhs[0].decrypt_trivial().unwrap(), 1 + u64::from(carry));
+            assert_eq!(overflow.decrypt_trivial().unwrap(), carry);
+        }
     }
 
     #[test]
