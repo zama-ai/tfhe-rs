@@ -1,5 +1,5 @@
+use super::CarryPropagation;
 use crate::integer::ciphertext::IntegerRadixCiphertext;
-use crate::integer::server_key::radix_parallel::add::CarryPropagationAlgorithm;
 use crate::integer::server_key::radix_parallel::OutputFlag;
 use crate::integer::{
     BooleanBlock, IntegerCiphertext, RadixCiphertext, ServerKey, SignedRadixCiphertext,
@@ -123,7 +123,6 @@ impl ServerKey {
             neg.blocks(),
             None,
             OutputFlag::None,
-            CarryPropagationAlgorithm::Automatic,
         );
     }
 
@@ -212,23 +211,22 @@ impl ServerKey {
         const COMPUTE_OVERFLOW: bool = true;
 
         let mut result = lhs.clone();
-        let overflowed =
-            if self.is_eligible_for_parallel_single_carry_propagation(lhs.blocks.len()) {
-                self.advanced_sub_assign_with_borrow_parallelized_at_least_4_bits(
+        let overflowed = match self.carry_propagation() {
+            CarryPropagation::Grouped => self
+                .advanced_sub_assign_with_borrow_parallelized_at_least_4_bits(
                     &mut result,
                     rhs,
                     INPUT_BORROW,
                     COMPUTE_OVERFLOW,
-                )
-            } else {
-                self.advanced_sub_assign_with_borrow_sequential(
-                    &mut result,
-                    rhs,
-                    INPUT_BORROW,
-                    COMPUTE_OVERFLOW,
-                )
-            }
-            .expect("overflow computation was requested");
+                ),
+            CarryPropagation::Ripple1_1 => self.advanced_sub_assign_with_borrow_1_1(
+                &mut result,
+                rhs,
+                INPUT_BORROW,
+                COMPUTE_OVERFLOW,
+            ),
+        }
+        .expect("overflow computation was requested");
 
         (result, overflowed)
     }
@@ -511,7 +509,7 @@ impl ServerKey {
         (shifted_blocks, block_states)
     }
 
-    pub(crate) fn advanced_sub_assign_with_borrow_sequential(
+    fn advanced_sub_assign_with_borrow_1_1(
         &self,
         lhs: &mut RadixCiphertext,
         rhs: &RadixCiphertext,
@@ -571,19 +569,6 @@ impl ServerKey {
         lhs: &SignedRadixCiphertext,
         rhs: &SignedRadixCiphertext,
     ) -> (SignedRadixCiphertext, BooleanBlock) {
-        self.unchecked_signed_overflowing_sub_parallelized_with_choice(
-            lhs,
-            rhs,
-            CarryPropagationAlgorithm::Automatic,
-        )
-    }
-
-    pub(crate) fn unchecked_signed_overflowing_sub_parallelized_with_choice(
-        &self,
-        lhs: &SignedRadixCiphertext,
-        rhs: &SignedRadixCiphertext,
-        algorithm: CarryPropagationAlgorithm,
-    ) -> (SignedRadixCiphertext, BooleanBlock) {
         assert_eq!(
             lhs.blocks.len(),
             rhs.blocks.len(),
@@ -610,7 +595,6 @@ impl ServerKey {
                 flipped_rhs.blocks(),
                 Some(&input_carry),
                 OutputFlag::Overflow,
-                algorithm,
             )
             .expect("internal error, overflow computation was not returned as was requested");
         (result, overflowed)
@@ -651,19 +635,6 @@ impl ServerKey {
         ctxt_left: &SignedRadixCiphertext,
         ctxt_right: &SignedRadixCiphertext,
     ) -> (SignedRadixCiphertext, BooleanBlock) {
-        self.signed_overflowing_sub_parallelized_with_choice(
-            ctxt_left,
-            ctxt_right,
-            CarryPropagationAlgorithm::Automatic,
-        )
-    }
-
-    pub(crate) fn signed_overflowing_sub_parallelized_with_choice(
-        &self,
-        ctxt_left: &SignedRadixCiphertext,
-        ctxt_right: &SignedRadixCiphertext,
-        algorithm: CarryPropagationAlgorithm,
-    ) -> (SignedRadixCiphertext, BooleanBlock) {
         let mut tmp_lhs;
         let mut tmp_rhs;
 
@@ -693,6 +664,6 @@ impl ServerKey {
             }
         };
 
-        self.unchecked_signed_overflowing_sub_parallelized_with_choice(lhs, rhs, algorithm)
+        self.unchecked_signed_overflowing_sub_parallelized(lhs, rhs)
     }
 }
