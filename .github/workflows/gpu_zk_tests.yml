@@ -58,6 +58,8 @@ jobs:
               - tfhe/src/shortint/parameters/**
               - tfhe/src/zk/**
               - tfhe-zk-pok/**
+              - tests/**
+              - utils/tfhe-backward-compat-data/**
               - '.github/workflows/gpu_zk_tests.yml'
               - '.github/actions/gpu_setup/action.yml'
               - ci/slab.toml
@@ -103,7 +105,7 @@ jobs:
       - name: Checkout tfhe-rs
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          persist-credentials: "false"
+          persist-credentials: "true" # Needed to pull lfs data
           token: ${{ env.CHECKOUT_TOKEN }}
 
       - name: Setup cloud GPU machine dependencies
@@ -112,6 +114,40 @@ jobs:
           cuda-version: ${{ matrix.cuda }}
           gcc-version: ${{ matrix.gcc }}
           cloud-provider: ${{ needs.setup-instance.outputs.cloud-provider }}
+
+      # The gpu_setup action already fetches the apt sources over HTTPS
+      - name: Install git LFS
+        run: |
+          bash ci/wait_for_apt_lock.sh
+          sudo apt-get install -y git-lfs
+          git lfs install
+
+      # Cache key is an aggregated hash of lfs files hashes
+      - name: Get LFS data sha
+        id: hash-lfs-data
+        run: |
+          SHA=$(git lfs ls-files -l -I utils/tfhe-backward-compat-data | sha256sum | cut -d' ' -f1)
+          echo "sha=${SHA}" >> "${GITHUB_OUTPUT}"
+
+      - name: Retrieve data from cache
+        id: retrieve-data-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 #v6.1.0
+        with:
+          path: |
+            utils/tfhe-backward-compat-data/**/*.cbor
+            utils/tfhe-backward-compat-data/**/*.bcode
+          key: ${{ steps.hash-lfs-data.outputs.sha }}
+
+      - name: Pull test data
+        if: steps.retrieve-data-cache.outputs.cache-hit != 'true'
+        run: |
+          make pull_backward_compat_data
+
+      # Pull token was stored by action/checkout to be used by lfs, we don't need it anymore
+      - name: Remove git credentials
+        run:
+          | # Starting version 6.0, action/checkout uses a dedicated file for git credentials
+          git config --local --unset-all http.https://github.com/.extraheader || rm "${RUNNER_TEMP}"/git-credentials-*.config
 
       - name: Install latest stable
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # zizmor: ignore[stale-action-refs] this action doesn't create releases
@@ -128,6 +164,20 @@ jobs:
           make test_zk_pok_experimental_gpu
           make test_integer_zk_gpu
           make test_integer_zk_experimental_gpu
+
+      - name: Run backward compatibility tests with the GPU ZK verifier
+        run: |
+          make test_backward_compatibility_gpu_ci
+
+      - name: Store data in cache
+        if: steps.retrieve-data-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 #v6.1.0
+        with:
+          path: |
+            utils/tfhe-backward-compat-data/**/*.cbor
+            utils/tfhe-backward-compat-data/**/*.bcode
+          key: ${{ steps.hash-lfs-data.outputs.sha }}
 
   slack-notify:
     name: gpu_zk_tests/slack-notify

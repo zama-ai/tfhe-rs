@@ -116,6 +116,7 @@ TFHECUDA_SRC=backends/tfhe-cuda-backend/cuda
 TFHECUDA_BUILD=$(TFHECUDA_SRC)/build
 ZKCUDA_SRC=backends/zk-cuda-backend/cuda
 ZKCUDA_BUILD=$(ZKCUDA_SRC)/build
+ZKCUDA_BUILD_DEBUG=$(ZKCUDA_SRC)/cmake-build-debug
 ZKCUDARS_SRC=backends/zk-cuda-backend/src
 
 # tfhe-hpu-backend
@@ -1021,6 +1022,14 @@ test_zk_cuda_backend_memcheck:
 				./tests_and_benchmarks/tests/$$t || exit 1; \
 		done
 
+.PHONY: test_zk_cuda_backend_debug # Build and run the ZK CUDA backend C++ tests with device debug code
+test_zk_cuda_backend_debug:
+	mkdir -p "$(ZKCUDA_BUILD_DEBUG)" && \
+		cd "$(ZKCUDA_BUILD_DEBUG)" && \
+		cmake .. -DCMAKE_BUILD_TYPE=Debug -DZK_CUDA_BACKEND_BUILD_TESTS=ON && \
+		"$(MAKE)" -j "$(CPU_COUNT)" test_fp test_fp2 test_msm test_point_ops && \
+		"$(MAKE)" test
+
 
 .PHONY: test_gpu # Run the tests of the core_crypto module including experimental on the gpu backend
 test_gpu: test_core_crypto_gpu test_integer_gpu test_cuda_backend test_zk_cuda_backend
@@ -1729,6 +1738,11 @@ new_backward_compat_crate:
 test_backward_compatibility_ci:
 	TFHE_BACKWARD_COMPAT_DATA_DIR="../$(BACKWARD_COMPAT_DATA_DIR)" RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		--features=shortint,integer,zk-pok,strings -p tests test_backward_compatibility -- --nocapture
+
+.PHONY: test_backward_compatibility_gpu_ci # Run the backward compatibility tests with the GPU ZK verifier
+test_backward_compatibility_gpu_ci:
+	TFHE_BACKWARD_COMPAT_DATA_DIR="../$(BACKWARD_COMPAT_DATA_DIR)" RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
+		--features=shortint,integer,zk-pok,strings,gpu-zk -p tests test_backward_compatibility -- --nocapture
 
 .PHONY: test_backward_compatibility # Same as test_backward_compatibility_ci but tries to clone the data repo first if needed
 test_backward_compatibility: pull_backward_compat_data test_backward_compatibility_ci

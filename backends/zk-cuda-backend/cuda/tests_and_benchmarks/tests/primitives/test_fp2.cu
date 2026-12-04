@@ -3,13 +3,16 @@
 #include "fp.h"
 #include "fp2.h"
 #include "fp2_helpers.h" // Include test-only batch operations and kernels
+#include "fp_helpers.h"
 #include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <iostream>
+#include <memory>
 #include <random>
+#include <vector>
 
 // Test-only GPU helper functions are compiled separately
 // Forward declarations
@@ -78,6 +81,20 @@ Fp2 random_fp2(std::mt19937_64 &rng) {
   return result;
 }
 
+// Returns k * G2 generator in normal form, computed with the host code
+G2Affine g2_generator_multiple(uint32_t k) {
+  G2Affine generator = g2_generator();
+  point_to_montgomery_inplace(generator);
+  G2Projective generator_proj;
+  affine_to_projective(generator_proj, generator);
+  Scalar scalar;
+  memset(&scalar, 0, sizeof(scalar));
+  scalar.limb[0] = k;
+  G2Projective result = scalar * generator_proj;
+  normalize_from_montgomery_g2(result);
+  return {result.X, result.Y, false};
+}
+
 } // namespace test_utils_fp2
 
 // ============================================================================
@@ -93,6 +110,9 @@ protected:
   static void SetUpTestSuite() {
     // Use GPU 0 by default
     gpu_index = 0;
+    if (!cuda_is_available()) {
+      return;
+    }
     cuda_set_device(gpu_index);
 
     // Create a CUDA stream
@@ -111,6 +131,9 @@ protected:
   Fp2 zero, one, i_unit; // 0, 1, i
 
   void SetUp() override {
+    if (stream == nullptr) {
+      GTEST_SKIP() << "CUDA not available";
+    }
     fp2_zero(zero);
     fp2_one(one);
     fp2_zero(i_unit);
@@ -833,53 +856,88 @@ TEST_F(Fp2ArithmeticTest, CurveG2PointAtInfinity) {
   EXPECT_TRUE(is_on_curve_g2(point)) << "Point at infinity should be on curve";
 }
 
-// Test is_on_curve_g2 with valid point construction
-TEST_F(Fp2ArithmeticTest, CurveG2ValidPointCheck) {
+// is_on_curve_g2 must accept the points of y^2 = x^3 + (1 + i) and reject the
+// other points, on the host and on the device
+TEST_F(Fp2ArithmeticTest, CurveG2OnCurveCheck) {
+  std::vector<G2Affine> valid_points;
+  for (uint32_t k = 1; k <= 10; k++) {
+    valid_points.push_back(test_utils_fp2::g2_generator_multiple(k));
+  }
+  G2Affine minus_generator = g2_generator();
+  minus_generator.y = -minus_generator.y;
+  valid_points.push_back(minus_generator);
 
-  G2Affine point;
-  point.infinity = false;
+  G2Affine y_plus_one = g2_generator();
+  y_plus_one.y = y_plus_one.y + one;
+  // x = 2 + i, y^2 = x^3 + i: a point of the curve with coefficient i
+  G2Affine other_curve = {
+      {make_fp(2, 0, 0, 0, 0, 0, 0), make_fp(1, 0, 0, 0, 0, 0, 0)},
+      {make_fp(0x5030665c24454ebaULL, 0x590cb198968bdd2eULL,
+               0x796d319122a7df9aULL, 0xb65e502034d7f74dULL,
+               0x5d05cf1a98042438ULL, 0x9d76443fcecbcf5bULL,
+               0x36547cb476a21735ULL),
+       make_fp(0xf77d8e62114c1e02ULL, 0xaf2a609252b8aef9ULL,
+               0x54f338953de15c2dULL, 0xd808047c3a4693a9ULL,
+               0xafbd2d2249a7ad67ULL, 0x45afd47edb31b753ULL,
+               0x029542f56e0aa387ULL)},
+      false};
+  ASSERT_TRUE(other_curve.y * other_curve.y ==
+              other_curve.x * other_curve.x * other_curve.x + i_unit);
+  const std::vector<G2Affine> invalid_points = {y_plus_one, other_curve};
 
-  // Set x = (1, 0)
-  fp2_one(point.x);
+  std::vector<G2Affine> points = valid_points;
+  points.insert(points.end(), invalid_points.begin(), invalid_points.end());
+  const auto n = static_cast<uint32_t>(points.size());
+  std::unique_ptr<bool[]> device_results(new bool[n]);
+  is_on_curve_g2_batch_on_host(stream, gpu_index, device_results.get(),
+                               points.data(), n);
 
-  // Set y = (1, 0) - this may or may not be valid, but we test the function
-  // works
-  fp2_one(point.y);
-
-  // Verify the function works (doesn't crash)
-  bool on_curve = is_on_curve_g2(point);
-  (void)on_curve; // Suppress unused warning
-
-  // Test that modifying y changes the result
-  Fp2 neg_y = -point.y;
-  fp2_copy(point.y, neg_y);
-
-  bool on_curve_neg = is_on_curve_g2(point);
-  (void)on_curve_neg; // Suppress unused warning
+  for (uint32_t i = 0; i < n; i++) {
+    const bool expected = i < valid_points.size();
+    EXPECT_EQ(is_on_curve_g2(points[i]), expected) << "host, point " << i;
+    EXPECT_EQ(device_results[i], expected) << "device, point " << i;
+  }
 }
 
-// Test that field operations maintain curve validity for G2
-TEST_F(Fp2ArithmeticTest, CurveG2FieldOperationsConsistency) {
+// fp2_mont_mul against the schoolbook product computed with fp_mont_mul.
+// Montgomery-form components equal to p - 1 make the lazy sum a0 + a1 larger
+// than p.
+TEST_F(Fp2PropertyTest, MontgomeryMultiplication) {
+  Fp one_fp, p_minus_one;
+  fp_one(one_fp);
+  fp_sub_raw(p_minus_one, fp_modulus(), one_fp);
+  const Fp2 high = {p_minus_one, p_minus_one};
 
-  // Create a point (we'll test the consistency check works)
-  G2Affine point;
-  point.infinity = false;
-  fp2_one(point.x);
-  fp2_one(point.y);
+  const int n = 100;
+  std::vector<Fp2> a(n), b(n);
+  for (int i = 0; i < n; i++) {
+    a[i] = random_value();
+    b[i] = random_value();
+    fp_to_montgomery(a[i].c0, a[i].c0);
+    fp_to_montgomery(a[i].c1, a[i].c1);
+    fp_to_montgomery(b[i].c0, b[i].c0);
+    fp_to_montgomery(b[i].c1, b[i].c1);
+  }
+  a[0] = high;
+  b[0] = high;
+  b[1] = high;
+  std::vector<Fp2> device_results(n);
+  fp2_mul_batch_on_host(stream, gpu_index, device_results.data(), a.data(),
+                        b.data(), n, true);
 
-  // Store initial state
-  bool initial_on_curve = is_on_curve_g2(point);
+  for (int i = 0; i < n; i++) {
+    Fp a0b0, a1b1, a0b1, a1b0;
+    fp_mont_mul(a0b0, a[i].c0, b[i].c0);
+    fp_mont_mul(a1b1, a[i].c1, b[i].c1);
+    fp_mont_mul(a0b1, a[i].c0, b[i].c1);
+    fp_mont_mul(a1b0, a[i].c1, b[i].c0);
+    Fp2 expected;
+    fp_sub(expected.c0, a0b0, a1b1);
+    fp_add(expected.c1, a0b1, a1b0);
 
-  // Negate y coordinate
-  Fp2 neg_y = -point.y;
-  fp2_copy(point.y, neg_y);
-
-  // If initial point was on curve, negated y should also be on curve
-  // (since (-y)^2 = y^2)
-  bool after_neg_on_curve = is_on_curve_g2(point);
-
-  if (initial_on_curve) {
-    EXPECT_TRUE(after_neg_on_curve)
-        << "If point was on curve, negating y should keep it on curve";
+    Fp2 host_result;
+    fp2_mont_mul(host_result, a[i], b[i]);
+    EXPECT_TRUE(host_result == expected) << "host, index " << i;
+    EXPECT_TRUE(device_results[i] == expected) << "device, index " << i;
   }
 }

@@ -2,6 +2,7 @@
 // These are moved from fp2.cu to keep the main codebase focused on MSM
 // operations. This file is only compiled for tests and benchmarks
 
+#include "curve.h"
 #include "device.h"
 #include "fp2.h"
 #include <cuda_runtime.h>
@@ -21,10 +22,22 @@ __global__ void kernel_fp2_add_array(Fp2 *c, const Fp2 *a, const Fp2 *b,
 }
 
 __global__ void kernel_fp2_mul_array(Fp2 *c, const Fp2 *a, const Fp2 *b,
-                                     uint32_t n) {
+                                     uint32_t n, bool montgomery) {
   const uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
   if (idx < n) {
-    fp2_mul(c[idx], a[idx], b[idx]);
+    if (montgomery) {
+      fp2_mont_mul(c[idx], a[idx], b[idx]);
+    } else {
+      fp2_mul(c[idx], a[idx], b[idx]);
+    }
+  }
+}
+
+__global__ void
+kernel_is_on_curve_g2_array(bool *result, const G2Affine *points, uint32_t n) {
+  const uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
+  if (idx < n) {
+    result[idx] = is_on_curve_g2(points[idx]);
   }
 }
 
@@ -152,7 +165,8 @@ void fp2_add_batch_on_host(cudaStream_t stream, uint32_t gpu_index, Fp2 *c,
 }
 
 void fp2_mul_batch_on_host(cudaStream_t stream, uint32_t gpu_index, Fp2 *c,
-                           const Fp2 *a, const Fp2 *b, uint32_t n) {
+                           const Fp2 *a, const Fp2 *b, uint32_t n,
+                           bool montgomery) {
   if (n == 0) {
     return;
   }
@@ -183,8 +197,8 @@ void fp2_mul_batch_on_host(cudaStream_t stream, uint32_t gpu_index, Fp2 *c,
       d_b, b, safe_mul_sizeof<Fp2>(static_cast<size_t>(n)), stream, gpu_index,
       true);
 
-  kernel_fp2_mul_array<<<blocksPerGrid, threadsPerBlock, 0, stream>>>(d_c, d_a,
-                                                                      d_b, n);
+  kernel_fp2_mul_array<<<blocksPerGrid, threadsPerBlock, 0, stream>>>(
+      d_c, d_a, d_b, n, montgomery);
 
   check_cuda_error(cudaGetLastError());
 
@@ -203,4 +217,34 @@ void fp2_mul_batch_on_host(cudaStream_t stream, uint32_t gpu_index, Fp2 *c,
   if (d_b != nullptr) {
     cuda_drop_with_size_tracking_async(d_b, stream, gpu_index, true);
   }
+}
+
+void is_on_curve_g2_batch_on_host(cudaStream_t stream, uint32_t gpu_index,
+                                  bool *result, const G2Affine *points,
+                                  uint32_t n) {
+  PANIC_IF_FALSE(n > 0 && result != nullptr && points != nullptr,
+                 "is_on_curve_g2_batch_on_host: invalid argument");
+  cuda_set_device(gpu_index);
+  uint64_t size_tracker = 0;
+  auto *d_result = static_cast<bool *>(cuda_malloc_with_size_tracking_async(
+      safe_mul_sizeof<bool>(static_cast<size_t>(n)), stream, gpu_index,
+      size_tracker, true));
+  auto *d_points = static_cast<G2Affine *>(cuda_malloc_with_size_tracking_async(
+      safe_mul_sizeof<G2Affine>(static_cast<size_t>(n)), stream, gpu_index,
+      size_tracker, true));
+  cuda_memcpy_with_size_tracking_async_to_gpu(
+      d_points, points, safe_mul_sizeof<G2Affine>(static_cast<size_t>(n)),
+      stream, gpu_index, true);
+
+  const uint32_t threadsPerBlock = 256;
+  kernel_is_on_curve_g2_array<<<CEIL_DIV(n, threadsPerBlock), threadsPerBlock,
+                                0, stream>>>(d_result, d_points, n);
+  check_cuda_error(cudaGetLastError());
+
+  cuda_memcpy_async_to_cpu(result, d_result,
+                           safe_mul_sizeof<bool>(static_cast<size_t>(n)),
+                           stream, gpu_index);
+  cuda_drop_with_size_tracking_async(d_result, stream, gpu_index, true);
+  cuda_drop_with_size_tracking_async(d_points, stream, gpu_index, true);
+  cuda_synchronize_stream(stream, gpu_index);
 }

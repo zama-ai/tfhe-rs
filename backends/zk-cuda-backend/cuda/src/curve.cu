@@ -453,7 +453,8 @@ point_scalar_mul(PointType &result, const PointType &point,
 
 // Curve parameters for BLS12-446
 // G1 curve: y^2 = x^3 + b
-// G2 curve: y^2 = x^3 + b' where b' = b * ξ (ξ is a non-residue in Fp2)
+// G2 curve: y^2 = x^3 + b' where b' = b * ξ (M-type twist, ξ = 1 + i is the
+// sextic non-residue in Fp2)
 
 // Device constants for curve parameters
 // Hardcoded at compile time (like DEVICE_MODULUS) to avoid cudaMemcpyToSymbol
@@ -462,10 +463,9 @@ point_scalar_mul(PointType &result, const PointType &point,
 __constant__ const Fp DEVICE_CURVE_B_G1 = {
     {1ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL}};
 
-// G2 curve coefficient: b' = b * ξ where ξ = i (non-residue)
-// So b' = (0 + 1*i) in Fp2 (in normal form)
+// G2 curve coefficient: b' = b * ξ = 1 + i (in normal form)
 __constant__ const Fp2 DEVICE_CURVE_B_G2 = {
-    {{0ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL}}, // c0 = 0
+    {{1ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL}}, // c0 = 1
     {{1ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL}}  // c1 = 1
 };
 
@@ -487,7 +487,7 @@ __host__ __device__ const Fp2 &curve_b_g2() {
 #else
   // Note: Values are in normal form
   static const Fp2 host_b = {
-      {{0ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL}}, // c0 = 0
+      {{1ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL}}, // c0 = 1
       {{1ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL, 0ULL}}  // c1 = 1
   };
   return host_b;

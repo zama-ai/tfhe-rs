@@ -218,12 +218,20 @@ pub fn test_hl_heterogeneous_ciphertext_list(
             .map_err(|e| test.failure(e, format))?;
 
             let list: ProvenCompactCiphertextList = load_and_unversionize(dir, test, format)?;
-            test_hl_heterogeneous_ciphertext_list_elements(
-                list.verify_and_expand(&crs, &pubkey, zk_info.metadata.as_bytes())
-                    .map_err(|msg| test.failure(msg, format))?,
-                &key,
-                test,
-            )
+            let expanded = list
+                .verify_and_expand(&crs, &pubkey, zk_info.metadata.as_bytes())
+                .map_err(|msg| test.failure(msg, format))?;
+
+            // The proof must be rejected with metadata that is different from the metadata it
+            // was made with
+            if list
+                .verify_and_expand(&crs, &pubkey, b"other metadata")
+                .is_ok()
+            {
+                return Err(test.failure("proof accepted with other metadata", format));
+            }
+
+            test_hl_heterogeneous_ciphertext_list_elements(expanded, &key, test)
         }
         #[cfg(not(feature = "zk-pok"))]
         {
