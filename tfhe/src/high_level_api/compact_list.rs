@@ -501,6 +501,8 @@ pub(crate) mod zk {
         IntegerProvenCompactCiphertextListConformanceParams, ReRandomizationSeed,
     };
     #[cfg(feature = "gpu")]
+    use crate::integer::gpu::ciphertext::compact_list::has_expected_container_length;
+    #[cfg(feature = "gpu")]
     use crate::integer::gpu::zk::CudaProvenCompactCiphertextList;
 
     #[derive(Serialize, Deserialize, Versionize)]
@@ -809,7 +811,7 @@ pub(crate) mod zk {
                     // it if requested, then return an empty expander. Re-randomization would not
                     // change that result.
                     let cpu_ct = self.inner.on_cpu();
-                    if cpu_ct.is_empty() {
+                    let verify_on_cpu = || -> crate::Result<()> {
                         if let Some((crs, pk, metadata)) = verification_materials {
                             if cpu_ct.verify(crs, &pk.key.key, metadata)
                                 == crate::zk::ZkVerificationOutcome::Invalid
@@ -817,16 +819,37 @@ pub(crate) mod zk {
                                 return Err(crate::ErrorKind::InvalidZkProof.into());
                             }
                         }
+                        Ok(())
+                    };
+                    if cpu_ct.is_empty() {
+                        verify_on_cpu()?;
                         return Ok(CompactCiphertextListExpander::empty(self.tag.clone()));
                     }
 
                     let streams = &gpu_key.streams;
                     let proven_ct = match &self.inner {
-                        InnerProvenCompactCiphertextList::Cpu(inner) => MaybeCloned::Cloned(
-                            CudaProvenCompactCiphertextList::from_proven_compact_ciphertext_list(
+                        InnerProvenCompactCiphertextList::Cpu(inner) => {
+                            match CudaProvenCompactCiphertextList::from_proven_compact_ciphertext_list(
                                 inner, streams,
-                            )?,
-                        ),
+                            ) {
+                                Ok(gpu_ct) => MaybeCloned::Cloned(gpu_ct),
+                                // As on the CPU, an invalid proof is reported before an error of
+                                // the expansion. The proof is only verified here when the list
+                                // cannot be moved to the GPU. The CPU verification does not check
+                                // the container lengths, so it only runs when they are correct.
+                                Err(err) => {
+                                    let has_valid_containers = inner
+                                        .ct_list
+                                        .proved_lists
+                                        .iter()
+                                        .all(|(list, _)| has_expected_container_length(&list.ct_list));
+                                    if has_valid_containers {
+                                        verify_on_cpu()?;
+                                    }
+                                    return Err(err);
+                                }
+                            }
+                        }
                         InnerProvenCompactCiphertextList::Cuda(inner)
                             if streams.is_on_first_gpu(inner.gpu_indexes()) =>
                         {
@@ -2238,6 +2261,100 @@ mod tests {
 
                 assert!(unverified_expander.get::<FheBool>(4).unwrap().is_none());
             }
+        }
+    }
+
+    /// Lists that cannot be moved to the GPU must still give `InvalidZkProof` when their proof is
+    /// not valid, as on CPU.
+    #[cfg(all(feature = "zk-pok", feature = "gpu"))]
+    #[test]
+    fn test_gpu_verify_and_expand_unsupported_list_with_invalid_proof() {
+        let config = crate::ConfigBuilder::with_custom_parameters(
+            PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        )
+        .use_dedicated_compact_public_key_parameters((
+            PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+            PARAM_KEYSWITCH_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        ))
+        .build();
+
+        let ck = crate::ClientKey::generate(config);
+        let pk = crate::CompactPublicKey::new(&ck);
+        set_server_key(CompressedServerKey::new(&ck).decompress_to_gpu());
+
+        let crs = CompactPkeCrs::from_config(config, 32).unwrap();
+        let metadata = b"hlapi";
+
+        let packed_list = ProvenCompactCiphertextList::builder(&pk)
+            .push(17u32)
+            .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
+            .unwrap();
+
+        // The GPU only expands packed lists
+        let mut unpacked_list = packed_list.clone();
+        unpacked_list.inner =
+            crate::integer::ciphertext::CompactCiphertextList::builder(&pk.key.key)
+                .push(17u32)
+                .build_with_proof(&crs, metadata, ZkComputeLoad::Proof)
+                .unwrap()
+                .into();
+
+        // The GPU does not expand strings. The 16 blocks of the u32 hold 4 ASCII characters.
+        let mut string_list = packed_list.clone();
+        let mut integer_list: crate::integer::ciphertext::ProvenCompactCiphertextList =
+            string_list.inner.clone().into();
+        integer_list.info = vec![DataKind::String {
+            n_chars: 4,
+            padded: false,
+        }];
+        string_list.inner = integer_list.into();
+
+        for list in [unpacked_list, string_list] {
+            let err = list.verify_and_expand(&crs, &pk, b"other").err().unwrap();
+            assert_eq!(*err.kind(), crate::ErrorKind::InvalidZkProof);
+
+            // With a valid proof, the error of the move to the GPU is returned
+            let err = list.verify_and_expand(&crs, &pk, metadata).err().unwrap();
+            assert_ne!(*err.kind(), crate::ErrorKind::InvalidZkProof);
+        }
+
+        // A container that does not have the length given by the LWE size and the ciphertext
+        // count cannot be verified, the error of the move to the GPU is returned
+        type LweListFields = (
+            Vec<u64>,
+            crate::core_crypto::prelude::LweSize,
+            crate::core_crypto::prelude::LweCiphertextCount,
+            crate::core_crypto::prelude::CiphertextModulus<u64>,
+        );
+        let changes: [fn(&mut LweListFields); 2] = [
+            // Shorter than the mask
+            |fields| fields.0.truncate(1),
+            // The expected length does not fit in a usize
+            |fields| {
+                fields.0.clear();
+                fields.1 = crate::core_crypto::prelude::LweSize(3);
+                fields.2 = crate::core_crypto::prelude::LweCiphertextCount(1 << 63);
+            },
+        ];
+        for change in changes {
+            let mut changed_list = packed_list.clone();
+            let mut integer_list: crate::integer::ciphertext::ProvenCompactCiphertextList =
+                changed_list.inner.clone().into();
+            let lwe_list = &mut integer_list.ct_list.proved_lists[0].0.ct_list;
+            // `from_container` rejects a container of the wrong length, so edit the serialized
+            // fields
+            let mut lwe_list_fields: LweListFields =
+                bincode::deserialize(&bincode::serialize(lwe_list).unwrap()).unwrap();
+            change(&mut lwe_list_fields);
+            *lwe_list =
+                bincode::deserialize(&bincode::serialize(&lwe_list_fields).unwrap()).unwrap();
+            changed_list.inner = integer_list.into();
+
+            let err = changed_list
+                .verify_and_expand(&crs, &pk, b"other")
+                .err()
+                .unwrap();
+            assert_ne!(*err.kind(), crate::ErrorKind::InvalidZkProof);
         }
     }
 

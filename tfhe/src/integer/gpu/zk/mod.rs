@@ -1048,6 +1048,103 @@ mod tests {
         }
     }
 
+    /// The GPU expands all the compact lists of a proven list with the parameters of the first
+    /// one, so lists with different parameters must be rejected.
+    #[test]
+    fn test_proven_lists_with_different_parameters_on_gpu() {
+        use crate::core_crypto::prelude::{
+            lwe_compact_ciphertext_list_size, CiphertextModulus, LweCompactCiphertextList, LweSize,
+        };
+        use crate::shortint::parameters::{
+            AtomicPatternKind, CarryModulus, CompactCiphertextListExpansionKind, Degree,
+            MessageModulus, PBSOrder,
+        };
+
+        let ctx = MalformedListTestContext::new();
+        let proven_ct = ctx.proven_list();
+        assert!(proven_ct.ct_list.proved_lists.len() > 1);
+        assert!(ctx.move_to_gpu(&proven_ct).is_ok());
+
+        type CompactList = crate::shortint::ciphertext::CompactCiphertextList;
+        let change_ciphertext_modulus = |list: &mut CompactList| {
+            list.ct_list = LweCompactCiphertextList::from_container(
+                list.ct_list.as_ref().to_vec(),
+                list.ct_list.lwe_size(),
+                list.ct_list.lwe_ciphertext_count(),
+                CiphertextModulus::try_new_power_of_2(63).unwrap(),
+            );
+        };
+        let changes: [fn(&mut CompactList); 6] = [
+            change_ciphertext_modulus,
+            |list| {
+                let lwe_size = list.ct_list.lwe_size().0 + 1;
+                let container_len = lwe_compact_ciphertext_list_size(
+                    LweSize(lwe_size).to_lwe_dimension(),
+                    list.ct_list.lwe_ciphertext_count(),
+                );
+                list.ct_list = LweCompactCiphertextList::from_container(
+                    vec![0u64; container_len],
+                    LweSize(lwe_size),
+                    list.ct_list.lwe_ciphertext_count(),
+                    list.ct_list.ciphertext_modulus(),
+                );
+            },
+            |list| list.degree = Degree::new(list.degree.get() - 1),
+            |list| list.message_modulus = MessageModulus(2 * list.message_modulus.0),
+            |list| list.carry_modulus = CarryModulus(2 * list.carry_modulus.0),
+            |list| {
+                list.expansion_kind = CompactCiphertextListExpansionKind::NoCasting(
+                    AtomicPatternKind::Standard(PBSOrder::KeyswitchBootstrap),
+                );
+            },
+        ];
+
+        for (index, change) in changes.into_iter().enumerate() {
+            let mut changed_ct = proven_ct.clone();
+            change(&mut changed_ct.ct_list.proved_lists[1].0);
+
+            let err = ctx
+                .move_to_gpu(&changed_ct)
+                .err()
+                .unwrap_or_else(|| panic!("change {index} must be rejected"));
+            assert!(
+                err.to_string()
+                    .contains("do not all have the same parameters"),
+                "change {index}: unexpected error: {err}"
+            );
+        }
+
+        // The same ciphertext modulus on all the lists passes the move to the GPU, but it must be
+        // the modulus of the server key for the expansion
+        let num_blocks = 64 / (ctx.pke_params.message_modulus.0.ilog2() as usize);
+        let single_list_ct = CompactCiphertextList::builder(&ctx.pk)
+            .extend_with_num_blocks(std::iter::once(random::<u64>()), num_blocks)
+            .build_with_proof_packed(
+                &ctx.crs,
+                MalformedListTestContext::METADATA,
+                ZkComputeLoad::Proof,
+            )
+            .unwrap();
+        assert_eq!(single_list_ct.ct_list.proved_lists.len(), 1);
+
+        for mut changed_ct in [proven_ct, single_list_ct] {
+            for (list, _) in changed_ct.ct_list.proved_lists.iter_mut() {
+                change_ciphertext_modulus(list);
+            }
+
+            let err = ctx
+                .move_to_gpu(&changed_ct)
+                .unwrap()
+                .expand_without_verification(&ctx.cuda_ksk(), &ctx.streams)
+                .err()
+                .expect("a list with another ciphertext modulus must not be expanded");
+            assert!(
+                err.to_string().contains("ciphertext modulus"),
+                "unexpected error: {err}"
+            );
+        }
+    }
+
     /// Metadata describing another number of blocks than the list holds is not conformant.
     /// Rejecting it is conformance's job, but the GPU must still handle it gracefully: no
     /// panic, no out of bounds read of the boolean flags in the backend, and no allocation
