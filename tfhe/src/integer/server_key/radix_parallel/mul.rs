@@ -208,30 +208,9 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
-        let mut tmp_rhs;
+        let rhs = self.clean_for_default_binary_assign_op(ct1, ct2);
 
-        let (lhs, rhs) = match (ct1.block_carries_are_empty(), ct2.block_carries_are_empty()) {
-            (true, true) => (ct1, ct2),
-            (true, false) => {
-                tmp_rhs = ct2.clone();
-                self.full_propagate_parallelized(&mut tmp_rhs);
-                (ct1, &tmp_rhs)
-            }
-            (false, true) => {
-                self.full_propagate_parallelized(ct1);
-                (ct1, ct2)
-            }
-            (false, false) => {
-                tmp_rhs = ct2.clone();
-                rayon::join(
-                    || self.full_propagate_parallelized(ct1),
-                    || self.full_propagate_parallelized(&mut tmp_rhs),
-                );
-                (ct1, &tmp_rhs)
-            }
-        };
-
-        self.unchecked_mul_assign_parallelized(lhs, rhs);
+        self.unchecked_mul_assign_parallelized(ct1, &*rhs);
     }
 
     pub fn unchecked_unsigned_overflowing_mul_parallelized(
@@ -365,30 +344,9 @@ impl ServerKey {
         ct1: &mut RadixCiphertext,
         ct2: &RadixCiphertext,
     ) -> BooleanBlock {
-        let mut tmp_rhs;
+        let rhs = self.clean_for_default_binary_assign_op(ct1, ct2);
 
-        let (lhs, rhs) = match (ct1.block_carries_are_empty(), ct2.block_carries_are_empty()) {
-            (true, true) => (ct1, ct2),
-            (true, false) => {
-                tmp_rhs = ct2.clone();
-                self.full_propagate_parallelized(&mut tmp_rhs);
-                (ct1, &tmp_rhs)
-            }
-            (false, true) => {
-                self.full_propagate_parallelized(ct1);
-                (ct1, ct2)
-            }
-            (false, false) => {
-                tmp_rhs = ct2.clone();
-                rayon::join(
-                    || self.full_propagate_parallelized(ct1),
-                    || self.full_propagate_parallelized(&mut tmp_rhs),
-                );
-                (ct1, &tmp_rhs)
-            }
-        };
-
-        self.unchecked_unsigned_overflowing_mul_assign_parallelized(lhs, rhs)
+        self.unchecked_unsigned_overflowing_mul_assign_parallelized(ct1, &rhs)
     }
 
     /// Computes homomorphically a multiplication along with an overflow flag
@@ -428,9 +386,11 @@ impl ServerKey {
         // Note: Naive implementation of signed mul with overflow
         // surely there are optimized way of computing this
 
+        let (lhs, rhs) = self.clean_for_default_binary_op(lhs, rhs);
+
         // Do a full multiplication (Nbits * Nbits) = 2Nbits result
-        let bigger_lhs = self.extend_radix_with_sign_msb(lhs, lhs.blocks.len());
-        let bigger_rhs = self.extend_radix_with_sign_msb(rhs, rhs.blocks.len());
+        let bigger_lhs = self.extend_radix_with_sign_msb(&lhs, lhs.blocks.len());
+        let bigger_rhs = self.extend_radix_with_sign_msb(&rhs, rhs.blocks.len());
         let mut full_result = self.mul_parallelized(&bigger_lhs, &bigger_rhs);
 
         let num_bits_of_message = self.message_modulus().0.ilog2();
