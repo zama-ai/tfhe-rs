@@ -2,17 +2,23 @@ use crate::core_crypto::prelude::UnsignedNumeric;
 use crate::integer::block_decomposition::{DecomposableInto, RecomposableFrom};
 use crate::integer::ciphertext::RadixCiphertext;
 use crate::integer::keycache::KEY_CACHE;
+use crate::integer::server_key::radix_parallel::test_harness::{
+    default_scalar_fixed_cases, ExecuteOn, TestBuilder, TestContext, TestScalar,
+};
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
 use crate::integer::server_key::radix_parallel::tests_unsigned::{
+    narrow_scalar_cases, narrow_scalar_input_sizes, narrow_signed_scalar_on_unsigned_radix_cases,
     panic_if_any_block_is_not_clean_or_trivial, CpuFunctionExecutor, NB_CTXT,
 };
 use crate::integer::tests::create_parameterized_test;
+use crate::integer::tests::int::Int;
+use crate::integer::tests::uint::Uint;
 use crate::integer::{BooleanBlock, RadixClientKey, ServerKey, I256, U256};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
 use rand::distributions::Standard;
 use rand::prelude::*;
-use std::ops::AddAssign;
+use std::cmp::Ordering;
 use std::sync::Arc;
 
 /// Function to test an "unchecked_scalar" comparator function.
@@ -63,100 +69,19 @@ pub(crate) fn test_unchecked_scalar_function<P, T, ClearF, Scalar>(
     }
 }
 
-/// Function to test a "default_scalar" server_key function.
-pub(crate) fn test_default_scalar_function<P, T, ClearF, Scalar>(
-    param: P,
-    num_test: usize,
-    mut executor: T,
-    clear_fn: ClearF,
-) where
-    P: Into<TestParameters>,
-    Scalar: UnsignedNumeric
-        + AddAssign<Scalar>
-        + DecomposableInto<u64>
-        + RecomposableFrom<u64>
-        + From<bool>,
-    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, Scalar), BooleanBlock>,
-    ClearF: Fn(Scalar, Scalar) -> Scalar,
-    Standard: Distribution<Scalar>,
-{
-    let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let num_block = Scalar::BITS.div_ceil(cks.parameters().message_modulus().0.ilog2() as usize);
-    assert_eq!(
-        Scalar::BITS as u32 % cks.parameters().message_modulus().0.ilog2(),
-        0,
-        "bit width must be a multiple of number of bit in a block"
-    );
-
-    let mut rng = rand::thread_rng();
-
-    let sks = Arc::new(sks);
-    let cks = RadixClientKey::from((cks, num_block));
-
-    executor.setup(&cks, sks.clone());
-
-    for _ in 0..num_test {
-        let mut clear_0 = rng.gen::<Scalar>();
-        let clear_1 = rng.gen::<Scalar>();
-
-        let mut ct_0 = cks.encrypt(clear_0);
-
-        // Raise the degree, so as to ensure worst case path in operations
-        while ct_0.block_carries_are_empty() {
-            let clear_2 = rng.gen::<Scalar>();
-            let ct_2 = cks.encrypt(clear_2);
-            sks.unchecked_add_assign(&mut ct_0, &ct_2);
-            clear_0 += clear_2;
-        }
-
-        // Sanity decryption checks
-        {
-            let a: Scalar = cks.decrypt(&ct_0);
-            assert_eq!(a, clear_0);
-        }
-
-        assert!(!ct_0.block_carries_are_empty());
-        let encrypted_result = executor.execute((&ct_0, clear_1));
-
-        // Sanity decryption checks
-        {
-            let a: Scalar = cks.decrypt(&ct_0);
-            assert_eq!(a, clear_0);
-        }
-
-        let decrypted_result: Scalar = cks.decrypt_bool(&encrypted_result).into();
-
-        let expected_result = clear_fn(clear_0, clear_1);
-        assert_eq!(decrypted_result, expected_result);
-    }
-}
-
-/// This macro generates the tests for a given scalar comparison fn
+/// This macro generates the `unchecked` tests for a given scalar comparison fn
 ///
-/// All our scalar comparison function have 2 variants:
-/// - unchecked_scalar_$comparison_name_parallelized
-/// - scalar_$comparison_name_parallelized
-///
-/// So, for example, for the `gt` comparison fn,
-/// this macro will generate the tests for the 2 variants described above
-macro_rules! define_scalar_comparison_test_functions {
+/// Scalar comparisons only keep one unchecked variant,
+/// `unchecked_scalar_$comparison_name_parallelized`, so this macro generates a single test per
+/// comparison. The `default` variant is tested through the harness, see
+/// [`define_default_scalar_comparison_tests`].
+macro_rules! define_unchecked_scalar_comparison_test_functions {
     ($comparison_name:ident, $clear_type:ty) => {
         ::paste::paste!{
             fn [<integer_unchecked_scalar_ $comparison_name _parallelized_ $clear_type:lower>]<P>(param: P) where P: Into<TestParameters>{
                 let num_tests = 1;
                 let executor = CpuFunctionExecutor::new(&ServerKey::[<unchecked_scalar_ $comparison_name _parallelized>]);
                 test_unchecked_scalar_function(
-                    param,
-                    num_tests,
-                    executor,
-                    |lhs, rhs| $clear_type::from(<$clear_type>::$comparison_name(&lhs, &rhs)),
-                )
-            }
-
-            fn [<integer_default_scalar_ $comparison_name _parallelized_ $clear_type:lower>]<P>(param: P) where P: Into<TestParameters>{
-                let num_tests = 1;
-                let executor = CpuFunctionExecutor::new(&ServerKey::[<scalar_ $comparison_name _parallelized>]);
-                test_default_scalar_function(
                     param,
                     num_tests,
                     executor,
@@ -176,23 +101,211 @@ macro_rules! define_scalar_comparison_test_functions {
                 // 2M128 is too slow for 4_4, it is estimated to be 2x slower
                 TEST_PARAM_MESSAGE_4_CARRY_4_KS_PBS_GAUSSIAN_2M64,
             });
-
-            create_parameterized_test!([<integer_default_scalar_ $comparison_name _parallelized_ $clear_type:lower>]
-            {
-
-                TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128,
-                PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-                // We don't use PARAM_MESSAGE_3_CARRY_3_KS_PBS,
-                // as default test might overflow values
-                // and when using 3_3 to represent 256 we actually have more than 256 bits
-                // of message so the overflow behaviour is not the same, leading to false negatives
-
-                // 2M128 is too slow for 4_4, it is estimated to be 2x slower
-                TEST_PARAM_MESSAGE_4_CARRY_4_KS_PBS_GAUSSIAN_2M64,
-            });
         }
     };
 }
+
+//=============================================================================
+// Default Tests
+//=============================================================================
+
+/// Order of an unsigned radix value against a signed scalar, as exact integers: a negative
+/// scalar is below any value of the radix.
+fn unsigned_signed_ordering(lhs: Uint, rhs: Int) -> Ordering {
+    u128::try_from(rhs.value()).map_or(Ordering::Greater, |rhs| lhs.value().cmp(&rhs))
+}
+
+/// Generates, for each scalar comparison, the harness based tests of its `default` variant and
+/// the `integer_default_scalar_*` entry points driving them: with a `u64` scalar, and with
+/// scalars narrower than the radix, a `u8` and an `i8` (a negative one is below any value of
+/// the radix).
+///
+/// `$op` is the Rust operator the clear models are compared with. Comparisons are on the
+/// exact values, a scalar out of the radix range included.
+macro_rules! define_default_scalar_comparison_tests {
+    ($($comparison_name:ident => $op:tt),+ $(,)?) => {
+        ::paste::paste! {
+            $(
+                pub(crate) fn [<default_scalar_ $comparison_name _test>]<E>(ctx: &TestContext, executor: E)
+                where
+                    E: ExecuteOn<(RadixCiphertext, u64), BooleanBlock>,
+                {
+                    TestBuilder::new(ctx)
+                        .fixed_cases(default_scalar_fixed_cases::<u64>)
+                        .execute(executor, |(lhs, rhs): (Uint, TestScalar<u64>)| {
+                            lhs.value() $op rhs.clear().value()
+                        });
+                }
+
+                fn [<integer_default_scalar_ $comparison_name>]<P>(param: P)
+                where
+                    P: Into<TestParameters>,
+                {
+                    let ctx = TestContext::from_env(param);
+                    let mut executor = CpuFunctionExecutor::new(
+                        &ServerKey::[<scalar_ $comparison_name _parallelized>]::<RadixCiphertext, u64>,
+                    );
+                    executor.setup_with_server_key(ctx.server_key());
+                    [<default_scalar_ $comparison_name _test>](&ctx, executor);
+                }
+
+                /// Only the cases a scalar narrower than the radix adds, see
+                /// [`narrow_scalar_cases`].
+                pub(crate) fn [<narrow_scalar_scalar_ $comparison_name _test>]<E>(ctx: &TestContext, executor: E)
+                where
+                    E: ExecuteOn<(RadixCiphertext, u8), BooleanBlock>,
+                {
+                    TestBuilder::new(ctx)
+                        .input_sizes(narrow_scalar_input_sizes(ctx))
+                        // Only fixed_cases: the default scalar test of this operation already draws
+                        // random inputs, this test only adds the edges of a scalar narrower than
+                        // the radix
+                        .fixed_cases_only()
+                        .fixed_cases(narrow_scalar_cases)
+                        .execute(executor, |(lhs, rhs): (Uint, TestScalar<u8>)| {
+                            lhs.value() $op rhs.clear().value()
+                        });
+                }
+
+                fn [<integer_default_scalar_ $comparison_name _narrow_u8>]<P>(param: P)
+                where
+                    P: Into<TestParameters>,
+                {
+                    let ctx = TestContext::from_env(param);
+                    let mut executor = CpuFunctionExecutor::new(
+                        &ServerKey::[<scalar_ $comparison_name _parallelized>]::<RadixCiphertext, u8>,
+                    );
+                    executor.setup_with_server_key(ctx.server_key());
+                    [<narrow_scalar_scalar_ $comparison_name _test>](&ctx, executor);
+                }
+
+                /// Only the cases a signed scalar narrower than the radix adds, see
+                /// [`narrow_signed_scalar_on_unsigned_radix_cases`].
+                pub(crate) fn [<narrow_signed_scalar_scalar_ $comparison_name _test>]<E>(ctx: &TestContext, executor: E)
+                where
+                    E: ExecuteOn<(RadixCiphertext, i8), BooleanBlock>,
+                {
+                    TestBuilder::new(ctx)
+                        .input_sizes(narrow_scalar_input_sizes(ctx))
+                        // Only fixed_cases: the default scalar test of this operation already draws
+                        // random inputs, this test only adds the edges of a signed scalar narrower
+                        // than the radix
+                        .fixed_cases_only()
+                        .fixed_cases(narrow_signed_scalar_on_unsigned_radix_cases)
+                        .execute(executor, |(lhs, rhs): (Uint, TestScalar<i8>)| {
+                            unsigned_signed_ordering(lhs, rhs.clear()) $op Ordering::Equal
+                        });
+                }
+
+                fn [<integer_default_scalar_ $comparison_name _narrow_i8>]<P>(param: P)
+                where
+                    P: Into<TestParameters>,
+                {
+                    let ctx = TestContext::from_env(param);
+                    let mut executor = CpuFunctionExecutor::new(
+                        &ServerKey::[<scalar_ $comparison_name _parallelized>]::<RadixCiphertext, i8>,
+                    );
+                    executor.setup_with_server_key(ctx.server_key());
+                    [<narrow_signed_scalar_scalar_ $comparison_name _test>](&ctx, executor);
+                }
+
+                create_parameterized_test!([<integer_default_scalar_ $comparison_name>]);
+                create_parameterized_test!([<integer_default_scalar_ $comparison_name _narrow_u8>]);
+                create_parameterized_test!([<integer_default_scalar_ $comparison_name _narrow_i8>]);
+            )+
+        }
+    };
+}
+
+define_default_scalar_comparison_tests!(
+    eq => ==,
+    ne => !=,
+    lt => <,
+    le => <=,
+    gt => >,
+    ge => >=,
+);
+
+/// Generates, for `min` and `max`, the harness based tests of its `default` variant and the
+/// `integer_default_scalar_*` entry points driving them: with a `u64` scalar, and with a
+/// narrower `u8` one.
+///
+/// `$op` is the comparison under which the radix is selected (`<` for `min`, `>` for `max`),
+/// on the exact values. Otherwise the result is the scalar reduced to the radix width, which
+/// only differs from it when it is out of the radix range.
+macro_rules! define_default_scalar_minmax_tests {
+    ($($name:ident => $op:tt),+ $(,)?) => {
+        ::paste::paste! {
+            $(
+                pub(crate) fn [<default_scalar_ $name _test>]<E>(ctx: &TestContext, executor: E)
+                where
+                    E: ExecuteOn<(RadixCiphertext, u64), RadixCiphertext>,
+                {
+                    TestBuilder::new(ctx)
+                        .fixed_cases(default_scalar_fixed_cases::<u64>)
+                        .execute(executor, |(lhs, rhs): (Uint, TestScalar<u64>)| {
+                            if lhs.value() $op rhs.clear().value() {
+                                lhs
+                            } else {
+                                rhs.cast(lhs.bits())
+                            }
+                        });
+                }
+
+                fn [<integer_default_scalar_ $name>]<P>(param: P)
+                where
+                    P: Into<TestParameters>,
+                {
+                    let ctx = TestContext::from_env(param);
+                    let mut executor = CpuFunctionExecutor::new(
+                        &ServerKey::[<scalar_ $name _parallelized>]::<RadixCiphertext, u64>,
+                    );
+                    executor.setup_with_server_key(ctx.server_key());
+                    [<default_scalar_ $name _test>](&ctx, executor);
+                }
+
+                /// Only the cases a scalar narrower than the radix adds, see
+                /// [`narrow_scalar_cases`].
+                pub(crate) fn [<narrow_scalar_scalar_ $name _test>]<E>(ctx: &TestContext, executor: E)
+                where
+                    E: ExecuteOn<(RadixCiphertext, u8), RadixCiphertext>,
+                {
+                    TestBuilder::new(ctx)
+                        .input_sizes(narrow_scalar_input_sizes(ctx))
+                        // Only fixed_cases: the default scalar test of this operation already draws
+                        // random inputs, this test only adds the edges of a scalar narrower than
+                        // the radix
+                        .fixed_cases_only()
+                        .fixed_cases(narrow_scalar_cases)
+                        .execute(executor, |(lhs, rhs): (Uint, TestScalar<u8>)| {
+                            if lhs.value() $op rhs.clear().value() {
+                                lhs
+                            } else {
+                                rhs.cast(lhs.bits())
+                            }
+                        });
+                }
+
+                fn [<integer_default_scalar_ $name _narrow_u8>]<P>(param: P)
+                where
+                    P: Into<TestParameters>,
+                {
+                    let ctx = TestContext::from_env(param);
+                    let mut executor = CpuFunctionExecutor::new(
+                        &ServerKey::[<scalar_ $name _parallelized>]::<RadixCiphertext, u8>,
+                    );
+                    executor.setup_with_server_key(ctx.server_key());
+                    [<narrow_scalar_scalar_ $name _test>](&ctx, executor);
+                }
+
+                create_parameterized_test!([<integer_default_scalar_ $name>]);
+                create_parameterized_test!([<integer_default_scalar_ $name _narrow_u8>]);
+            )+
+        }
+    };
+}
+
+define_default_scalar_minmax_tests!(min => <, max => >);
 
 /// The goal of this function is to ensure that scalar comparisons
 /// work when the scalar type used is either bigger or smaller (in bit size)
@@ -534,70 +647,6 @@ pub(crate) fn test_unchecked_scalar_minmax<P, T, ClearF, Scalar>(
     }
 }
 
-/// Function to test a "default_scalar" server_key function.
-pub(crate) fn test_default_scalar_minmax<P, T, ClearF, Scalar>(
-    param: P,
-    num_test: usize,
-    mut executor: T,
-    clear_fn: ClearF,
-) where
-    P: Into<TestParameters>,
-    Scalar: UnsignedNumeric + AddAssign<Scalar> + DecomposableInto<u64> + RecomposableFrom<u64>,
-    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, Scalar), RadixCiphertext>,
-    ClearF: Fn(Scalar, Scalar) -> Scalar,
-    Standard: Distribution<Scalar>,
-{
-    let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let num_block = Scalar::BITS.div_ceil(cks.parameters().message_modulus().0.ilog2() as usize);
-    assert_eq!(
-        Scalar::BITS as u32 % cks.parameters().message_modulus().0.ilog2(),
-        0,
-        "bit width must be a multiple of number of bit in a block"
-    );
-
-    let mut rng = rand::thread_rng();
-
-    let sks = Arc::new(sks);
-    let cks = RadixClientKey::from((cks, num_block));
-
-    executor.setup(&cks, sks.clone());
-
-    for _ in 0..num_test {
-        let mut clear_0 = rng.gen::<Scalar>();
-        let clear_1 = rng.gen::<Scalar>();
-
-        let mut ct_0 = cks.encrypt(clear_0);
-
-        // Raise the degree, so as to ensure worst case path in operations
-        while ct_0.block_carries_are_empty() {
-            let clear_2 = rng.gen::<Scalar>();
-            let ct_2 = cks.encrypt(clear_2);
-            sks.unchecked_add_assign(&mut ct_0, &ct_2);
-            clear_0 += clear_2;
-        }
-
-        // Sanity decryption checks
-        {
-            let a: Scalar = cks.decrypt(&ct_0);
-            assert_eq!(a, clear_0);
-        }
-
-        assert!(!ct_0.block_carries_are_empty());
-        let encrypted_result = executor.execute((&ct_0, clear_1));
-
-        // Sanity decryption checks
-        {
-            let a: Scalar = cks.decrypt(&ct_0);
-            assert_eq!(a, clear_0);
-        }
-
-        let decrypted_result: Scalar = cks.decrypt(&encrypted_result);
-
-        let expected_result = clear_fn(clear_0, clear_1);
-        assert_eq!(decrypted_result, expected_result);
-    }
-}
-
 /// Function to test a scalar min or max function with a clear scalar of type `Scalar` that may be
 /// outside the range of values the ciphertext can represent.
 ///
@@ -749,16 +798,6 @@ fn integer_unchecked_scalar_max_parallelized_u256(params: crate::shortint::Class
     test_unchecked_scalar_minmax(params, 2, executor, std::cmp::max::<U256>);
 }
 
-fn integer_scalar_min_parallelized_u256(params: crate::shortint::ClassicPBSParameters) {
-    let executor = CpuFunctionExecutor::new(&ServerKey::scalar_min_parallelized);
-    test_default_scalar_minmax(params, 2, executor, std::cmp::min::<U256>);
-}
-
-fn integer_scalar_max_parallelized_u256(params: crate::shortint::ClassicPBSParameters) {
-    let executor = CpuFunctionExecutor::new(&ServerKey::scalar_max_parallelized);
-    test_default_scalar_minmax(params, 2, executor, std::cmp::max::<U256>);
-}
-
 create_parameterized_test!(integer_unchecked_scalar_min_parallelized_u256 {
     TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128,
     PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
@@ -774,27 +813,12 @@ create_parameterized_test!(integer_unchecked_scalar_max_parallelized_u256 {
     TEST_PARAM_MESSAGE_4_CARRY_4_KS_PBS_GAUSSIAN_2M64
 });
 
-create_parameterized_test!(integer_scalar_min_parallelized_u256 {
-    TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128,
-    PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-    // No test for 3_3, see define_scalar_comparison_test_functions macro
-    // 2M128 is too slow for 4_4, it is estimated to be 2x slower
-    TEST_PARAM_MESSAGE_4_CARRY_4_KS_PBS_GAUSSIAN_2M64
-});
-create_parameterized_test!(integer_scalar_max_parallelized_u256 {
-    TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128,
-    PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-    // No test for 3_3, see define_scalar_comparison_test_functions macro
-    // 2M128 is too slow for 4_4, it is estimated to be 2x slower
-    TEST_PARAM_MESSAGE_4_CARRY_4_KS_PBS_GAUSSIAN_2M64
-});
-
-define_scalar_comparison_test_functions!(eq, U256);
-define_scalar_comparison_test_functions!(ne, U256);
-define_scalar_comparison_test_functions!(lt, U256);
-define_scalar_comparison_test_functions!(le, U256);
-define_scalar_comparison_test_functions!(gt, U256);
-define_scalar_comparison_test_functions!(ge, U256);
+define_unchecked_scalar_comparison_test_functions!(eq, U256);
+define_unchecked_scalar_comparison_test_functions!(ne, U256);
+define_unchecked_scalar_comparison_test_functions!(lt, U256);
+define_unchecked_scalar_comparison_test_functions!(le, U256);
+define_unchecked_scalar_comparison_test_functions!(gt, U256);
+define_unchecked_scalar_comparison_test_functions!(ge, U256);
 
 create_parameterized_test!(integer_unchecked_scalar_comparisons_edge {
     TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128,
