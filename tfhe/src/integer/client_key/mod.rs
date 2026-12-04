@@ -3,10 +3,6 @@
 //! Client keys are the keys used to encrypt an decrypt data.
 //! These are private and **MUST NOT** be shared.
 
-#[cfg(feature = "experimental")]
-pub(crate) mod crt;
-#[cfg(feature = "experimental")]
-mod native_crt;
 mod radix;
 pub(crate) mod secret_encryption_key;
 
@@ -25,8 +21,6 @@ use crate::integer::encryption::encrypt_words_radix_impl;
 use crate::shortint::ciphertext::Degree;
 use crate::shortint::parameters::CompressionParameters;
 use crate::shortint::{AtomicPatternParameters, Ciphertext, ClientKey as ShortintClientKey};
-#[cfg(feature = "experimental")]
-pub use crt::CrtClientKey;
 pub use radix::RadixClientKey;
 use secret_encryption_key::SecretEncryptionKeyView;
 use serde::{Deserialize, Serialize};
@@ -36,8 +30,6 @@ use tfhe_versionable::Versionize;
 ///
 /// This key encrypts integers in radix decomposition, each block
 /// using the same crypto parameters.
-///
-/// To encrypt in CRT decomposition, see `CrtClientKey` (requires the `experimental` feature).
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone, Versionize)]
 #[versionize(ClientKeyVersions)]
 pub struct ClientKey {

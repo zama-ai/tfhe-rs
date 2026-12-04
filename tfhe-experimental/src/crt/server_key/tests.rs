@@ -1,8 +1,8 @@
-use crate::integer::gen_keys_crt;
-use crate::shortint::ciphertext::NoiseLevel;
-use crate::shortint::parameters::v1_6::V1_6_PARAM_MESSAGE_5_CARRY_1_KS_PBS_GAUSSIAN_2M128;
-use crate::shortint::parameters::*;
+use crate::crt::gen_keys_crt;
 use rand::Rng;
+use tfhe::shortint::ciphertext::NoiseLevel;
+use tfhe::shortint::parameters::v1_6::V1_6_PARAM_MESSAGE_5_CARRY_1_KS_PBS_GAUSSIAN_2M128;
+use tfhe::shortint::parameters::*;
 
 /// Number of loop iteration within randomized tests
 const NB_TESTS: usize = 30;

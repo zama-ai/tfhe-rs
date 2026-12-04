@@ -78,8 +78,6 @@ pub mod transciphering;
 #[cfg(feature = "zk-pok")]
 pub use ciphertext::ProvenCompactCiphertextList;
 
-#[cfg(feature = "experimental")]
-pub use self::{ciphertext::CrtCiphertext, client_key::CrtClientKey, server_key::CrtServerKey};
 pub use bigint::i256::I256;
 pub use bigint::i512::I512;
 pub use bigint::u256::U256;
@@ -137,38 +135,4 @@ where
     let (cks, sks) = gen_keys(parameters_set);
 
     (RadixClientKey::from((cks, num_blocks)), sks)
-}
-
-/// Generate a couple of client and server keys with given parameters, for computations on
-/// [`CrtCiphertext`].
-///
-/// ```rust
-/// use tfhe::integer::gen_keys_crt;
-/// use tfhe::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128;
-///
-/// // generate the client key and the server key:
-/// let basis = vec![2, 3, 5];
-/// let (cks, sks) = gen_keys_crt(PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128, basis);
-/// ```
-#[cfg(feature = "experimental")]
-pub fn gen_keys_crt<P>(parameters_set: P, basis: Vec<u64>) -> (CrtClientKey, CrtServerKey)
-where
-    P: Into<crate::shortint::parameters::AtomicPatternParameters>,
-{
-    #[cfg(any(test, feature = "internal-keycache"))]
-    {
-        let (cks, sks) = keycache::KEY_CACHE.get_from_params(parameters_set);
-
-        (
-            CrtClientKey::from((cks, basis)),
-            CrtServerKey::from_raw_parts(sks.into_raw_parts()),
-        )
-    }
-    #[cfg(all(not(test), not(feature = "internal-keycache")))]
-    {
-        let cks = CrtClientKey::from((ClientKey::new(parameters_set), basis));
-        let sks = CrtServerKey::new(&cks);
-
-        (cks, sks)
-    }
 }

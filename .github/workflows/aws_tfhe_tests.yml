@@ -39,6 +39,9 @@ jobs:
       boolean_test: ${{ env.IS_PULL_REQUEST == 'false' ||
         steps.changed-files.outputs.boolean_any_changed ||
         steps.changed-files.outputs.dependencies_any_changed }}
+      crt_test: ${{ env.IS_PULL_REQUEST == 'false' ||
+        steps.changed-files.outputs.crt_any_changed ||
+        steps.changed-files.outputs.dependencies_any_changed }}
       shortint_test: ${{ env.IS_PULL_REQUEST == 'false' ||
         steps.changed-files.outputs.shortint_any_changed ||
         steps.changed-files.outputs.dependencies_any_changed }}
@@ -93,6 +96,14 @@ jobs:
               - tfhe-experimental/Cargo.toml
               - tfhe-experimental/src/lib.rs
               - tfhe-experimental/src/boolean/**
+            crt:
+              - tfhe/src/core_crypto/**
+              - tfhe/src/keycache/**
+              - tfhe/src/shortint/**
+              - tfhe/src/integer/**
+              - tfhe-experimental/Cargo.toml
+              - tfhe-experimental/src/lib.rs
+              - tfhe-experimental/src/crt/**
             shortint:
               - tfhe/src/core_crypto/**
               - tfhe/src/shortint/**
@@ -132,6 +143,7 @@ jobs:
           steps.changed-files.outputs.zk_pok_any_changed == 'true' ||
           steps.changed-files.outputs.core_crypto_any_changed == 'true' ||
           steps.changed-files.outputs.boolean_any_changed == 'true' ||
+          steps.changed-files.outputs.crt_any_changed == 'true' ||
           steps.changed-files.outputs.shortint_any_changed == 'true' ||
           steps.changed-files.outputs.transciphering_any_changed == 'true' ||
           steps.changed-files.outputs.strings_any_changed == 'true' ||
@@ -187,6 +199,11 @@ jobs:
         if: needs.should-run.outputs.boolean_test == 'true'
         run: |
           make test_boolean
+
+      - name: Run CRT tests
+        if: needs.should-run.outputs.crt_test == 'true'
+        run: |
+          make test_crt
 
       - name: Run C API tests
         if: needs.should-run.outputs.c_api_test == 'true'

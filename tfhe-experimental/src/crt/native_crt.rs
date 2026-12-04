@@ -1,10 +1,10 @@
 //! Encryption of shortint blocks without padding bit, with a message modulus that need not be a
 //! power of two.
 
-use crate::core_crypto::prelude::{lwe_ciphertext_plaintext_add_assign, Plaintext};
-use crate::shortint::ciphertext::{Degree, NoiseLevel};
-use crate::shortint::parameters::{CarryModulus, MessageModulus};
-use crate::shortint::{Ciphertext, ClientKey, CompressedCiphertext};
+use tfhe::core_crypto::prelude::{lwe_ciphertext_plaintext_add_assign, Plaintext};
+use tfhe::shortint::ciphertext::{Degree, NoiseLevel};
+use tfhe::shortint::parameters::{CarryModulus, MessageModulus};
+use tfhe::shortint::{Ciphertext, ClientKey, CompressedCiphertext};
 
 /// The blocks have no carry space: the whole torus encodes the message.
 const CARRY_MODULUS: CarryModulus = CarryModulus(1);
@@ -75,11 +75,11 @@ pub(super) fn decrypt(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128;
+    use tfhe::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128;
 
     #[test]
     fn native_crt_encrypt_decrypt() {
-        let keys = crate::shortint::keycache::KEY_CACHE
+        let keys = tfhe::shortint::keycache::KEY_CACHE
             .get_from_param(PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128);
         let cks = keys.client_key();
         let modulus = MessageModulus(3);

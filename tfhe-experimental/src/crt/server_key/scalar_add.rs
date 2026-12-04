@@ -1,4 +1,4 @@
-use crate::integer::{CrtCiphertext, CrtServerKey};
+use crate::crt::{CrtCiphertext, CrtServerKey};
 
 impl CrtServerKey {
     /// Computes homomorphically an addition between a scalar and a ciphertext.
@@ -11,8 +11,8 @@ impl CrtServerKey {
     /// # Example
     ///
     ///```rust
-    /// use tfhe::integer::gen_keys_crt;
     /// use tfhe::shortint::parameters::PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128;
+    /// use tfhe_experimental::crt::gen_keys_crt;
     ///
     /// // Generate the client key and the server key:
     /// let basis = vec![2, 3, 5];

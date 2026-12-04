@@ -1,17 +1,16 @@
-use super::IntegerCiphertext;
-use crate::shortint::{Ciphertext, CompressedCiphertext};
 use serde::{Deserialize, Serialize};
+use tfhe::integer::IntegerCiphertext;
+use tfhe::shortint::{Ciphertext, CompressedCiphertext};
 
 /// Structure containing a ciphertext in CRT decomposition.
 ///
 /// For this CRT decomposition, each block is encrypted using
 /// the same parameters.
 // Experimental type, serializable but intentionally not versioned
-#[cfg_attr(dylint_lib = "tfhe_lints", allow(serialize_without_versionize))]
 #[derive(Serialize, Clone, Deserialize)]
 pub struct BaseCrtCiphertext<Block> {
-    pub(crate) blocks: Vec<Block>,
-    pub(crate) moduli: Vec<u64>,
+    pub(super) blocks: Vec<Block>,
+    pub(super) moduli: Vec<u64>,
 }
 
 /// Structure containing a ciphertext in CRT decomposition.

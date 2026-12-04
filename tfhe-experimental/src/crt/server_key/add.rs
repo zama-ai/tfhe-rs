@@ -1,4 +1,4 @@
-use crate::integer::{CrtCiphertext, CrtServerKey};
+use crate::crt::{CrtCiphertext, CrtServerKey};
 
 impl CrtServerKey {
     pub fn unchecked_add_assign(&self, ct_left: &mut CrtCiphertext, ct_right: &CrtCiphertext) {
