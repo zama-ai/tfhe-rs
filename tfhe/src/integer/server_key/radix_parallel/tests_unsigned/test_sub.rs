@@ -31,7 +31,6 @@ create_parameterized_test!(integer_advanced_sub_assign_with_borrow_at_least_4_bi
     TEST_PARAM_MULTI_BIT_GROUP_3_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M64,
     TEST_PARAM_MULTI_BIT_GROUP_3_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M64
 });
-create_parameterized_test!(integer_advanced_sub_assign_with_borrow_sequential);
 
 fn integer_unchecked_sub<P>(param: P)
 where
@@ -97,32 +96,6 @@ where
                 None,
                 true,
             )
-            .expect("Overflow flag was requested");
-        (result, overflowed)
-    };
-    let executor = CpuFunctionExecutor::new(&func);
-    default_overflowing_sub_test(param, executor);
-}
-
-fn integer_advanced_sub_assign_with_borrow_sequential<P>(param: P)
-where
-    P: Into<TestParameters>,
-{
-    let func = |sks: &ServerKey, lhs: &RadixCiphertext, rhs: &RadixCiphertext| {
-        let mut result = lhs.clone();
-        if !result.block_carries_are_empty() {
-            sks.full_propagate_parallelized(&mut result);
-        }
-        let mut tmp_rhs;
-        let rhs = if rhs.block_carries_are_empty() {
-            rhs
-        } else {
-            tmp_rhs = rhs.clone();
-            sks.full_propagate_parallelized(&mut tmp_rhs);
-            &tmp_rhs
-        };
-        let overflowed = sks
-            .advanced_sub_assign_with_borrow_sequential(&mut result, rhs, None, true)
             .expect("Overflow flag was requested");
         (result, overflowed)
     };

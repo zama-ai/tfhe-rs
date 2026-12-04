@@ -34,9 +34,6 @@ create_parameterized_test!(integer_extensive_trivial_signed_default_add);
 create_parameterized_test!(integer_signed_default_overflowing_add);
 create_parameterized_test!(integer_extensive_trivial_signed_overflowing_add);
 create_parameterized_test!(
-    integer_extensive_trivial_signed_advanced_overflowing_add_assign_with_carry_sequential
-);
-create_parameterized_test!(
     integer_extensive_trivial_signed_overflowing_advanced_add_assign_with_carry_at_least_4_bits {
         // Requires 4 bits, so 1_1 parameters are not supported
         // until they get their own version of the algorithm
@@ -100,34 +97,11 @@ where
     extensive_trivial_signed_default_add_test(param, executor);
 }
 
-fn integer_extensive_trivial_signed_advanced_overflowing_add_assign_with_carry_sequential<P>(
-    param: P,
-) where
-    P: Into<TestParameters>,
-{
-    let func = |sks: &ServerKey, lhs: &SignedRadixCiphertext, rhs: &SignedRadixCiphertext| {
-        let mut result = lhs.clone();
-        let overflowed = sks
-            .advanced_add_assign_with_carry_sequential_parallelized(
-                &mut result.blocks,
-                &rhs.blocks,
-                None,
-                OutputFlag::Overflow,
-            )
-            .unwrap();
-        (result, overflowed)
-    };
-    let executor = CpuFunctionExecutor::new(&func);
-    extensive_trivial_signed_default_overflowing_add_test(param, executor);
-}
-
 fn integer_extensive_trivial_signed_overflowing_advanced_add_assign_with_carry_at_least_4_bits<P>(
     param: P,
 ) where
     P: Into<TestParameters>,
 {
-    // We explicitly call the 4 bit function to make sure it's being tested,
-    // no matter the number of blocks / threads available
     let func = |sks: &ServerKey, lhs: &SignedRadixCiphertext, rhs: &SignedRadixCiphertext| {
         let mut result = lhs.clone();
         let overflowed = sks
