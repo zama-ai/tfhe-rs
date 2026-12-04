@@ -162,7 +162,12 @@ impl ServerKey {
                 self.add_assign_with_carry_parallelized(&mut lhs, &rhs, None);
                 blocks[1..].clone_from_slice(&lhs.blocks);
             } else {
-                self.propagate_single_carry_parallelized(&mut blocks[..]);
+                let input_carry = None;
+                self.propagate_single_carry_parallelized(
+                    blocks,
+                    input_carry,
+                    add::PropagationFlag::None,
+                );
             }
         } else {
             let max_degree_to_receive_carry = MaxDegree::before_sequential_carry_prop(
