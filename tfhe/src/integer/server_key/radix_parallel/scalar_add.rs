@@ -1,3 +1,4 @@
+use super::CarryPropagation;
 use crate::core_crypto::prelude::{SignedNumeric, UnsignedNumeric};
 use crate::integer::block_decomposition::{BlockDecomposer, DecomposableInto};
 use crate::integer::ciphertext::IntegerRadixCiphertext;
@@ -522,20 +523,19 @@ impl ServerKey {
         T: IntegerRadixCiphertext,
     {
         assert_eq!(lhs.blocks().len(), scalar_blocks.len());
-        if self.is_eligible_for_parallel_single_carry_propagation(lhs.blocks().len()) {
-            self.add_assign_scalar_blocks_with_carry_parallelized(
+        match self.carry_propagation() {
+            CarryPropagation::Grouped => self.add_assign_scalar_blocks_with_carry_parallelized(
                 lhs,
                 scalar_blocks,
                 input_carry,
                 compute_overflow,
-            )
-        } else {
-            self.add_assign_scalar_blocks_with_carry_sequential(
+            ),
+            CarryPropagation::Ripple1_1 => self.add_assign_scalar_blocks_with_carry_1_1(
                 lhs,
                 scalar_blocks.as_slice(),
                 input_carry,
                 compute_overflow,
-            )
+            ),
         }
     }
 
@@ -730,7 +730,12 @@ impl ServerKey {
 
                     let lut = if T::IS_SIGNED {
                         self.key.generate_lookup_table(|block| {
-                            let input_carry = (block >> 1) & 1;
+                            // A single packing receives the caller's carry directly.
+                            let input_carry = if packed_blocks.len() == 1 {
+                                u64::from(input_carry)
+                            } else {
+                                (block >> 1) & 1
+                            };
                             let does_overflow_if_carry_is_1 = (block >> 3) & 1;
                             let does_overflow_if_carry_is_0 = (block >> 2) & 1;
                             if input_carry == 1 {
@@ -948,7 +953,7 @@ impl ServerKey {
         (grouping_size, propagation_blocks, shifted_partial_result)
     }
 
-    fn add_assign_scalar_blocks_with_carry_sequential<T>(
+    fn add_assign_scalar_blocks_with_carry_1_1<T>(
         &self,
         lhs: &mut T,
         scalar_blocks: &[u8],
@@ -958,6 +963,7 @@ impl ServerKey {
     where
         T: IntegerRadixCiphertext,
     {
+        debug_assert_eq!(self.message_modulus().0, 2);
         assert!(!lhs.blocks().is_empty());
         assert_eq!(lhs.blocks().len(), scalar_blocks.len());
 
@@ -1007,28 +1013,9 @@ impl ServerKey {
                                     / self.message_modulus().0;
 
                             if T::IS_SIGNED {
-                                let input_carry_to_last_bit = if self.message_modulus().0 > 2 {
-                                    // i.e divided by 2
-                                    let modulus_without_last_bit = self.message_modulus().0 >> 1;
-                                    let mask_to_remove_last_bit = modulus_without_last_bit - 1;
-
-                                    let last_block_except_last_bit =
-                                        last_block & mask_to_remove_last_bit;
-                                    let last_scalar_expect_last_bit =
-                                        last_scalar_b & mask_to_remove_last_bit;
-
-                                    (last_scalar_expect_last_bit
-                                        + last_block_except_last_bit
-                                        + input_carry_into_last_block)
-                                        / modulus_without_last_bit
-                                } else {
-                                    // blocks store only one bit of message
-                                    // so the input carry of the block is the input carry
-                                    // of the last bit
-                                    input_carry_into_last_block
-                                };
-
-                                u64::from(input_carry_to_last_bit != output_carry)
+                                // With one message bit, the carry into the block enters the sign
+                                // bit.
+                                u64::from(input_carry_into_last_block != output_carry)
                             } else {
                                 // mask by one just so the degree estimation correctly says
                                 // Degree 1 as the out degree for this LUT
