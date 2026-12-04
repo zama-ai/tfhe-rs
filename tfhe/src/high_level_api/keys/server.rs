@@ -563,11 +563,23 @@ impl CompressedServerKey {
         }
     }
 
+    /// Decompresses the key to the default GPU
+    ///
+    /// # Panics
+    ///
+    /// Panics if the GPU does not support the configuration of the key, for example if its PBS
+    /// order is not keyswitch then PBS.
     #[cfg(feature = "gpu")]
     pub fn decompress_to_gpu(&self) -> CudaServerKey {
         self.decompress_to_specific_gpu(crate::CudaGpuChoice::default())
     }
 
+    /// Decompresses the key to the GPUs of `gpu_choice`
+    ///
+    /// # Panics
+    ///
+    /// Panics if the GPU does not support the configuration of the key, for example if its PBS
+    /// order is not keyswitch then PBS.
     #[cfg(feature = "gpu")]
     pub fn decompress_to_specific_gpu(
         &self,
