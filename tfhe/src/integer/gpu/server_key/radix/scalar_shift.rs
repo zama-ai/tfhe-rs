@@ -165,7 +165,7 @@ impl CudaServerKey {
         u64: CastFrom<Scalar>,
         T: CudaIntegerRadixCiphertext,
     {
-        if !ct.block_carries_are_empty() {
+        if !ct.is_clean() {
             self.full_propagate_assign(ct, streams);
         }
 
@@ -276,7 +276,7 @@ impl CudaServerKey {
         u64: CastFrom<Scalar>,
         T: CudaIntegerRadixCiphertext,
     {
-        if !ct.block_carries_are_empty() {
+        if !ct.is_clean() {
             self.full_propagate_assign(ct, streams);
         }
 
@@ -291,7 +291,7 @@ impl CudaServerKey {
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
-        let full_prop_mem = if ct.block_carries_are_empty() {
+        let full_prop_mem = if ct.is_clean() {
             0
         } else {
             let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key
@@ -349,7 +349,7 @@ impl CudaServerKey {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
 
-        let full_prop_mem = if ct.block_carries_are_empty() {
+        let full_prop_mem = if ct.is_clean() {
             0
         } else {
             cuda_backend_get_full_propagate_assign_size_on_gpu(

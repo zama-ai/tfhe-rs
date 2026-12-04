@@ -73,19 +73,21 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         if scalar != Scalar::ZERO {
-            let decomposed_scalar =
-                BlockDecomposer::with_early_stop_at_zero(scalar, self.message_modulus.0.ilog2())
-                    .iter_as::<u64>()
-                    .take(ct.as_ref().d_blocks.lwe_ciphertext_count().0)
-                    .collect::<Vec<_>>();
-            // If the scalar is decomposed using less than the number of blocks our ciphertext
-            // has, we just don't touch ciphertext's last blocks
+            // Extended (sign extended if signed) or truncated to the radix width, so that a
+            // negative scalar narrower than the radix also sets its upper blocks
+            let decomposed_scalar = BlockDecomposer::with_block_count(
+                scalar,
+                self.message_modulus.0.ilog2(),
+                ct.as_ref().d_blocks.lwe_ciphertext_count().0,
+            )
+            .iter_as::<u64>()
+            .collect::<Vec<_>>();
             self.unchecked_scalar_blocks_add_assign(ct, &decomposed_scalar, streams);
         }
     }
 
     /// Adds the blocks of an already decomposed scalar to the first blocks of `ct`.
-    fn unchecked_scalar_blocks_add_assign<T>(
+    pub(super) fn unchecked_scalar_blocks_add_assign<T>(
         &self,
         ct: &mut T,
         decomposed_scalar: &[u64],
