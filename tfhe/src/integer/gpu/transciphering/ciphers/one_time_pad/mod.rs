@@ -20,6 +20,7 @@
 #[cfg(test)]
 mod test;
 
+use std::borrow::Borrow;
 use std::num::NonZeroUsize;
 use std::slice;
 
@@ -397,6 +398,47 @@ impl CudaOneTimePadFheSecretMask {
         let ct_count = self.secret_mask.as_ref().d_blocks.lwe_ciphertext_count().0;
         u64::try_from(ct_count).unwrap() * u64::from(self.layout.bits_per_ct().get())
     }
+
+    /// The n_bits bits of keystream starting at the bit position counter of the mask, as a copy
+    /// of its ciphertexts. Checked in the CPU order, so that an invalid draw gets the CPU error.
+    pub(crate) fn keystream_at(
+        &self,
+        counter: u64,
+        n_bits: usize,
+        sks: &CudaServerKey,
+        streams: &CudaStreams,
+    ) -> Result<CudaFheKeyStream, FheKeyStreamError> {
+        let layout = self.layout.clone();
+        let bits_per_ct = u64::from(layout.bits_per_ct().get());
+        if !counter.is_multiple_of(bits_per_ct) {
+            return Err(FheKeyStreamError::UnalignedCounter);
+        }
+
+        if n_bits == 0 {
+            let empty = sks.create_trivial_zero_radix(0, streams);
+            return CudaFheKeyStream::try_new(empty, layout);
+        }
+
+        let n_bits = u64::try_from(n_bits).unwrap();
+        if self.bit_count().saturating_sub(counter) < n_bits {
+            return Err(InsufficientKeystream.into());
+        }
+
+        // The counter is aligned, so the keystream starts with a whole mask ciphertext
+        let start = usize::try_from(counter / bits_per_ct).unwrap();
+        let n_cts = usize::try_from(n_bits.div_ceil(bits_per_ct)).unwrap();
+        let ct_range = start..start + n_cts;
+
+        let mask = self.secret_mask.as_ref();
+        let keystream = CudaUnsignedRadixCiphertext::new(
+            mask.d_blocks.get(streams, ct_range.clone()),
+            CudaRadixCiphertextInfo {
+                blocks: mask.info.blocks[ct_range].to_vec(),
+            },
+        );
+
+        CudaFheKeyStream::try_new(keystream, layout)
+    }
 }
 
 /// Squashed blocks of a mask without ciphertext. The backend cannot squash an empty list, and a
@@ -511,14 +553,17 @@ impl CudaSquashedNoiseOneTimePadFheSecretMask {
 
 /// GPU counterpart of [OneTimePadFheState](crate::transciphering::OneTimePadFheState). Drawing
 /// keystream is a copy without PBS, the cost of the one time pad is in apply_keystream.
-pub struct CudaOneTimePadState {
-    secret_mask: CudaOneTimePadFheSecretMask,
+///
+/// M is the mask or a reference to it. A session owns its mask. Inputs encrypted with different
+/// parts of one mask each take a state that borrows it, set at their own position.
+pub struct CudaOneTimePadState<M = CudaOneTimePadFheSecretMask> {
+    secret_mask: M,
     /// In bits. May go past the end of the mask.
     current_counter: u64,
 }
 
-impl CudaOneTimePadState {
-    pub fn new(secret_mask: CudaOneTimePadFheSecretMask) -> Self {
+impl<M: Borrow<CudaOneTimePadFheSecretMask>> CudaOneTimePadState<M> {
+    pub fn new(secret_mask: M) -> Self {
         Self {
             secret_mask,
             current_counter: 0,
@@ -527,6 +572,7 @@ impl CudaOneTimePadState {
 
     pub fn remaining_bits(&self) -> u64 {
         self.secret_mask
+            .borrow()
             .bit_count()
             .saturating_sub(self.current_counter)
     }
@@ -545,7 +591,7 @@ impl CudaOneTimePadState {
         output_layout: &TranscipheringOutputLayout,
         streams: &CudaStreams,
     ) -> Result<u64, TranscipherError> {
-        let layout = &self.secret_mask.layout;
+        let layout = &self.secret_mask.borrow().layout;
         let apply_keystream_size =
             get_apply_keystream_size_on_gpu(sks, layout, input, output_layout, streams)?;
 
@@ -556,50 +602,26 @@ impl CudaOneTimePadState {
     }
 }
 
-impl CudaIntegerTranscipherer for CudaOneTimePadState {
+impl<M: Borrow<CudaOneTimePadFheSecretMask>> CudaIntegerTranscipherer for CudaOneTimePadState<M> {
     fn kind(&self) -> StreamCipherKind {
         StreamCipherKind::OneTimePad
     }
 
-    /// Checked in the CPU order, so that an invalid draw gets the CPU error.
     fn next_keystream_bits(
         &mut self,
         sks: &CudaServerKey,
         n_bits: usize,
         streams: &CudaStreams,
     ) -> Result<CudaFheKeyStream, FheKeyStreamError> {
-        let layout = self.secret_mask.layout.clone();
-        let bits_per_ct = u64::from(layout.bits_per_ct().get());
-        if !self.current_counter.is_multiple_of(bits_per_ct) {
-            return Err(FheKeyStreamError::UnalignedCounter);
-        }
+        let keystream =
+            self.secret_mask
+                .borrow()
+                .keystream_at(self.current_counter, n_bits, sks, streams)?;
 
-        if n_bits == 0 {
-            let empty = sks.create_trivial_zero_radix(0, streams);
-            return CudaFheKeyStream::try_new(empty, layout);
-        }
-
-        let n_bits = u64::try_from(n_bits).unwrap();
-        if self.remaining_bits() < n_bits {
-            return Err(InsufficientKeystream.into());
-        }
-
-        // The counter is aligned, so the keystream starts with a whole mask ciphertext
-        let start = usize::try_from(self.current_counter / bits_per_ct).unwrap();
-        let n_cts = usize::try_from(n_bits.div_ceil(bits_per_ct)).unwrap();
-        let ct_range = start..start + n_cts;
-
-        let mask = self.secret_mask.secret_mask.as_ref();
-        let keystream = CudaUnsignedRadixCiphertext::new(
-            mask.d_blocks.get(streams, ct_range.clone()),
-            CudaRadixCiphertextInfo {
-                blocks: mask.info.blocks[ct_range].to_vec(),
-            },
-        );
-
-        let keystream = CudaFheKeyStream::try_new(keystream, layout)?;
-
-        self.current_counter = self.current_counter.checked_add(n_bits).unwrap();
+        self.current_counter = self
+            .current_counter
+            .checked_add(u64::try_from(n_bits).unwrap())
+            .unwrap();
 
         Ok(keystream)
     }
