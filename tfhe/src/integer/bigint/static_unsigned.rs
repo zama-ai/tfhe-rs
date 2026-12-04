@@ -275,6 +275,14 @@ impl<const N: usize> OverflowingAdd<Self> for StaticUnsignedBigInt<N> {
     }
 }
 
+// Implements WrappingAdd so that this BigInt can be used the same way as numeric PDTs for
+// wrapping operations. Delegates to the existing addition which handles wrapping.
+impl<const N: usize> num_traits::WrappingAdd for StaticUnsignedBigInt<N> {
+    fn wrapping_add(&self, v: &Self) -> Self {
+        *self + *v
+    }
+}
+
 impl<const N: usize> std::ops::Not for StaticUnsignedBigInt<N> {
     type Output = Self;
 

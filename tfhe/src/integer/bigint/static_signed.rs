@@ -137,6 +137,14 @@ impl<const N: usize> std::ops::AddAssign<Self> for StaticSignedBigInt<N> {
     }
 }
 
+// Implements WrappingAdd so that this BigInt can be used the same way as numeric PDTs for
+// wrapping operations. Delegates to the existing addition which handles wrapping.
+impl<const N: usize> num_traits::WrappingAdd for StaticSignedBigInt<N> {
+    fn wrapping_add(&self, v: &Self) -> Self {
+        *self + *v
+    }
+}
+
 impl<const N: usize> std::ops::Neg for StaticSignedBigInt<N> {
     type Output = Self;
 

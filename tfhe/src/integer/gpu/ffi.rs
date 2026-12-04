@@ -569,8 +569,10 @@ where
         chosen_multiplier.l >= numerator_bits;
 
     let rhs = if scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator {
-        let cst = chosen_multiplier.multiplier
-            - (<Scalar::Unsigned as Reciprocable>::DoublePrecision::ONE << numerator_bits);
+        // Mirrors the CPU path, the wrapping_sub is needed
+        let cst = chosen_multiplier.multiplier.wrapping_sub(
+            <Scalar::Unsigned as Reciprocable>::DoublePrecision::ONE << numerator_bits,
+        );
         Scalar::DoublePrecision::cast_from(cst)
     } else {
         Scalar::DoublePrecision::cast_from(chosen_multiplier.multiplier)
@@ -3097,8 +3099,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_signed_scalar_div_rem_assign<
         chosen_multiplier.l >= numerator_bits;
 
     let rhs = if scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator {
-        let cst = chosen_multiplier.multiplier
-            - (<Scalar::Unsigned as Reciprocable>::DoublePrecision::ONE << numerator_bits);
+        // Mirrors the CPU path, the wrapping_sub is needed
+        let cst = chosen_multiplier.multiplier.wrapping_sub(
+            <Scalar::Unsigned as Reciprocable>::DoublePrecision::ONE << numerator_bits,
+        );
         Scalar::DoublePrecision::cast_from(cst)
     } else {
         Scalar::DoublePrecision::cast_from(chosen_multiplier.multiplier)
@@ -3359,8 +3363,10 @@ where
         chosen_multiplier.l >= numerator_bits;
 
     let rhs = if scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator {
-        let cst = chosen_multiplier.multiplier
-            - (<Scalar::Unsigned as Reciprocable>::DoublePrecision::ONE << numerator_bits);
+        // Mirrors the CPU path, the wrapping_sub is needed
+        let cst = chosen_multiplier.multiplier.wrapping_sub(
+            <Scalar::Unsigned as Reciprocable>::DoublePrecision::ONE << numerator_bits,
+        );
         Scalar::DoublePrecision::cast_from(cst)
     } else {
         Scalar::DoublePrecision::cast_from(chosen_multiplier.multiplier)
@@ -3600,8 +3606,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_signed_scalar_div_assign<T: Unsigned
         chosen_multiplier.l >= numerator_bits;
 
     let rhs = if scalar_divisor_ffi.is_chosen_multiplier_geq_two_pow_numerator {
-        let cst = chosen_multiplier.multiplier
-            - (<Scalar::Unsigned as Reciprocable>::DoublePrecision::ONE << numerator_bits);
+        // Mirrors the CPU path, the wrapping_sub is needed
+        let cst = chosen_multiplier.multiplier.wrapping_sub(
+            <Scalar::Unsigned as Reciprocable>::DoublePrecision::ONE << numerator_bits,
+        );
         Scalar::DoublePrecision::cast_from(cst)
     } else {
         Scalar::DoublePrecision::cast_from(chosen_multiplier.multiplier)
