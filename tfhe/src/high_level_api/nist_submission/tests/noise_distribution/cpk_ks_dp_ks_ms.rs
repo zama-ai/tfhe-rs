@@ -12,7 +12,9 @@ use crate::shortint::server_key::tests::noise_distribution::dp_ks_ms::dp_ks_any_
 use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulation::{
     DynLwe, NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
 };
-use crate::shortint::server_key::tests::noise_distribution::utils::to_json::TestJsonGuard;
+use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
+    TestJsonRecorder, TestKind,
+};
 use crate::shortint::server_key::tests::noise_distribution::utils::traits::{
     AllocateCenteredBinaryShiftedStandardModSwitchResult,
     AllocateDriftTechniqueStandardModSwitchResult, AllocateLweKeyswitchResult,
@@ -287,7 +289,12 @@ fn cpk_ks_dp_ks_any_ms_noise_helper(
 
 fn noise_check_encrypt_cpk_ks_dp_ks_ms_noise(meta_params: MetaParameters, filename_suffix: &str) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let recorder = TestJsonRecorder::new_cpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Noise,
+    );
     let (params, cpk_params, ksk_from_cpk_params) = {
         let compute_params = meta_params
             .compute_parameters
@@ -430,7 +437,7 @@ fn noise_check_encrypt_cpk_ks_dp_ks_ms_noise(meta_params: MetaParameters, filena
     );
 
     noise_check(
-        &guard,
+        &recorder,
         mean_variance_result,
         Some(before_ms_normality.null_hypothesis_is_valid),
     );
@@ -442,7 +449,12 @@ create_parameterized_stringified_test!(noise_check_encrypt_cpk_ks_dp_ks_ms_noise
 
 fn noise_check_encrypt_cpk_ks_dp_ks_ms_pfail(meta_params: MetaParameters, filename_suffix: &str) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let recorder = TestJsonRecorder::new_cpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Pfail,
+    );
 
     let (params, cpk_params, ksk_from_cpk_params) = {
         let compute_params = meta_params
@@ -536,7 +548,7 @@ fn noise_check_encrypt_cpk_ks_dp_ks_ms_pfail(meta_params: MetaParameters, filena
 
     let test_result = PfailTestResult { measured_fails };
 
-    pfail_check(&pfail_test_meta, test_result, &guard);
+    pfail_check(&pfail_test_meta, test_result, &recorder);
 }
 
 create_parameterized_stringified_test!(noise_check_encrypt_cpk_ks_dp_ks_ms_pfail {
