@@ -3638,6 +3638,7 @@ dependencies = [
  "js-sys",
  "log",
  "num-bigint 0.5.1",
+ "num-traits",
  "paste",
  "pulp",
  "rand 0.8.6",

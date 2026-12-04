@@ -2,6 +2,7 @@ use crate::core_crypto::prelude::Numeric;
 use crate::integer::block_decomposition::{BlockDecomposer, DecomposableInto, PaddingBitValue};
 use crate::integer::ciphertext::IntegerRadixCiphertext;
 use crate::integer::ServerKey;
+use num_traits::WrappingAdd;
 
 pub trait TwosComplementNegation {
     fn twos_complement_negation(self) -> Self;
@@ -9,11 +10,11 @@ pub trait TwosComplementNegation {
 
 impl<T> TwosComplementNegation for T
 where
-    T: Numeric + std::ops::Not<Output = Self> + std::ops::Add<Self, Output = Self>,
+    T: Numeric + std::ops::Not<Output = Self> + WrappingAdd,
 {
     fn twos_complement_negation(self) -> Self {
         let flipped = !self;
-        flipped + Self::ONE
+        flipped.wrapping_add(&Self::ONE)
     }
 }
 

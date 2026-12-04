@@ -80,6 +80,7 @@ shake = { workspace = true, optional = true }
 blake3 = { version = "1.8", optional = true }
 
 itertools = { workspace = true }
+num-traits = "0.2"
 rand_core = { version = "0.6.4", features = ["std"] }
 strum = { version = "0.28", features = ["derive"], optional = true }
 tfhe-zk-pok = { version = "0.11.0", path = "../tfhe-zk-pok", optional = true }
