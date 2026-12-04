@@ -1,3 +1,5 @@
+#[cfg(feature = "gpu")]
+use super::gpu_transcipher;
 use super::{cpu_transcipher, StreamCiphertext, TranscipherSession};
 use crate::conformance::ParameterSetConformant;
 #[cfg(feature = "gpu")]
@@ -24,7 +26,8 @@ use crate::high_level_api::{
 };
 #[cfg(feature = "gpu")]
 use crate::integer::gpu::transciphering::ciphers::one_time_pad::{
-    CudaOneTimePadFheSecretMask, CudaOneTimePadState, CudaSquashedNoiseOneTimePadFheSecretMask,
+    get_one_time_pad_transcipher_size_on_gpu, CudaOneTimePadFheSecretMask, CudaOneTimePadState,
+    CudaSquashedNoiseOneTimePadFheSecretMask,
 };
 #[cfg(feature = "gpu")]
 use crate::integer::gpu::transciphering::CudaTranscipherSession;
@@ -295,23 +298,80 @@ impl OneTimePadFheSecretMask {
     /// Transciphering the same input several times uses the same pad bits, which is not an issue.
     /// But the pad bits must never be used to encrypt different data, this is the responsibility
     /// of the encryption side.
+    ///
+    /// Of a pad held by another device than the current server key, a GPU server key copies
+    /// only the ciphertexts that encrypt `input`. A CPU server key copies the whole pad at each
+    /// call, [`Self::move_to_current_device`] avoids these copies.
     pub fn transcipher<T>(&self, input: &StreamCiphertext) -> crate::Result<T>
     where
         T: HlExpandable + Tagged,
     {
-        try_with_internal_keys(|keys| match (&self.inner, keys) {
-            (InnerOneTimePadFheSecretMask::Cpu(mask), Some(InternalServerKey::Cpu(cpu_key))) => {
+        try_with_internal_keys(|keys| match keys {
+            Some(InternalServerKey::Cpu(cpu_key)) => {
                 let mut state = BorrowedOneTimePadFheState {
-                    secret_mask: mask,
+                    secret_mask: &self.inner.on_cpu(),
                     current_counter: input.encryption_counter(),
                 };
                 cpu_transcipher(&mut state, input.integer(), cpu_key)
             }
-            (_, None) => Err(UninitializedServerKey.into()),
-            #[cfg(any(feature = "gpu", feature = "hpu"))]
-            _ => Err(crate::error!(
-                "OneTimePadFheSecretMask::transcipher is only supported on CPU",
+            #[cfg(feature = "gpu")]
+            Some(InternalServerKey::Cuda(cuda_key)) => {
+                let counter = input.encryption_counter();
+                match &self.inner {
+                    InnerOneTimePadFheSecretMask::Cuda(mask) => gpu_transcipher(
+                        &mut CudaOneTimePadState::new_at(mask, counter),
+                        input.integer(),
+                        cuda_key,
+                    ),
+                    InnerOneTimePadFheSecretMask::Cpu(mask) => gpu_transcipher(
+                        &mut CudaOneTimePadState::new_at(mask, counter),
+                        input.integer(),
+                        cuda_key,
+                    ),
+                }
+            }
+            #[cfg(feature = "hpu")]
+            Some(InternalServerKey::Hpu(_)) => Err(crate::error!(
+                "OneTimePadFheSecretMask::transcipher is not supported on HPU",
             )),
+            None => Err(UninitializedServerKey.into()),
+        })
+    }
+
+    /// Returns the GPU memory (in bytes) that [`Self::transcipher`] allocates for `input`, or 0
+    /// when the current server key is not a GPU key.
+    ///
+    /// It covers the copy of the pad ciphertexts that encrypt `input` and the transciphering
+    /// itself, whatever device holds the pad.
+    ///
+    /// # Errors
+    ///
+    /// If no server key is set, or if the current server key cannot transcipher `input`.
+    #[cfg(feature = "gpu")]
+    pub fn get_transcipher_size_on_gpu(&self, input: &StreamCiphertext) -> crate::Result<u64> {
+        try_with_internal_keys(|keys| match keys {
+            Some(InternalServerKey::Cuda(cuda_key)) => {
+                let sks = cuda_key.pbs_key();
+                let streams = &cuda_key.streams;
+                let layout = match &self.inner {
+                    InnerOneTimePadFheSecretMask::Cuda(mask) => mask.layout(),
+                    InnerOneTimePadFheSecretMask::Cpu(mask) => mask.layout(),
+                };
+                let output_layout = input
+                    .integer()
+                    .output_layout(cuda_key.message_modulus())
+                    .map_err(|e| crate::error!("{e}"))?;
+                get_one_time_pad_transcipher_size_on_gpu(
+                    sks,
+                    layout,
+                    input.integer().inner(),
+                    &output_layout,
+                    streams,
+                )
+                .map_err(|e| crate::error!("{e}"))
+            }
+            Some(_) => Ok(0),
+            None => Err(UninitializedServerKey.into()),
         })
     }
 
