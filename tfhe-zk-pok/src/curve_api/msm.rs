@@ -91,7 +91,13 @@ fn compute_window<Aff: MsmAffine>(
     let mut d = vec![BaseField::<Aff>::ZERO; n + 1];
     let mut e = vec![BaseField::<Aff>::ZERO; n + 1];
 
-    for (idx, digits) in scalar_digits.chunks(digits_count).enumerate() {
+    for (idx, (digits, base)) in scalar_digits.chunks(digits_count).zip(bases).enumerate() {
+        // The identity is encoded as (0, 0), which is not on the curve, so it must not reach the
+        // affine addition formulas below. Adding it is a no-op anyway.
+        if base.to_ark_affine().is_zero() {
+            continue;
+        }
+
         use core::cmp::Ordering;
         let scalar = digits[i];
         match 0.cmp(&scalar) {
@@ -351,6 +357,10 @@ pub mod cross_origin {
     pub fn msm_wnaf_g1_446_cross_origin(bases: &[G1Affine], scalars: &[Zp]) -> G1 {
         assert_eq!(bases.len(), scalars.len());
 
+        if bases.is_empty() {
+            return G1::ZERO;
+        }
+
         let num_workers = wasm_par_mq::num_workers().max(1);
         let chunk_size = bases.len().div_ceil(num_workers as usize);
 
@@ -384,6 +394,10 @@ pub mod cross_origin {
 
     pub fn msm_wnaf_g2_446_cross_origin(bases: &[G2Affine], scalars: &[Zp]) -> G2 {
         assert_eq!(bases.len(), scalars.len());
+
+        if bases.is_empty() {
+            return G2::ZERO;
+        }
 
         let num_workers = wasm_par_mq::num_workers().max(1);
         let chunk_size = bases.len().div_ceil(num_workers as usize);
@@ -485,5 +499,81 @@ mod tests {
                 assert_eq!(wnaf_result, ark_result, "G2 MSM mismatch for n={n}");
             }
         }
+    }
+
+    #[test]
+    fn test_wnaf_msm_g1_with_identity_bases_matches_arkworks() {
+        let seed = thread_rng().gen();
+        println!("test_wnaf_msm_g1_with_identity_bases_matches_arkworks seed: {seed:x}");
+        let rng = &mut StdRng::seed_from_u64(seed);
+
+        let zero = G1Affine {
+            inner: G1::ZERO.inner.into_affine(),
+        };
+
+        for _ in 0..TEST_COUNT {
+            for n in MSM_SIZES {
+                let mut bases = random_g1_affine_points(rng, n);
+                for base in bases.iter_mut() {
+                    if rng.gen_bool(0.5) {
+                        *base = zero;
+                    }
+                }
+                let scalars = random_scalars(rng, n);
+
+                let wnaf_result = msm_wnaf_g1_446(&bases, &scalars);
+                let ark_result = G1Affine::multi_mul_scalar(&bases, &scalars);
+
+                assert_eq!(wnaf_result, ark_result, "G1 MSM mismatch for n={n}");
+            }
+        }
+
+        // Identity and non-identity bases sharing the same bucket in every window
+        let generator = G1Affine {
+            inner: G1::GENERATOR.inner.into_affine(),
+        };
+        let bases = [zero, generator];
+        let scalars = [Zp::ONE, Zp::ONE];
+        assert_eq!(msm_wnaf_g1_446(&bases, &scalars), G1::GENERATOR);
+
+        assert_eq!(msm_wnaf_g1_446(&[], &[]), G1::ZERO);
+    }
+
+    #[test]
+    fn test_wnaf_msm_g2_with_identity_bases_matches_arkworks() {
+        let seed = thread_rng().gen();
+        println!("test_wnaf_msm_g2_with_identity_bases_matches_arkworks seed: {seed:x}");
+        let rng = &mut StdRng::seed_from_u64(seed);
+
+        let zero = G2Affine {
+            inner: G2::ZERO.inner.into_affine(),
+        };
+
+        for _ in 0..TEST_COUNT {
+            for n in MSM_SIZES {
+                let mut bases = random_g2_affine_points(rng, n);
+                for base in bases.iter_mut() {
+                    if rng.gen_bool(0.5) {
+                        *base = zero;
+                    }
+                }
+                let scalars = random_scalars(rng, n);
+
+                let wnaf_result = msm_wnaf_g2_446(&bases, &scalars);
+                let ark_result = G2Affine::multi_mul_scalar(&bases, &scalars);
+
+                assert_eq!(wnaf_result, ark_result, "G2 MSM mismatch for n={n}");
+            }
+        }
+
+        // Identity and non-identity bases sharing the same bucket in every window
+        let generator = G2Affine {
+            inner: G2::GENERATOR.inner.into_affine(),
+        };
+        let bases = [zero, generator];
+        let scalars = [Zp::ONE, Zp::ONE];
+        assert_eq!(msm_wnaf_g2_446(&bases, &scalars), G2::GENERATOR);
+
+        assert_eq!(msm_wnaf_g2_446(&[], &[]), G2::ZERO);
     }
 }
