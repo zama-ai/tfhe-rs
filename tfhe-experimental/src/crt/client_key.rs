@@ -1,8 +1,8 @@
-use super::{ClientKey, SecretEncryptionKeyView};
-use crate::integer::ciphertext::{CompressedCrtCiphertext, CrtCiphertext};
-use crate::integer::encryption::encrypt_crt;
-use crate::shortint::parameters::MessageModulus;
+use super::native_crt;
+use crate::crt::{CompressedCrtCiphertext, CrtCiphertext};
 use serde::{Deserialize, Serialize};
+use tfhe::integer::ClientKey;
+use tfhe::shortint::parameters::MessageModulus;
 
 /// Client key "specialized" for CRT decomposition.
 ///
@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 /// # Example
 ///
 /// ```rust
-/// use tfhe::integer::CrtClientKey;
 /// use tfhe::shortint::parameters::PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128;
+/// use tfhe_experimental::crt::CrtClientKey;
 ///
 /// let basis = vec![2, 3, 5];
 /// let cks = CrtClientKey::new(PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128, basis);
@@ -28,7 +28,6 @@ use serde::{Deserialize, Serialize};
 /// assert_eq!(msg, dec);
 /// ```
 // Experimental type, serializable but intentionally not versioned
-#[cfg_attr(dylint_lib = "tfhe_lints", allow(serialize_without_versionize))]
 #[derive(Serialize, Deserialize, PartialEq, Debug, Clone)]
 pub struct CrtClientKey {
     key: ClientKey,
@@ -41,18 +40,10 @@ impl AsRef<ClientKey> for CrtClientKey {
     }
 }
 
-impl<'key> From<&'key CrtClientKey> for SecretEncryptionKeyView<'key> {
-    fn from(value: &'key CrtClientKey) -> Self {
-        Self {
-            key: (&value.key.key).into(),
-        }
-    }
-}
-
 impl CrtClientKey {
     pub fn new<P>(parameters: P, moduli: Vec<u64>) -> Self
     where
-        P: Into<crate::shortint::PBSParameters>,
+        P: Into<tfhe::shortint::PBSParameters>,
     {
         Self {
             key: ClientKey::new(parameters.into()),
@@ -65,8 +56,8 @@ impl CrtClientKey {
     /// # Example
     ///
     /// ```rust
-    /// use tfhe::integer::CrtClientKey;
     /// use tfhe::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128;
+    /// use tfhe_experimental::crt::CrtClientKey;
     ///
     /// let basis: Vec<u64> = vec![2, 3, 5];
     /// let cks = CrtClientKey::new(PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128, basis);
@@ -83,14 +74,14 @@ impl CrtClientKey {
     pub fn encrypt(&self, message: u64) -> CrtCiphertext {
         self.encrypt_impl(
             message,
-            crate::shortint::ClientKey::encrypt_with_message_modulus,
+            tfhe::shortint::ClientKey::encrypt_with_message_modulus,
         )
     }
 
     pub fn encrypt_compressed(&self, message: u64) -> CompressedCrtCiphertext {
         self.encrypt_impl(
             message,
-            crate::shortint::ClientKey::encrypt_with_message_modulus_compressed,
+            tfhe::shortint::ClientKey::encrypt_with_message_modulus_compressed,
         )
     }
 
@@ -99,8 +90,8 @@ impl CrtClientKey {
     /// # Example
     ///
     /// ```rust
-    /// use tfhe::integer::CrtClientKey;
     /// use tfhe::shortint::parameters::PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128;
+    /// use tfhe_experimental::crt::CrtClientKey;
     ///
     /// let basis: Vec<u64> = vec![2, 3, 5];
     /// let cks = CrtClientKey::new(PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128, basis);
@@ -115,14 +106,11 @@ impl CrtClientKey {
     /// assert_eq!(msg, dec);
     /// ```
     pub fn encrypt_native_crt(&self, message: u64) -> CrtCiphertext {
-        self.encrypt_impl(message, crate::shortint::ClientKey::encrypt_native_crt)
+        self.encrypt_impl(message, native_crt::encrypt)
     }
 
     pub fn encrypt_native_crt_compressed(&self, message: u64) -> CompressedCrtCiphertext {
-        self.encrypt_impl(
-            message,
-            crate::shortint::ClientKey::encrypt_native_crt_compressed,
-        )
+        self.encrypt_impl(message, native_crt::encrypt_compressed)
     }
 
     /// Decrypts an integer in crt decomposition
@@ -130,8 +118,8 @@ impl CrtClientKey {
     /// # Example
     ///
     /// ```rust
-    /// use tfhe::integer::CrtClientKey;
     /// use tfhe::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128;
+    /// use tfhe_experimental::crt::CrtClientKey;
     ///
     /// let basis: Vec<u64> = vec![2, 3, 5];
     /// let cks = CrtClientKey::new(PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128, basis);
@@ -151,7 +139,7 @@ impl CrtClientKey {
         // Decrypting each block individually
         for (c_i, b_i) in ciphertext.blocks.iter().zip(ciphertext.moduli.iter()) {
             // decrypt the component i of the integer and multiply it by the radix product
-            val.push(self.key.key.decrypt_message_and_carry(c_i) % b_i);
+            val.push(self.shortint_key().decrypt_message_and_carry(c_i) % b_i);
         }
 
         // Computing the inverse CRT to recompose the message
@@ -168,8 +156,8 @@ impl CrtClientKey {
     /// # Example
     ///
     /// ```rust
-    /// use tfhe::integer::CrtClientKey;
     /// use tfhe::shortint::parameters::PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128;
+    /// use tfhe_experimental::crt::CrtClientKey;
     ///
     /// let basis: Vec<u64> = vec![2, 3, 5];
     /// let cks = CrtClientKey::new(PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128, basis);
@@ -188,11 +176,11 @@ impl CrtClientKey {
         //Decrypting each block individually
         for (c_i, b_i) in ciphertext.blocks.iter().zip(ciphertext.moduli.iter()) {
             //decrypt the component i of the integer and multiply it by the radix product
-            val.push(
-                self.key
-                    .key
-                    .decrypt_message_native_crt(c_i, MessageModulus(*b_i)),
-            );
+            val.push(native_crt::decrypt(
+                self.shortint_key(),
+                c_i,
+                MessageModulus(*b_i),
+            ));
         }
 
         //Computing the inverse CRT to recompose the message
@@ -209,14 +197,25 @@ impl CrtClientKey {
         encrypt_block: F,
     ) -> CrtCiphertextType
     where
-        F: Fn(&crate::shortint::ClientKey, u64, MessageModulus) -> Block,
+        F: Fn(&tfhe::shortint::ClientKey, u64, MessageModulus) -> Block,
         CrtCiphertextType: From<(Vec<Block>, Vec<u64>)>,
     {
-        encrypt_crt(&self.key.key, message, self.moduli.clone(), encrypt_block)
+        let encrypting_key = self.shortint_key();
+        let blocks = self
+            .moduli
+            .iter()
+            .map(|&modulus| encrypt_block(encrypting_key, message, MessageModulus(modulus)))
+            .collect();
+
+        CrtCiphertextType::from((blocks, self.moduli.clone()))
+    }
+
+    fn shortint_key(&self) -> &tfhe::shortint::ClientKey {
+        self.key.as_ref()
     }
 
     /// Returns the parameters used by the client key.
-    pub fn parameters(&self) -> crate::shortint::AtomicPatternParameters {
+    pub fn parameters(&self) -> tfhe::shortint::AtomicPatternParameters {
         self.key.parameters()
     }
 
@@ -232,7 +231,7 @@ impl From<(ClientKey, Vec<u64>)> for CrtClientKey {
 }
 
 // Tools to compute the inverse Chinese Remainder Theorem
-pub(crate) fn extended_euclid(f: i64, g: i64) -> (usize, Vec<i64>, Vec<i64>, Vec<i64>, Vec<i64>) {
+fn extended_euclid(f: i64, g: i64) -> (usize, Vec<i64>, Vec<i64>, Vec<i64>, Vec<i64>) {
     let mut s: Vec<i64> = vec![1, 0];
     let mut t: Vec<i64> = vec![0, 1];
     let mut r: Vec<i64> = vec![f, g];
@@ -249,7 +248,7 @@ pub(crate) fn extended_euclid(f: i64, g: i64) -> (usize, Vec<i64>, Vec<i64>, Vec
     (l, r, s, t, q)
 }
 
-pub(crate) fn i_crt(modulus: &[u64], val: &[u64]) -> u64 {
+fn i_crt(modulus: &[u64], val: &[u64]) -> u64 {
     let big_mod = modulus.iter().product::<u64>();
     let mut c: Vec<u64> = vec![0; val.len()];
     let mut out: u64 = 0;

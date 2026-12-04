@@ -29,6 +29,7 @@ bincode = { workspace = true }
 default = ["avx512"]
 avx512 = ["tfhe/avx512"]
 boolean = ["dep:rayon"]
+crt = ["tfhe/integer", "dep:rayon"]
 internal-keycache = ["tfhe/internal-keycache", "dep:paste"]
 
 [package.metadata.docs.rs]
