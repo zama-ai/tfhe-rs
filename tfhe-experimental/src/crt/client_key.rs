@@ -1,13 +1,10 @@
 use super::native_crt;
 use crate::crt::{CompressedCrtCiphertext, CrtCiphertext};
 use serde::{Deserialize, Serialize};
-use tfhe::integer::ClientKey;
 use tfhe::shortint::parameters::MessageModulus;
+use tfhe::shortint::ClientKey;
 
-/// Client key "specialized" for CRT decomposition.
-///
-/// This key is a simple wrapper of the [ClientKey],
-/// that only encrypt and decrypt in CRT decomposition.
+/// Client key for encryption and decryption in CRT decomposition.
 ///
 /// # Example
 ///
@@ -139,7 +136,7 @@ impl CrtClientKey {
         // Decrypting each block individually
         for (c_i, b_i) in ciphertext.blocks.iter().zip(ciphertext.moduli.iter()) {
             // decrypt the component i of the integer and multiply it by the radix product
-            val.push(self.shortint_key().decrypt_message_and_carry(c_i) % b_i);
+            val.push(self.key.decrypt_message_and_carry(c_i) % b_i);
         }
 
         // Computing the inverse CRT to recompose the message
@@ -176,11 +173,7 @@ impl CrtClientKey {
         //Decrypting each block individually
         for (c_i, b_i) in ciphertext.blocks.iter().zip(ciphertext.moduli.iter()) {
             //decrypt the component i of the integer and multiply it by the radix product
-            val.push(native_crt::decrypt(
-                self.shortint_key(),
-                c_i,
-                MessageModulus(*b_i),
-            ));
+            val.push(native_crt::decrypt(&self.key, c_i, MessageModulus(*b_i)));
         }
 
         //Computing the inverse CRT to recompose the message
@@ -200,18 +193,13 @@ impl CrtClientKey {
         F: Fn(&tfhe::shortint::ClientKey, u64, MessageModulus) -> Block,
         CrtCiphertextType: From<(Vec<Block>, Vec<u64>)>,
     {
-        let encrypting_key = self.shortint_key();
         let blocks = self
             .moduli
             .iter()
-            .map(|&modulus| encrypt_block(encrypting_key, message, MessageModulus(modulus)))
+            .map(|&modulus| encrypt_block(&self.key, message, MessageModulus(modulus)))
             .collect();
 
         CrtCiphertextType::from((blocks, self.moduli.clone()))
-    }
-
-    fn shortint_key(&self) -> &tfhe::shortint::ClientKey {
-        self.key.as_ref()
     }
 
     /// Returns the parameters used by the client key.

@@ -28,19 +28,20 @@ where
     P: Into<AtomicPatternParameters>,
 {
     #[cfg(any(test, feature = "internal-keycache"))]
-    {
-        let (cks, sks) = tfhe::integer::keycache::KEY_CACHE.get_from_params(parameters_set);
-
-        (
-            CrtClientKey::from((cks, basis)),
-            CrtServerKey::from_raw_parts(sks.into_raw_parts()),
-        )
-    }
+    let (cks, sks) = {
+        let cache = &tfhe::shortint::keycache::KEY_CACHE;
+        let keys = cache.get_from_param(parameters_set);
+        let pair = (keys.client_key().clone(), keys.server_key().clone());
+        if std::env::var("TFHE_RS_CLEAR_IN_MEMORY_KEY_CACHE").as_deref() == Ok("1") {
+            cache.clear_in_memory_cache();
+        }
+        pair
+    };
     #[cfg(all(not(test), not(feature = "internal-keycache")))]
-    {
-        let cks = CrtClientKey::from((tfhe::integer::ClientKey::new(parameters_set), basis));
-        let sks = CrtServerKey::new(&cks);
+    let (cks, sks) = tfhe::shortint::gen_keys(parameters_set);
 
-        (cks, sks)
-    }
+    (
+        CrtClientKey::from((cks, basis)),
+        CrtServerKey::from_raw_parts(sks),
+    )
 }
