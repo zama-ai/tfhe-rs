@@ -494,6 +494,28 @@ void record_split_simulators_and_grouping_pgns(
   Trace::get().push(std::move(r));
 }
 
+/// host_affine. The rows are read back from the GPU, where the kernel reads
+/// them. Buffers span whole ciphertexts since the kernel addresses them
+/// through indexes.
+template <typename Torus>
+void record_affine(const char *origin, cudaStream_t stream, uint32_t gpu_index,
+                   CudaRadixCiphertextFFI const *out,
+                   CudaRadixCiphertextFFI const *in, uint64_t const *d_out_idx,
+                   uint64_t const *d_row_ptr, uint64_t const *d_col,
+                   uint64_t const *d_coeff, uint64_t const *d_cst,
+                   uint32_t num_rows) {
+  auto r = make_record(Kernel::AFFINE, origin);
+  r.buffers = {all_blocks<Torus>(out), all_blocks<Torus>(in)};
+  auto row_ptr = read_device_array(stream, gpu_index, d_row_ptr, num_rows + 1);
+  auto num_terms = static_cast<uint32_t>(row_ptr.back());
+  r.indexes = {read_device_array(stream, gpu_index, d_out_idx, num_rows),
+               row_ptr, read_device_array(stream, gpu_index, d_col, num_terms),
+               read_device_array(stream, gpu_index, d_coeff, num_terms),
+               read_device_array(stream, gpu_index, d_cst, num_rows)};
+  r.meta_out = all_meta<Torus>(out);
+  Trace::get().push(std::move(r));
+}
+
 // ---------------------------------------------------------------------------
 // PBS recorders
 // ---------------------------------------------------------------------------

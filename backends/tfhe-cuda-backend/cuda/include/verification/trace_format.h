@@ -112,6 +112,15 @@ enum class Kernel : uint8_t {
   //   b % g == 0 and b / g + 1 < ceil(n / g):
   //                         grouping_pgns[b / g] = src[b + g - 1]
   SPLIT_SIMULATORS_AND_GROUPING_PGNS,
+  // buffers = {out, in}, indexes = {out_idx, row_ptr, col, coeff, cst}, the
+  // rows of the launch in compressed sparse row form. For every row r:
+  //   out[out_idx[r]] = cst[r] / delta + sum of coeff[t] * in[col[t]]
+  //                     for t in [row_ptr[r], row_ptr[r + 1])
+  // coeff[t] is a wrapping 64-bit integer: a negative one counts for its
+  // magnitude in the noise. cst[r] is a torus value, already scaled by
+  // delta; one that is not a multiple of delta is reported by the
+  // interpreter.
+  AFFINE,
 
   // --- Programmable bootstrapping ------------------------------------------
   // Keyswitch + PBS. buffers = {out, in}, indexes = {idx_in, idx_out,
@@ -192,6 +201,8 @@ inline const char *kernel_name(Kernel kernel) {
     return "RADIX_CUMULATIVE_SUM_IN_GROUPS";
   case Kernel::SPLIT_SIMULATORS_AND_GROUPING_PGNS:
     return "SPLIT_SIMULATORS_AND_GROUPING_PGNS";
+  case Kernel::AFFINE:
+    return "AFFINE";
   case Kernel::PROGRAMMABLE_BOOTSTRAP:
     return "PROGRAMMABLE_BOOTSTRAP";
   case Kernel::LUT_DEF:

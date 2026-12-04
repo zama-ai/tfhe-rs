@@ -72,10 +72,18 @@ void reference_add_and_propagate(OpInfo const &op, Values const &in,
     out[1].assign(1, carry_into_top != carry ? 1u : 0u);
 }
 
+/// cmux, op args {num_blocks}; inputs {true blocks, false blocks, condition};
+/// outputs {selected blocks}: the true blocks when the condition is 1.
+void reference_cmux(OpInfo const &, Values const &in, Values &out) {
+  uint64_t condition = in.at(2).at(0);
+  out.assign(1, condition == 1 ? in.at(0) : in.at(1));
+}
+
 /// Writes the expected outputs of the op on `in` into `out`.
 using Reference = void (*)(OpInfo const &, Values const &, Values &);
 const std::map<std::string, Reference> kReferences = {
     {"add_and_propagate_single_carry", reference_add_and_propagate},
+    {"cmux", reference_cmux},
 };
 
 // ---------------------------------------------------------------------------

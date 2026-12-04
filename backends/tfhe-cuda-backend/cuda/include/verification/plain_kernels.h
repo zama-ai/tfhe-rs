@@ -173,6 +173,18 @@ inline Block pack_bivariate(Space const &s, Block const &lhs, Block const &rhs,
           lhs.noise * shift + rhs.noise};
 }
 
+/// One term of an AFFINE row: acc + in * coeff. `coeff` is a wrapping 64-bit
+/// integer: it acts on values modulo 2p, and on the noise by its magnitude.
+inline Block affine_term(Space const &s, Block const &acc, Block const &in,
+                         uint64_t coeff) {
+  uint64_t magnitude =
+      static_cast<int64_t>(coeff) < 0 ? uint64_t(0) - coeff : coeff;
+  uint64_t k = coeff % s.modulus();
+  return {(in.value * k + acc.value) % s.modulus(),
+          in.reachable.scaled_plus(k, acc.reachable),
+          acc.noise + in.noise * magnitude};
+}
+
 // ---------------------------------------------------------------------------
 // PBS twin
 // ---------------------------------------------------------------------------

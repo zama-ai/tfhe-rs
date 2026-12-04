@@ -596,6 +596,29 @@ private:
       }
       break;
     }
+    case Kernel::AFFINE: {
+      // See Kernel::AFFINE for the layout. A row is a chain of PACK ops
+      // starting from its constant.
+      auto const &out_idx = r.indexes.at(0), &row_ptr = r.indexes.at(1);
+      auto const &col = r.indexes.at(2), &coeff = r.indexes.at(3);
+      auto const &cst = r.indexes.at(4);
+      for (size_t row = 0; row < out_idx.size(); row++) {
+        uint64_t out_address = buf.at(0).at(out_idx[row]);
+        if (cst.at(row) % s.delta() != 0) {
+          report(FindingKind::NO_TWIN, out_address);
+          return;
+        }
+        Val acc = trivial(cst[row] / s.delta());
+        for (uint64_t t = row_ptr.at(row); t < row_ptr.at(row + 1); t++) {
+          auto in = read(buf.at(1).at(col.at(t)));
+          uint64_t c = coeff.at(t);
+          acc = {plain::affine_term(s, acc.block, in.block, c),
+                 emit(Code::PACK, in.slot, acc.slot, c % s.modulus())};
+        }
+        writes.push_back({out_address, acc});
+      }
+      break;
+    }
     case Kernel::PROGRAMMABLE_BOOTSTRAP: {
       pbs(r, writes);
       break;

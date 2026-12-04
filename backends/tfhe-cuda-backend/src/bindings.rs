@@ -3131,6 +3131,21 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
+    pub fn cuda_affine_64_async(
+        stream: *mut ffi::c_void,
+        gpu_index: u32,
+        out: *mut ffi::c_void,
+        out_idx: *const ffi::c_void,
+        in_: *const ffi::c_void,
+        row_ptr: *const ffi::c_void,
+        col: *const ffi::c_void,
+        coeff: *const ffi::c_void,
+        cst: *const ffi::c_void,
+        n_rows: u32,
+        lwe_size: u32,
+    );
+}
+unsafe extern "C" {
     pub fn cuda_fourier_transform_forward_as_torus_f128_async(
         stream: *mut ffi::c_void,
         gpu_index: u32,

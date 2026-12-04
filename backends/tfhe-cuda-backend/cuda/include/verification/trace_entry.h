@@ -20,6 +20,17 @@ extern "C" {
 /// @return the number of traces written
 uint32_t cuda_verification_trace_add_and_propagate_single_carry_64(
     const char *out_dir, uint32_t gpu_index, uint32_t num_blocks);
+
+/// @brief Records host_cmux on num_blocks blocks with the GPU default 2_2
+/// parameters: one trace written to out_dir/cmux_b<n>.trace. Its inputs are
+/// {true blocks, false blocks, condition} and its output the selected blocks.
+///
+/// Keys and inputs are zero: the recorded algorithm does not depend on data.
+///
+/// @return the number of traces written
+uint32_t cuda_verification_trace_cmux_64(const char *out_dir,
+                                         uint32_t gpu_index,
+                                         uint32_t num_blocks);
 }
 
 #endif // CUDA_VERIFICATION_TRACE_ENTRY_H

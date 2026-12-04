@@ -31,5 +31,7 @@ int main(int argc, char **argv) {
       out_dir, gpu_index, num_blocks);
   std::printf("add_and_propagate_single_carry: %u traces written to %s\n",
               written, out_dir);
+  written = cuda_verification_trace_cmux_64(out_dir, gpu_index, num_blocks);
+  std::printf("cmux: %u traces written to %s\n", written, out_dir);
   return 0;
 }

@@ -3,6 +3,7 @@
 
 #include "integer.cuh"
 #include "integer/cmux.h"
+#include "linearalgebra/affine.cuh"
 #include "radix_ciphertext.cuh"
 
 // Conditionally zeros a radix ciphertext: if lwe_condition encrypts true,
@@ -143,33 +144,34 @@ __host__ void host_cmux(CudaStreams streams,
       streams.stream(0), streams.gpu_index(0), mem_ptr->buffer_in,
       num_radix_blocks, 2 * num_radix_blocks, lwe_array_false, 0,
       num_radix_blocks);
-  for (uint i = 0; i < 2 * num_radix_blocks; i++) {
-    copy_radix_ciphertext_slice_async<Torus>(
-        streams.stream(0), streams.gpu_index(0), mem_ptr->condition_array, i,
-        i + 1, lwe_condition, 0, 1);
-  }
-  integer_radix_apply_bivariate_lookup_table<Torus>(
-      streams, mem_ptr->buffer_out, mem_ptr->buffer_in,
-      mem_ptr->condition_array, bsks, ksks, mem_ptr->predicate_lut,
-      2 * num_radix_blocks, params.message_modulus);
+  copy_radix_ciphertext_slice_async<Torus>(
+      streams.stream(0), streams.gpu_index(0), mem_ptr->buffer_in,
+      2 * num_radix_blocks, 2 * num_radix_blocks + 1, lwe_condition, 0, 1);
+
+  // Pack each block with the condition, block * message_modulus + condition,
+  // which is the input the bivariate predicate LUT expects
+  host_affine<Torus>(streams.stream(0), streams.gpu_index(0),
+                     mem_ptr->buffer_packed, mem_ptr->buffer_in,
+                     mem_ptr->pack_rows, params.message_modulus,
+                     params.carry_modulus);
+  integer_radix_apply_univariate_lookup_table<Torus>(
+      streams, mem_ptr->buffer_out, mem_ptr->buffer_packed, bsks, ksks,
+      mem_ptr->predicate_lut, 2 * num_radix_blocks);
 
   // If the condition was true, true_ct will have kept its value and false_ct
   // will be 0 If the condition was false, true_ct will be 0 and false_ct will
-  // have kept its value
-  CudaRadixCiphertextFFI mem_true;
-  CudaRadixCiphertextFFI mem_false;
-  as_radix_ciphertext_slice<Torus>(&mem_true, mem_ptr->buffer_out, 0,
+  // have kept its value: their sum is the selected value. It goes to the
+  // first half of buffer_packed, which the keyswitch above has already read.
+  CudaRadixCiphertextFFI sums;
+  as_radix_ciphertext_slice<Torus>(&sums, mem_ptr->buffer_packed, 0,
                                    num_radix_blocks);
-  as_radix_ciphertext_slice<Torus>(&mem_false, mem_ptr->buffer_out,
-                                   num_radix_blocks, 2 * num_radix_blocks);
-
-  host_addition<Torus>(streams.stream(0), streams.gpu_index(0), &mem_true,
-                       &mem_true, &mem_false, num_radix_blocks,
-                       params.message_modulus, params.carry_modulus);
+  host_affine<Torus>(streams.stream(0), streams.gpu_index(0), &sums,
+                     mem_ptr->buffer_out, mem_ptr->sum_rows,
+                     params.message_modulus, params.carry_modulus);
 
   integer_radix_apply_univariate_lookup_table<Torus>(
-      streams, lwe_array_out, &mem_true, bsks, ksks,
-      mem_ptr->message_extract_lut, num_radix_blocks);
+      streams, lwe_array_out, &sums, bsks, ksks, mem_ptr->message_extract_lut,
+      num_radix_blocks);
 }
 
 template <typename Torus>

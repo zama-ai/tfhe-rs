@@ -25,6 +25,13 @@ void cuda_glwe_wrapping_polynomial_mul_one_to_many_64_async(
 void cuda_add_lwe_ciphertext_vector_inplace_64(
     void *stream, uint32_t gpu_index, CudaRadixCiphertextFFI *lwe_array_inout,
     CudaRadixCiphertextFFI const *input_2);
+
+// Affine rows over LWE blocks, see src/linearalgebra/affine.cu
+void cuda_affine_64_async(void *stream, uint32_t gpu_index, void *out,
+                          void const *out_idx, void const *in,
+                          void const *row_ptr, void const *col,
+                          void const *coeff, void const *cst, uint32_t n_rows,
+                          uint32_t lwe_size);
 }
 
 #endif // CUDA_LINALG_H_

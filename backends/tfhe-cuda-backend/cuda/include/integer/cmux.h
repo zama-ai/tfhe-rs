@@ -1,4 +1,5 @@
 #pragma once
+#include "affine.h"
 #include "integer_utilities.h"
 
 template <typename Torus> struct int_zero_out_if_buffer {
@@ -77,9 +78,19 @@ template <typename Torus> struct int_cmux_buffer {
   /// Univariate LUT for message extraction after addition
   int_radix_lut<Torus> *message_extract_lut;
 
+  /// [true blocks | false blocks | condition]: 2 * num_radix_blocks + 1 blocks
   CudaRadixCiphertextFFI *buffer_in;
+  /// Predicate PBS outputs: [kept true blocks | kept false blocks]
   CudaRadixCiphertextFFI *buffer_out;
-  CudaRadixCiphertextFFI *condition_array;
+  /// PBS inputs written by the affine launches: the packed blocks of
+  /// buffer_in, then the sums of the two halves of buffer_out in its first
+  /// half
+  CudaRadixCiphertextFFI *buffer_packed;
+
+  /// buffer_packed[i] = message_modulus * buffer_in[i] + condition
+  affine_rows pack_rows;
+  /// buffer_packed[i] = buffer_out[i] + buffer_out[num_radix_blocks + i]
+  affine_rows sum_rows;
 
   int_radix_params params;
   bool allocate_gpu_memory;
@@ -95,19 +106,32 @@ template <typename Torus> struct int_cmux_buffer {
 
     buffer_in = new CudaRadixCiphertextFFI;
     buffer_out = new CudaRadixCiphertextFFI;
-    condition_array = new CudaRadixCiphertextFFI;
+    buffer_packed = new CudaRadixCiphertextFFI;
     create_zero_radix_ciphertext_async<Torus>(
         streams.stream(0), streams.gpu_index(0), buffer_in,
-        2 * num_radix_blocks, params.big_lwe_dimension, size_tracker,
+        2 * num_radix_blocks + 1, params.big_lwe_dimension, size_tracker,
         allocate_gpu_memory);
     create_zero_radix_ciphertext_async<Torus>(
         streams.stream(0), streams.gpu_index(0), buffer_out,
         2 * num_radix_blocks, params.big_lwe_dimension, size_tracker,
         allocate_gpu_memory);
     create_zero_radix_ciphertext_async<Torus>(
-        streams.stream(0), streams.gpu_index(0), condition_array,
+        streams.stream(0), streams.gpu_index(0), buffer_packed,
         2 * num_radix_blocks, params.big_lwe_dimension, size_tracker,
         allocate_gpu_memory);
+
+    // The condition is the last block of buffer_in: every row reads it there,
+    // so it is not replicated
+    const uint64_t condition_index = 2 * num_radix_blocks;
+    for (uint64_t i = 0; i < 2 * num_radix_blocks; i++)
+      pack_rows.add_row(i,
+                        {{i, params.message_modulus}, {condition_index, 1}});
+    for (uint64_t i = 0; i < num_radix_blocks; i++)
+      sum_rows.add_row(i, {{i, 1}, {num_radix_blocks + i, 1}});
+    pack_rows.upload(streams.stream(0), streams.gpu_index(0), size_tracker,
+                     allocate_gpu_memory);
+    sum_rows.upload(streams.stream(0), streams.gpu_index(0), size_tracker,
+                    allocate_gpu_memory);
 
     auto lut_f = [predicate_lut_f](Torus block, Torus condition) -> Torus {
       return predicate_lut_f(condition) ? 0 : block;
@@ -163,11 +187,13 @@ template <typename Torus> struct int_cmux_buffer {
     release_radix_ciphertext_async(streams.stream(0), streams.gpu_index(0),
                                    buffer_out, gpu_memory_allocated);
     release_radix_ciphertext_async(streams.stream(0), streams.gpu_index(0),
-                                   condition_array, gpu_memory_allocated);
+                                   buffer_packed, gpu_memory_allocated);
+    pack_rows.release(streams.stream(0), streams.gpu_index(0));
+    sum_rows.release(streams.stream(0), streams.gpu_index(0));
     cuda_synchronize_stream(streams.stream(0), streams.gpu_index(0));
     delete buffer_in;
     delete buffer_out;
-    delete condition_array;
+    delete buffer_packed;
     cuda_synchronize_stream(streams.stream(0), streams.gpu_index(0));
   }
 };
