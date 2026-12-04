@@ -1,6 +1,5 @@
-use super::{ClientKey, SecretEncryptionKeyView};
+use super::{native_crt, ClientKey};
 use crate::integer::ciphertext::{CompressedCrtCiphertext, CrtCiphertext};
-use crate::integer::encryption::encrypt_crt;
 use crate::shortint::parameters::MessageModulus;
 use serde::{Deserialize, Serialize};
 
@@ -38,14 +37,6 @@ pub struct CrtClientKey {
 impl AsRef<ClientKey> for CrtClientKey {
     fn as_ref(&self) -> &ClientKey {
         &self.key
-    }
-}
-
-impl<'key> From<&'key CrtClientKey> for SecretEncryptionKeyView<'key> {
-    fn from(value: &'key CrtClientKey) -> Self {
-        Self {
-            key: (&value.key.key).into(),
-        }
     }
 }
 
@@ -115,14 +106,11 @@ impl CrtClientKey {
     /// assert_eq!(msg, dec);
     /// ```
     pub fn encrypt_native_crt(&self, message: u64) -> CrtCiphertext {
-        self.encrypt_impl(message, crate::shortint::ClientKey::encrypt_native_crt)
+        self.encrypt_impl(message, native_crt::encrypt)
     }
 
     pub fn encrypt_native_crt_compressed(&self, message: u64) -> CompressedCrtCiphertext {
-        self.encrypt_impl(
-            message,
-            crate::shortint::ClientKey::encrypt_native_crt_compressed,
-        )
+        self.encrypt_impl(message, native_crt::encrypt_compressed)
     }
 
     /// Decrypts an integer in crt decomposition
@@ -151,7 +139,7 @@ impl CrtClientKey {
         // Decrypting each block individually
         for (c_i, b_i) in ciphertext.blocks.iter().zip(ciphertext.moduli.iter()) {
             // decrypt the component i of the integer and multiply it by the radix product
-            val.push(self.key.key.decrypt_message_and_carry(c_i) % b_i);
+            val.push(self.shortint_key().decrypt_message_and_carry(c_i) % b_i);
         }
 
         // Computing the inverse CRT to recompose the message
@@ -188,11 +176,11 @@ impl CrtClientKey {
         //Decrypting each block individually
         for (c_i, b_i) in ciphertext.blocks.iter().zip(ciphertext.moduli.iter()) {
             //decrypt the component i of the integer and multiply it by the radix product
-            val.push(
-                self.key
-                    .key
-                    .decrypt_message_native_crt(c_i, MessageModulus(*b_i)),
-            );
+            val.push(native_crt::decrypt(
+                self.shortint_key(),
+                c_i,
+                MessageModulus(*b_i),
+            ));
         }
 
         //Computing the inverse CRT to recompose the message
@@ -212,7 +200,18 @@ impl CrtClientKey {
         F: Fn(&crate::shortint::ClientKey, u64, MessageModulus) -> Block,
         CrtCiphertextType: From<(Vec<Block>, Vec<u64>)>,
     {
-        encrypt_crt(&self.key.key, message, self.moduli.clone(), encrypt_block)
+        let encrypting_key = self.shortint_key();
+        let blocks = self
+            .moduli
+            .iter()
+            .map(|&modulus| encrypt_block(encrypting_key, message, MessageModulus(modulus)))
+            .collect();
+
+        CrtCiphertextType::from((blocks, self.moduli.clone()))
+    }
+
+    fn shortint_key(&self) -> &crate::shortint::ClientKey {
+        self.key.as_ref()
     }
 
     /// Returns the parameters used by the client key.

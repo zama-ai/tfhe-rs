@@ -157,7 +157,12 @@ where
 {
     #[cfg(any(test, feature = "internal-keycache"))]
     {
-        keycache::KEY_CACHE.get_crt_from_params(parameters_set, basis)
+        let (cks, sks) = keycache::KEY_CACHE.get_from_params(parameters_set);
+
+        (
+            CrtClientKey::from((cks, basis)),
+            CrtServerKey::from_raw_parts(sks.into_raw_parts()),
+        )
     }
     #[cfg(all(not(test), not(feature = "internal-keycache")))]
     {

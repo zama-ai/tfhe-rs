@@ -5,6 +5,8 @@
 
 #[cfg(feature = "experimental")]
 pub(crate) mod crt;
+#[cfg(feature = "experimental")]
+mod native_crt;
 mod radix;
 pub(crate) mod secret_encryption_key;
 

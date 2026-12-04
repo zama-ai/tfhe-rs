@@ -41,7 +41,7 @@ impl CrtServerKey {
     where
         C: AsRef<ClientKey>,
     {
-        let key = crate::shortint::server_key::ServerKey::new(&cks.as_ref().key);
+        let key = crate::shortint::ServerKey::new(cks.as_ref().as_ref());
 
         Self { key }
     }
