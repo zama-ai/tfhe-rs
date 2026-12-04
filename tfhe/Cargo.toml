@@ -56,7 +56,7 @@ clap-num = { version = "1.1.1" }
 cbindgen = { version = "0.29", optional = true }
 
 [dependencies]
-tfhe-csprng = { version = "0.10.0", path = "../tfhe-csprng", features = [
+tfhe-csprng = { version = "0.10.1", path = "../tfhe-csprng", features = [
     "parallel",
 ] }
 serde = { workspace = true, features = ["default", "derive"] }
@@ -82,9 +82,9 @@ blake3 = { version = "1.8", optional = true }
 itertools = { workspace = true }
 rand_core = { version = "0.6.4", features = ["std"] }
 strum = { version = "0.28", features = ["derive"], optional = true }
-tfhe-zk-pok = { version = "0.11.0", path = "../tfhe-zk-pok", optional = true }
-tfhe-versionable = { version = "0.8.2", path = "../utils/tfhe-versionable" }
-tfhe-safe-serialize = { version = "0.1.1", path = "../utils/tfhe-safe-serialize" }
+tfhe-zk-pok = { version = "0.10.0", path = "../tfhe-zk-pok", optional = true }
+tfhe-versionable = { version = "0.8.1", path = "../utils/tfhe-versionable" }
+tfhe-safe-serialize = { version = "0.1.2", path = "../utils/tfhe-safe-serialize" }
 # Only used by the experimental graph API (`experimental-graph` feature)
 crossbeam = { version = "0.8.4", optional = true }
 zhc_ir = { version = "0.8.3", optional = true }
@@ -98,7 +98,7 @@ wasm-bindgen-rayon = { version = "1.3.0", optional = true }
 js-sys = { workspace = true, optional = true }
 wasm-bindgen-futures = { workspace = true, optional = true }
 
-wasm-par-mq = { version = "0.1.1", path = "../utils/wasm-par-mq", features = [
+wasm-par-mq = { version = "0.1.2", path = "../utils/wasm-par-mq", features = [
     "sync-api",
 ], optional = true }
 
