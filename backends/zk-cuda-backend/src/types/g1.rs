@@ -74,6 +74,11 @@ impl G1Affine {
         G1Projective { inner: proj }
     }
 
+    /// Returns true when the point is at infinity or each coordinate is below p.
+    fn coordinates_are_reduced(&self) -> bool {
+        self.inner.infinity || self.inner.x.is_reduced() && self.inner.y.is_reduced()
+    }
+
     /// Check if the point is on the curve (satisfies y^2 = x^3 + b)
     /// Only available when the `validate_points` feature is enabled
     #[cfg(feature = "validate_points")]
@@ -232,9 +237,27 @@ impl G1Projective {
     /// which avoids a costly CPU-side conversion loop. For best performance, pass points in
     /// Montgomery form.
     ///
-    /// The caller is responsible for creating and destroying the stream.
+    /// Each coordinate of a point that is not at infinity must be below the base field modulus
+    /// p. This applies to the limbs as passed, for both values of `points_in_montgomery`.
     ///
-    /// Returns the MSM result if successful, or an error if MSM computation fails.
+    /// Each scalar is used as an integer. It is not reduced modulo the order r of the scalar
+    /// field. The term of a point `P` and a scalar `s` is `s * P`, also for `s >= r`. The
+    /// result is equal to the arkworks MSM result when every point is in the subgroup of order
+    /// r and every scalar is below r. For a point outside this subgroup the two results can be
+    /// different.
+    ///
+    /// `stream` must be a valid CUDA stream of the GPU `gpu_index`. The caller is responsible
+    /// for creating and destroying the stream.
+    ///
+    /// Returns the MSM result if successful. Returns an error if:
+    /// - `stream` is null,
+    /// - `gpu_index` is not below the number of GPUs,
+    /// - a coordinate is not below p,
+    /// - the number of points does not fit in `u32`.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `points` and `scalars` have different lengths.
     #[allow(clippy::not_unsafe_ptr_arg_deref)]
     #[must_use = "GPU MSM result must be handled"]
     pub fn msm(
@@ -254,6 +277,12 @@ impl G1Projective {
         }
         if stream.is_null() {
             return Err("GPU MSM: stream pointer is null".to_string());
+        }
+        super::check_gpu_index(gpu_index)?;
+        if let Some(point_idx) = points.iter().position(|p| !p.coordinates_are_reduced()) {
+            return Err(format!(
+                "GPU MSM: a coordinate of point {point_idx} is not below the field modulus"
+            ));
         }
         let n: u32 = points
             .len()
@@ -275,7 +304,7 @@ impl G1Projective {
         //   corrupted), the CUDA runtime will report an error through `cudaGetLastError()`.
         // - This function borrows the stream for the duration of the call; it does not take
         //   ownership. The caller remains responsible for destroying the stream after use.
-        // - `gpu_index` is passed directly to CUDA; the C++ wrapper validates it
+        // - `gpu_index` was checked above to be below the number of GPUs
         // - `points_ffi` and `scalars_ffi` are valid Vec slices with matching length `n`
         // - `result` is a valid stack-allocated output
         // - The managed wrapper handles all device memory allocation/deallocation internally

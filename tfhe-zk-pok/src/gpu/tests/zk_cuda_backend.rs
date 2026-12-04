@@ -450,3 +450,123 @@ fn test_scalar_validation() {
         "Scalar equal to r should reduce to zero"
     );
 }
+
+#[test]
+fn test_fp_modulus_wrapper_matches_arkworks() {
+    use ark_ff::PrimeField;
+
+    let mut modulus = zk_cuda_backend::Fp::default();
+    // SAFETY: `modulus` is a valid, stack-allocated Fp with repr(C) layout. The FFI function only
+    // writes to it.
+    unsafe { zk_cuda_backend::bindings::fp_modulus_wrapper(&mut modulus) };
+    assert_eq!(modulus.limb, crate::curve_446::Fq::MODULUS.0);
+}
+
+#[test]
+#[should_panic(expected = "bases and scalars must have the same length")]
+fn test_g1_msm_gpu_length_mismatch() {
+    let gen = G1::GENERATOR.normalize();
+    let _ = crate::gpu::g1_msm_gpu(&[gen, gen], &[Zp::ONE], 0);
+}
+
+#[test]
+#[should_panic(expected = "bases and scalars must have the same length")]
+fn test_g2_msm_gpu_length_mismatch() {
+    let gen = G2::GENERATOR.normalize();
+    let _ = crate::gpu::g2_msm_gpu(&[gen, gen], &[Zp::ONE], 0);
+}
+
+/// Scalars at the limits of the size classes of the arkworks MSM (`msm_signed` in ark-ec):
+/// - zero, and positive scalars of at most 64 bits, which arkworks multiplies as integers;
+/// - scalars of more than 64 bits where `r - s` has more than 64 bits (also `r - s = 2^64`, which
+///   has 65 bits), which arkworks multiplies as integers;
+/// - scalars where `r - s` has at most 64 bits (one for each class: 1, 8, 16, 32 and 64 bits),
+///   which arkworks computes as `-((r - s)·P)`.
+fn scalars_at_size_class_limits() -> [Zp; 15] {
+    [
+        Zp::ZERO,
+        Zp::ONE,
+        Zp::from_u64(3),
+        Zp::from_u64(u64::MAX),
+        Zp::from_bigint([0, 1, 0, 0, 0]),
+        Zp::from_bigint([1, 2, 3, 4, 5]),
+        -Zp::from_bigint([0, 1, 0, 0, 0]),
+        -Zp::from_bigint([0, 0, 1, 0, 0]),
+        Zp::from_i64(-1),
+        Zp::from_i64(-200),
+        Zp::from_i64(-60_000),
+        Zp::from_i64(-(1 << 31)),
+        Zp::from_i64(-(1 << 40)),
+        Zp::from_i64(i64::MIN),
+        -Zp::from_u64(u64::MAX),
+    ]
+}
+
+/// For a point on the curve, the GPU MSM result must be equal to the CPU MSM result, also when
+/// the point is not in the subgroup of order r.
+fn msm_gpu_matches_cpu<G: CurveGroupOps<Zp>>(
+    point: G::Affine,
+    gpu_msm: fn(&[G::Affine], &[Zp], u32) -> G,
+) {
+    let scalars = scalars_at_size_class_limits();
+    for scalar in scalars {
+        println!("scalar = {}", scalar.inner);
+        let cpu = G::multi_mul_scalar(&[point], &[scalar]);
+        let gpu = gpu_msm(&[point], &[scalar], 0);
+        assert_eq!(
+            cpu, gpu,
+            "CPU and GPU MSM differ for scalar {}",
+            scalar.inner
+        );
+    }
+    let points = scalars.map(|_| point);
+    let cpu = G::multi_mul_scalar(&points, &scalars);
+    let gpu = gpu_msm(&points, &scalars, 0);
+    assert_eq!(cpu, gpu, "CPU and GPU MSM differ for all scalars together");
+}
+
+/// Returns the first `x` of the search and a point with x-coordinate `x_coordinate(x)` that is on
+/// the curve and outside the subgroup of order r. The cofactor multiple of the point is not zero,
+/// so the order of the point is a multiple of r and its multiples are not a small set.
+fn point_outside_subgroup<P: ark_ec::short_weierstrass::SWCurveConfig>(
+    x_coordinate: impl Fn(u64) -> P::BaseField,
+) -> (u64, ark_ec::short_weierstrass::Affine<P>) {
+    use ark_ec::short_weierstrass::Affine;
+    use ark_ec::AffineRepr;
+    use ark_ff::Zero;
+
+    (1u64..)
+        .find_map(|x| {
+            Affine::<P>::get_point_from_x_unchecked(x_coordinate(x), true)
+                .filter(|p| {
+                    !p.is_in_correct_subgroup_assuming_on_curve()
+                        && !p.mul_by_cofactor_to_group().is_zero()
+                })
+                .map(|p| (x, p))
+        })
+        .unwrap()
+}
+
+#[test]
+fn test_g1_msm_gpu_matches_cpu_outside_subgroup() {
+    use crate::curve_446::Fq;
+
+    let (x, inner) = point_outside_subgroup(Fq::from);
+    println!("G1 point outside the subgroup: x = {x}");
+    msm_gpu_matches_cpu::<G1>(
+        crate::curve_api::bls12_446::G1Affine { inner },
+        crate::gpu::g1_msm_gpu,
+    );
+}
+
+#[test]
+fn test_g2_msm_gpu_matches_cpu_outside_subgroup() {
+    use crate::curve_446::{Fq, Fq2};
+
+    let (x, inner) = point_outside_subgroup(|x| Fq2::new(Fq::from(x), Fq::from(0u64)));
+    println!("G2 point outside the subgroup: x = ({x}, 0)");
+    msm_gpu_matches_cpu::<G2>(
+        crate::curve_api::bls12_446::G2Affine { inner },
+        crate::gpu::g2_msm_gpu,
+    );
+}

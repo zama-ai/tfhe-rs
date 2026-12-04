@@ -223,3 +223,6 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn scalar_modulus_limbs_wrapper(limbs: *mut u64);
 }
+unsafe extern "C" {
+    pub fn fp_modulus_wrapper(result: *mut Fp);
+}
