@@ -58,8 +58,22 @@ use rayon::prelude::*;
 pub use scalar_div_mod::{MiniUnsignedInteger, Reciprocable};
 pub use vector_find::MatchValues;
 
-// parallelized versions
+enum CarryPropagation {
+    Ripple1_1,
+    Grouped,
+}
+
 impl ServerKey {
+    fn carry_propagation(&self) -> CarryPropagation {
+        match (self.message_modulus().0, self.carry_modulus().0) {
+            (2, 2) => CarryPropagation::Ripple1_1,
+            (message, carry) if message >= 4 && carry >= message => CarryPropagation::Grouped,
+            (message, carry) => {
+                panic!("Unsupported radix message and carry moduli: {message}, {carry}")
+            }
+        }
+    }
+
     /// Propagate the carry of the 'index' block to the next one.
     ///
     /// # Example
@@ -144,70 +158,65 @@ impl ServerKey {
             )
         };
 
-        if self.is_eligible_for_parallel_single_carry_propagation(blocks.len()) {
-            let highest_degree = blocks
-                .iter()
-                .max_by(|block_a, block_b| block_a.degree.get().cmp(&block_b.degree.get()))
-                .map(|block| block.degree.get())
-                .unwrap(); // We checked for emptiness earlier
+        match self.carry_propagation() {
+            CarryPropagation::Grouped => {
+                let highest_degree = blocks
+                    .iter()
+                    .max_by(|block_a, block_b| block_a.degree.get().cmp(&block_b.degree.get()))
+                    .map(|block| block.degree.get())
+                    .unwrap(); // We checked for emptiness earlier
 
-            if highest_degree >= (self.key.message_modulus.0 - 1) * 2 {
-                // At least one of the blocks has more than one carry,
-                // we need to extract message and carries, then add + propagate
-                let (mut message_blocks, carry_blocks) = extract_message_and_carry_blocks(blocks);
+                if highest_degree >= (self.key.message_modulus.0 - 1) * 2 {
+                    // At least one of the blocks has more than one carry,
+                    // we need to extract message and carries, then add + propagate
+                    let (mut message_blocks, carry_blocks) =
+                        extract_message_and_carry_blocks(blocks);
 
-                blocks[0] = message_blocks.remove(0);
-                let mut lhs = RadixCiphertext::from(message_blocks);
-                let rhs = RadixCiphertext::from(carry_blocks);
-                self.add_assign_with_carry_parallelized(&mut lhs, &rhs, None);
-                blocks[1..].clone_from_slice(&lhs.blocks);
-            } else {
-                self.propagate_single_carry_parallelized(&mut blocks[..]);
-            }
-        } else {
-            let max_degree_to_receive_carry = MaxDegree::before_sequential_carry_prop(
-                self.message_modulus(),
-                self.carry_modulus(),
-            );
-            // A carry is a fresh ciphertext, adding it increases the noise level by NOMINAL.
-            let max_noise_level_to_receive_carry =
-                MaxNoiseLevel::new(self.key.max_noise_level.get() - NoiseLevel::NOMINAL.get());
-
-            // The first block is not checked as it won't receive any carry.
-            let all_blocks_can_receive_carry = blocks[1..].iter().all(|b| {
-                max_degree_to_receive_carry.validate(b.degree).is_ok()
-                    && max_noise_level_to_receive_carry
-                        .validate(b.noise_level())
-                        .is_ok()
-            });
-
-            let mut start_index = 0;
-            if !all_blocks_can_receive_carry {
-                // At least one of the blocks than can receive a carry, won't be able to,
-                // so we need to do a first 'partial' round
-                let (mut message_blocks, carry_blocks) = extract_message_and_carry_blocks(blocks);
-                blocks[0..].swap_with_slice(&mut message_blocks);
-                for (block, carry) in blocks[1..].iter_mut().zip(carry_blocks.iter()) {
-                    self.key.unchecked_add_assign(block, carry);
+                    blocks[0] = message_blocks.remove(0);
+                    let mut lhs = RadixCiphertext::from(message_blocks);
+                    let rhs = RadixCiphertext::from(carry_blocks);
+                    self.add_assign_with_carry_parallelized(&mut lhs, &rhs, None);
+                    blocks[1..].clone_from_slice(&lhs.blocks);
+                } else {
+                    let input_carry = None;
+                    self.propagate_single_carry_parallelized(
+                        blocks,
+                        input_carry,
+                        add::PropagationFlag::None,
+                    );
                 }
-                // We can start propagation one index later as we already did the first block
-                start_index += 1;
             }
+            CarryPropagation::Ripple1_1 => {
+                let max_incoming_carry = self.carry_modulus().0 - 1;
+                let max_degree_to_receive_carry =
+                    MaxDegree::new(self.key.max_degree().get() - max_incoming_carry);
+                // A carry is a fresh ciphertext, adding it increases the noise level by NOMINAL.
+                let max_noise_level_to_receive_carry =
+                    MaxNoiseLevel::new(self.key.max_noise_level.get() - NoiseLevel::NOMINAL.get());
 
-            let len = blocks.len();
-            // If start_index >= len, the range is considered empty
-            for i in start_index..len {
-                let (carry, message) = rayon::join(
-                    || self.key.carry_extract(&blocks[i]),
-                    || self.key.message_extract(&blocks[i]),
-                );
+                // The first block is not checked as it won't receive any carry.
+                let all_blocks_can_receive_carry = blocks[1..].iter().all(|b| {
+                    max_degree_to_receive_carry.validate(b.degree).is_ok()
+                        && max_noise_level_to_receive_carry
+                            .validate(b.noise_level())
+                            .is_ok()
+                });
 
-                blocks[i] = message;
-
-                //add the carry to the next block
-                if i < blocks.len() - 1 {
-                    self.key.unchecked_add_assign(&mut blocks[i + 1], &carry);
+                let mut start_index = 0;
+                if !all_blocks_can_receive_carry {
+                    // At least one of the blocks than can receive a carry, won't be able to,
+                    // so we need to do a first 'partial' round
+                    let (mut message_blocks, carry_blocks) =
+                        extract_message_and_carry_blocks(blocks);
+                    blocks[0..].swap_with_slice(&mut message_blocks);
+                    for (block, carry) in blocks[1..].iter_mut().zip(carry_blocks.iter()) {
+                        self.key.unchecked_add_assign(block, carry);
+                    }
+                    // We can start propagation one index later as we already did the first block
+                    start_index += 1;
                 }
+
+                self.ripple_carry_propagate_1_1(&mut blocks[start_index..], None, OutputFlag::None);
             }
         }
     }

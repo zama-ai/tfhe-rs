@@ -49,11 +49,7 @@ create_parameterized_test!(
         TEST_PARAM_MULTI_BIT_GROUP_3_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M64,
     }
 );
-create_parameterized_test!(integer_signed_advanced_overflowing_add_assign_with_carry_sequential);
 create_parameterized_test!(integer_extensive_trivial_signed_overflowing_add);
-create_parameterized_test!(
-    integer_extensive_trivial_signed_advanced_overflowing_add_assign_with_carry_sequential
-);
 create_parameterized_test!(
     integer_extensive_trivial_signed_overflowing_advanced_add_assign_with_carry_at_least_4_bits {
         // Requires 4 bits, so 1_1 parameters are not supported
@@ -133,29 +129,6 @@ where
     signed_default_overflowing_add_test(&ctx, executor);
 }
 
-fn integer_signed_advanced_overflowing_add_assign_with_carry_sequential<P>(param: P)
-where
-    P: Into<TestParameters>,
-{
-    let func = |sks: &ServerKey, lhs: &SignedRadixCiphertext, rhs: &SignedRadixCiphertext| {
-        let mut result = lhs.clone();
-        let rhs = sks.clean_for_default_binary_assign_op(&mut result, rhs);
-        let overflowed = sks
-            .advanced_add_assign_with_carry_sequential_parallelized(
-                &mut result.blocks,
-                &rhs.blocks,
-                None,
-                OutputFlag::Overflow,
-            )
-            .unwrap();
-        (result, overflowed)
-    };
-    let ctx = TestContext::from_env(param);
-    let mut executor = CpuFunctionExecutor::new(&func);
-    executor.setup_with_server_key(ctx.server_key());
-    signed_default_overflowing_add_test(&ctx, executor);
-}
-
 fn integer_extensive_trivial_signed_overflowing_add<P>(param: P)
 where
     P: Into<TestParameters>,
@@ -191,34 +164,11 @@ where
     extensive_trivial_signed_default_add_test(param, executor);
 }
 
-fn integer_extensive_trivial_signed_advanced_overflowing_add_assign_with_carry_sequential<P>(
-    param: P,
-) where
-    P: Into<TestParameters>,
-{
-    let func = |sks: &ServerKey, lhs: &SignedRadixCiphertext, rhs: &SignedRadixCiphertext| {
-        let mut result = lhs.clone();
-        let overflowed = sks
-            .advanced_add_assign_with_carry_sequential_parallelized(
-                &mut result.blocks,
-                &rhs.blocks,
-                None,
-                OutputFlag::Overflow,
-            )
-            .unwrap();
-        (result, overflowed)
-    };
-    let executor = CpuFunctionExecutor::new(&func);
-    extensive_trivial_signed_default_overflowing_add_test(param, executor);
-}
-
 fn integer_extensive_trivial_signed_overflowing_advanced_add_assign_with_carry_at_least_4_bits<P>(
     param: P,
 ) where
     P: Into<TestParameters>,
 {
-    // We explicitly call the 4 bit function to make sure it's being tested,
-    // no matter the number of blocks / threads available
     let func = |sks: &ServerKey, lhs: &SignedRadixCiphertext, rhs: &SignedRadixCiphertext| {
         let mut result = lhs.clone();
         let overflowed = sks
