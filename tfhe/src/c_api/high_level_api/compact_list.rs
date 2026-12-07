@@ -2,9 +2,8 @@ use crate::c_api::high_level_api::booleans::FheBool;
 use crate::c_api::high_level_api::i128::I128;
 use crate::c_api::high_level_api::i256::I256;
 use crate::c_api::high_level_api::integers::{
-    FheInt10, FheInt12, FheInt128, FheInt14, FheInt16, FheInt160, FheInt2, FheInt256, FheInt32,
-    FheInt4, FheInt6, FheInt64, FheInt8, FheUint10, FheUint12, FheUint128, FheUint14, FheUint16,
-    FheUint160, FheUint2, FheUint256, FheUint32, FheUint4, FheUint6, FheUint64, FheUint8,
+    FheInt128, FheInt16, FheInt160, FheInt256, FheInt32, FheInt4, FheInt64, FheInt8, FheUint128,
+    FheUint16, FheUint160, FheUint256, FheUint32, FheUint4, FheUint64, FheUint8,
 };
 use crate::c_api::high_level_api::keys::CompactPublicKey;
 use crate::c_api::high_level_api::u128::U128;
@@ -221,10 +220,10 @@ macro_rules! define_compact_ciphertext_list_builder_push_method {
 }
 
 define_compact_ciphertext_list_builder_push_method!(
-    unsigned: 2: u8, 4: u8, 6: u8, 8: u8, 10: u16, 12: u16, 14: u16, 16: u16, 32: u32, 64: u64, 128: U128, 160: U256, 256: U256
+    unsigned: 4: u8, 8: u8, 16: u16, 32: u32, 64: u64, 128: U128, 160: U256, 256: U256
 );
 define_compact_ciphertext_list_builder_push_method!(
-    signed: 2: i8, 4: i8, 6: i8, 8: i8, 10: i16, 12: i16, 14: i16, 16: i16, 32: i32, 64: i64, 128: I128, 160: I256, 256: I256
+    signed: 4: i8, 8: i8, 16: i16, 32: i32, 64: i64, 128: I128, 160: I256, 256: I256
 );
 
 #[no_mangle]
@@ -367,8 +366,8 @@ macro_rules! define_compact_ciphertext_list_expander_get {
 pub struct CompactCiphertextListExpander(crate::high_level_api::CompactCiphertextListExpander);
 impl_destroy_on_type!(CompactCiphertextListExpander);
 
-define_compact_ciphertext_list_expander_get!(unsigned: 2, 4, 6, 8, 10, 12, 14, 16, 32, 64, 128, 160, 256);
-define_compact_ciphertext_list_expander_get!(signed: 2, 4, 6, 8, 10, 12, 14, 16, 32, 64, 128, 160, 256);
+define_compact_ciphertext_list_expander_get!(unsigned: 4, 8, 16, 32, 64, 128, 160, 256);
+define_compact_ciphertext_list_expander_get!(signed: 4, 8, 16, 32, 64, 128, 160, 256);
 
 #[no_mangle]
 pub unsafe extern "C" fn compact_ciphertext_list_expander_get_fhe_bool(

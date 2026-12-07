@@ -110,7 +110,9 @@ impl StreamCiphertextListBuilder {
     }
 
     /// For integers, the server only accepts an `n_bits` that is a multiple of the number of
-    /// message bits per block of its parameters (2 with the default parameters).
+    /// message bits per block of its parameters (2 with the default parameters), and can only
+    /// read the values whose `n_bits` is the width of an HL integer type (a power of two from 4
+    /// to 2048, or 160).
     ///
     /// # Panics
     /// Panics if `n_bits == 0`.

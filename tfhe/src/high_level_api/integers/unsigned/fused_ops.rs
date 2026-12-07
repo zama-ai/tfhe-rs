@@ -139,13 +139,8 @@ pub(crate) use impl_fused_mul_divs;
 //
 // Types without at least double-width FheUint (FheUint2048) are not supported.
 impl_fused_mul_divs!(
-    (super::FheUint2, super::FheUint16, u8, u16),
     (super::FheUint4, super::FheUint16, u8, u16),
-    (super::FheUint6, super::FheUint16, u8, u16),
     (super::FheUint8, super::FheUint16, u8, u16),
-    (super::FheUint10, super::FheUint32, u16, u32),
-    (super::FheUint12, super::FheUint32, u16, u32),
-    (super::FheUint14, super::FheUint32, u16, u32),
     (super::FheUint16, super::FheUint32, u16, u32),
     (super::FheUint32, super::FheUint64, u32, u64),
     (super::FheUint64, super::FheUint128, u64, u128),

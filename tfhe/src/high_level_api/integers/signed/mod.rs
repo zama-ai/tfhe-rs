@@ -25,7 +25,7 @@ pub(in crate::high_level_api) use squashed_noise::{
 
 expand_pub_use_fhe_type!(
     pub use static_{
-        FheInt2, FheInt4, FheInt6, FheInt8, FheInt10, FheInt12, FheInt14, FheInt16, FheInt32,
+        FheInt4, FheInt8, FheInt16, FheInt32,
         FheInt64,FheInt128, FheInt160, FheInt256, FheInt512, FheInt1024, FheInt2048
     };
 );

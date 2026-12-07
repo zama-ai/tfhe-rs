@@ -710,21 +710,9 @@ create_wrapper_type_that_has_native_type!(
         native_type: bool,
     },
     {
-        type_name: FheUint2,
-        compressed_type_name: CompressedFheUint2,
-        proven_type: ProvenFheUint2,
-        native_type: u8,
-    },
-    {
         type_name: FheUint4,
         compressed_type_name: CompressedFheUint4,
         proven_type: ProvenFheUint4,
-        native_type: u8,
-    },
-    {
-        type_name: FheUint6,
-        compressed_type_name: CompressedFheUint6,
-        proven_type: ProvenFheUint6,
         native_type: u8,
     },
     {
@@ -732,24 +720,6 @@ create_wrapper_type_that_has_native_type!(
         compressed_type_name: CompressedFheUint8,
         proven_type: ProvenFheUint8,
         native_type: u8,
-    },
-    {
-        type_name: FheUint10,
-        compressed_type_name: CompressedFheUint10,
-        proven_type: ProvenFheUint10,
-        native_type: u16,
-    },
-    {
-        type_name: FheUint12,
-        compressed_type_name: CompressedFheUint12,
-        proven_type: ProvenFheUint12,
-        native_type: u16,
-    },
-    {
-        type_name: FheUint14,
-        compressed_type_name: CompressedFheUint14,
-        proven_type: ProvenFheUint14,
-        native_type: u16,
     },
     {
         type_name: FheUint16,
@@ -770,21 +740,9 @@ create_wrapper_type_that_has_native_type!(
         native_type: u64,
     },
     {
-        type_name: FheInt2,
-        compressed_type_name: CompressedFheInt2,
-        proven_type: ProvenFheInt2,
-        native_type: i8,
-    },
-    {
         type_name: FheInt4,
         compressed_type_name: CompressedFheInt4,
         proven_type: ProvenFheInt4,
-        native_type: i8,
-    },
-    {
-        type_name: FheInt6,
-        compressed_type_name: CompressedFheInt6,
-        proven_type: ProvenFheInt6,
         native_type: i8,
     },
     {
@@ -792,24 +750,6 @@ create_wrapper_type_that_has_native_type!(
         compressed_type_name: CompressedFheInt8,
         proven_type: ProvenFheInt8,
         native_type: i8,
-    },
-    {
-        type_name: FheInt10,
-        compressed_type_name: CompressedFheInt10,
-        proven_type: ProvenFheInt10,
-        native_type: i16,
-    },
-    {
-        type_name: FheInt12,
-        compressed_type_name: CompressedFheInt12,
-        proven_type: ProvenFheInt12,
-        native_type: i16,
-    },
-    {
-        type_name: FheInt14,
-        compressed_type_name: CompressedFheInt14,
-        proven_type: ProvenFheInt14,
-        native_type: i16,
     },
     {
         type_name: FheInt16,
@@ -1458,7 +1398,7 @@ define_expander_get_method!(
 );
 
 define_expander_get_method!(
-    unsigned: { 2, 4, 6, 8, 10, 12, 14, 16, 32, 64, 128, 160, 512, 1024, 2048 }
+    unsigned: { 4, 8, 16, 32, 64, 128, 160, 512, 1024, 2048 }
 );
 
 #[cfg(feature = "extended-types")]
@@ -1468,7 +1408,7 @@ define_expander_get_method!(
 );
 
 define_expander_get_method!(
-    signed: { 2, 4, 6, 8, 10, 12, 14, 16, 32, 64, 128, 160, 256, 512, 1024, 2048 }
+    signed: { 4, 8, 16, 32, 64, 128, 160, 256, 512, 1024, 2048 }
 );
 
 #[wasm_bindgen]

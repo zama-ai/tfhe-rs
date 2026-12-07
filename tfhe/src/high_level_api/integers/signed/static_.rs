@@ -61,43 +61,13 @@ macro_rules! static_int_type {
 
 static_int_type! {
     Signed {
-        num_bits: 2,
-    }
-}
-
-static_int_type! {
-    Signed {
         num_bits: 4,
     }
 }
 
 static_int_type! {
     Signed {
-        num_bits: 6,
-    }
-}
-
-static_int_type! {
-    Signed {
         num_bits: 8,
-    }
-}
-
-static_int_type! {
-    Signed {
-        num_bits: 10,
-    }
-}
-
-static_int_type! {
-    Signed {
-        num_bits: 12,
-    }
-}
-
-static_int_type! {
-    Signed {
-        num_bits: 14,
     }
 }
 
