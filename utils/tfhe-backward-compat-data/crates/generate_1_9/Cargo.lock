@@ -1413,7 +1413,7 @@ dependencies = [
 
 [[package]]
 name = "tfhe-csprng"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "aes",
  "getrandom",
@@ -1447,7 +1447,7 @@ dependencies = [
 
 [[package]]
 name = "tfhe-safe-serialize"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "bincode",
  "serde",
@@ -1456,7 +1456,7 @@ dependencies = [
 
 [[package]]
 name = "tfhe-versionable"
-version = "0.8.2"
+version = "0.8.1"
 dependencies = [
  "aligned-vec",
  "num-complex",
@@ -1466,7 +1466,7 @@ dependencies = [
 
 [[package]]
 name = "tfhe-versionable-derive"
-version = "0.8.2"
+version = "0.8.1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1475,7 +1475,7 @@ dependencies = [
 
 [[package]]
 name = "tfhe-zk-pok"
-version = "0.11.0"
+version = "0.10.0"
 dependencies = [
  "ark-bls12-381",
  "ark-ec",
