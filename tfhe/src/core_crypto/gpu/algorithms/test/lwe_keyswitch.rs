@@ -37,6 +37,7 @@ fn lwe_encrypt_ks_decrypt_custom_mod<Scalar: UnsignedTorus + CastFrom<usize>>(
     );
 }
 
+#[cfg(feature = "gpu-experimental-pbs")]
 fn lwe_encrypt_ks_decrypt_custom_mod_mb<Scalar: UnsignedTorus + CastFrom<usize>>(
     params: &MultiBitTestParams<Scalar>,
 ) {
@@ -310,6 +311,7 @@ fn base_lwe_encrypt_ks_decrypt_custom_mod<Scalar: UnsignedTorus + CastFrom<usize
     }
 }
 
+#[cfg(feature = "gpu-experimental-pbs")]
 #[allow(clippy::too_many_arguments)]
 fn lwe_encrypt_ks_decrypt_ks32_common<
     Scalar: UnsignedTorus + CastFrom<usize> + CastInto<KSKScalar> + CastFrom<KSKScalar>,
@@ -503,6 +505,7 @@ fn lwe_encrypt_ks_decrypt_ks32_common<
     }
 }
 
+#[cfg(feature = "gpu-experimental-pbs")]
 fn lwe_encrypt_ks_decrypt_custom_mod_ks32<
     Scalar: UnsignedTorus + CastFrom<usize> + CastInto<u32> + CastFrom<u32>,
 >(
@@ -609,5 +612,7 @@ fn test_round_to_closest_representable_gpu() {
 }
 
 create_gpu_parameterized_test!(lwe_encrypt_ks_decrypt_custom_mod);
+#[cfg(feature = "gpu-experimental-pbs")]
 create_gpu_multi_bit_parameterized_test!(lwe_encrypt_ks_decrypt_custom_mod_mb);
+#[cfg(feature = "gpu-experimental-pbs")]
 create_gpu_multi_bit_ks32_parameterized_test!(lwe_encrypt_ks_decrypt_custom_mod_ks32);

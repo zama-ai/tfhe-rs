@@ -41,12 +41,14 @@ use tfhe_csprng::seeders::{Seed, Seeder};
 
 // The parameter sets are passed by name: every driver resolves the constant through the same
 // lookup the replay uses, so a run and its failure reports can never disagree on them.
+#[cfg(feature = "gpu-experimental-pbs")]
 const MULTI_BIT: &str =
     "TEST_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_BIG_ZKV2_TUNIFORM_2M128";
 const CLASSICAL: &str = "TEST_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128";
 
 /// Multi bit compute parameters, re-randomization with a CPK derived from the compute key.
 #[test]
+#[cfg(feature = "gpu-experimental-pbs")]
 fn test_gpu_protocol_random_ops_multi_bit() {
     protocol_random_ops_run(
         MULTI_BIT,
@@ -281,6 +283,7 @@ impl Completions {
 
 /// Several transactions in flight, on the multi bit compute parameters.
 #[test]
+#[cfg(feature = "gpu-experimental-pbs")]
 fn test_gpu_protocol_random_ops_concurrent_multi_bit() {
     protocol_random_ops_concurrent_run(
         MULTI_BIT,

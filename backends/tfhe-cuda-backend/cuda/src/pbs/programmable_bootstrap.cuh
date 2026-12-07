@@ -9,7 +9,9 @@
 #include "helper_multi_gpu.h"
 #include "pbs/pbs_128_utilities.h"
 #include "pbs/pbs_utilities.h"
+#ifdef TFHE_CUDA_EXPERIMENTAL_PBS
 #include "pbs/programmable_bootstrap_multibit.h"
+#endif
 #include "polynomial/polynomial_math.cuh"
 
 using namespace cooperative_groups;
@@ -216,103 +218,6 @@ __device__ void mul_ggsw_glwe_in_fourier_domain_128_tbc(
   __syncthreads();
 }
 
-// Counterpart of mul_ggsw_glwe_in_fourier_domain_128_tbc for the
-// host-driven TBC flavor, where every block owns all level_count levels
-// instead of one.
-//
-// Each block published its levels to shared memory, so the products are read
-// straight from the peers' buffers and no join buffer is needed. The running
-// sum stays in registers and is written back to level 0 only once every peer
-// has finished reading.
-//
-// The products are split around the cluster barrier: the ones reading this
-// block's own levels do not need it, so they run first and their global
-// bootstrapping-key loads overlap the wait for the peers.
-//
-// MEASURED: feeding those own-block products straight from the transform's
-// output registers, to skip re-reading shared memory, costs more than it saves.
-// It keeps the accumulator live across the transforms, and at the REG:64
-// ceiling this kernel runs under that puts 32 B/thread of spill on the hot
-// instantiation where there was none -- +1.0% latency.
-//
-// `fft` points at level 0.
-template <typename G, class params, uint32_t level_count,
-          uint32_t glwe_dimension>
-__device__ void mul_ggsw_glwe_in_fourier_domain_128_host_driven_tbc(
-    double2 &acc_re_hi, double2 &acc_re_lo, double2 &acc_im_hi,
-    double2 &acc_im_lo, double *fft,
-    const double *__restrict__ bootstrapping_key, int iteration, G &group,
-    int this_block_rank) {
-  constexpr int half_degree = params::degree / 2;
-  constexpr int fourier_poly_size = half_degree * 4;
-
-  acc_re_hi = make_double2(0.0, 0.0);
-  acc_re_lo = make_double2(0.0, 0.0);
-  acc_im_hi = make_double2(0.0, 0.0);
-  acc_im_lo = make_double2(0.0, 0.0);
-
-  // Phase 1 -- the products that read this block's OWN levels. j == 0 maps to
-  // idx == this_block_rank at every level, so these depend only on the block's
-  // own levels being published, which is the caller's __syncthreads(), not the
-  // cluster barrier. Running them first puts their bootstrapping-key loads in
-  // flight while the peers are still finishing their transforms.
-  //
-  // The first opens the accumulator lanes: with dst_hi == dst_lo == 0 the
-  // running-sum TwoSum provably computes zero, so the opening form is 4
-  // operations instead of 13, bit-for-bit identically.
-  {
-    auto bsk_slice = get_ith_mask_kth_block_128(
-        bootstrapping_key, iteration, this_block_rank, 0, params::degree,
-        glwe_dimension, level_count);
-    auto bsk_poly = bsk_slice + (ptrdiff_t)this_block_rank * fourier_poly_size;
-    polynomial_product_accumulate_in_fourier_domain_128_pairs_relaxed<
-        params, /*opening=*/true>(acc_re_hi, acc_re_lo, acc_im_hi, acc_im_lo,
-                                  fft, bsk_poly);
-  }
-  // Rolled: with the register accumulator live, unrolling costs more in
-  // register pressure than it returns.
-#pragma unroll 1
-  for (uint32_t l = 1; l < level_count; l++) {
-    auto bsk_slice = get_ith_mask_kth_block_128(
-        bootstrapping_key, iteration, this_block_rank, l, params::degree,
-        glwe_dimension, level_count);
-    auto bsk_poly = bsk_slice + (ptrdiff_t)this_block_rank * fourier_poly_size;
-    polynomial_product_accumulate_in_fourier_domain_128_pairs_relaxed<
-        params, /*opening=*/false>(acc_re_hi, acc_re_lo, acc_im_hi, acc_im_lo,
-                                   fft + (ptrdiff_t)l * fourier_poly_size,
-                                   bsk_poly);
-  }
-
-  // Every block has published all its levels; the peers' buffers are readable.
-  group.sync();
-
-  // Phase 2 -- the remaining products, reading the peers' shared memory.
-#pragma unroll 1
-  for (uint32_t l = 0; l < level_count; l++) {
-#pragma unroll 1
-    for (uint32_t j = 1; j < glwe_dimension + 1; j++) {
-      // Start from the row after our own so the blocks do not all hit the same
-      // peer at once.
-      const uint32_t idx = (j + this_block_rank) % (glwe_dimension + 1);
-      const double *peer =
-          group.map_shared_rank(fft + (ptrdiff_t)l * fourier_poly_size, idx);
-      auto bsk_slice = get_ith_mask_kth_block_128(bootstrapping_key, iteration,
-                                                  idx, l, params::degree,
-                                                  glwe_dimension, level_count);
-      auto bsk_poly =
-          bsk_slice + (ptrdiff_t)this_block_rank * fourier_poly_size;
-      polynomial_product_accumulate_in_fourier_domain_128_pairs_relaxed<
-          params, /*opening=*/false>(acc_re_hi, acc_re_lo, acc_im_hi, acc_im_lo,
-                                     peer, bsk_poly);
-    }
-  }
-  finalize_relaxed_fp128_pair(acc_re_hi, acc_re_lo);
-  finalize_relaxed_fp128_pair(acc_im_hi, acc_im_lo);
-
-  // The result stays in the caller's registers: the inverse transform consumes
-  // it directly, and takes the barrier that frees the buffers itself.
-}
-
 /** Perform the matrix multiplication between the GGSW and the GLWE,
  * each block operating on a single level for mask and body.
  * Both operands should be at fourier domain
@@ -510,12 +415,20 @@ void execute_pbs_async(CudaStreams streams,
                        uint32_t input_lwe_ciphertext_count,
                        uint32_t num_many_lut, uint32_t lut_stride) {
 
+#ifdef TFHE_CUDA_EXPERIMENTAL_PBS
   if (bsk_params.pbs_type == PBS_TYPE::MULTI_BIT &&
       bsk_params.pbs_params.multi_bit.grouping_factor == 0)
     PANIC("Multi-bit PBS error: grouping factor should be > 0.")
   if (bsk_params.pbs_type != PBS_TYPE::CLASSICAL &&
       bsk_params.pbs_type != PBS_TYPE::MULTI_BIT)
     PANIC("Error: unsupported cuda PBS type %u.", bsk_params.pbs_type)
+#else
+  if (bsk_params.pbs_type != PBS_TYPE::CLASSICAL)
+    PANIC("Error: multi-bit PBS disabled, rebuild with the experimental-pbs "
+          "feature "
+          "(pbs_type %u).",
+          bsk_params.pbs_type)
+#endif
 
   for (uint i = 0; i < streams.count(); i++) {
     PANIC_IF_FALSE(pbs_buffer[i]->shared_stream == nullptr ||
@@ -548,6 +461,7 @@ void execute_pbs_async(CudaStreams streams,
 
     if constexpr (std::is_same_v<OutputTorus, uint64_t>) {
       // 64 bits
+#ifdef TFHE_CUDA_EXPERIMENTAL_PBS
       if (bsk_params.pbs_type == PBS_TYPE::CLASSICAL)
         cuda_programmable_bootstrap_64_async(
             streams.stream(i), streams.gpu_index(i), current_lwe_array_out,
@@ -562,8 +476,18 @@ void execute_pbs_async(CudaStreams streams,
             current_lwe_array_in, current_lwe_input_indexes,
             bootstrapping_keys[i], reinterpret_cast<int8_t *>(pbs_buffer[i]),
             bsk_params, num_inputs_on_gpu, num_many_lut, lut_stride);
+#else
+      // Entry-level check above guarantees pbs_type == CLASSICAL.
+      cuda_programmable_bootstrap_64_async(
+          streams.stream(i), streams.gpu_index(i), current_lwe_array_out,
+          current_lwe_output_indexes, lut_vec[i], d_lut_vector_indexes,
+          current_lwe_array_in, current_lwe_input_indexes,
+          bootstrapping_keys[i], reinterpret_cast<int8_t *>(pbs_buffer[i]),
+          bsk_params, num_inputs_on_gpu, num_many_lut, lut_stride);
+#endif
     } else if constexpr (std::is_same_v<OutputTorus, __uint128_t>) {
       // 128 bits
+#ifdef TFHE_CUDA_EXPERIMENTAL_PBS
       if (bsk_params.pbs_type == PBS_TYPE::CLASSICAL)
         cuda_programmable_bootstrap_128_async(
             streams.stream(i), streams.gpu_index(i), current_lwe_array_out,
@@ -577,6 +501,14 @@ void execute_pbs_async(CudaStreams streams,
             current_lwe_input_indexes, bootstrapping_keys[i],
             reinterpret_cast<int8_t *>(pbs_buffer[i]), bsk_params,
             num_inputs_on_gpu, num_many_lut, lut_stride);
+#else
+      // Entry-level check above guarantees pbs_type == CLASSICAL.
+      cuda_programmable_bootstrap_128_async(
+          streams.stream(i), streams.gpu_index(i), current_lwe_array_out,
+          lut_vec[i], current_lwe_array_in, bootstrapping_keys[i],
+          reinterpret_cast<int8_t *>(pbs_buffer[i]), bsk_params,
+          num_inputs_on_gpu);
+#endif
     } else {
       static_assert(
           std::is_same_v<OutputTorus, uint64_t> ||
@@ -597,9 +529,17 @@ void execute_scratch_pbs(cudaStream_t stream, uint32_t gpu_index,
       std::is_same_v<Torus, uint64_t> || std::is_same_v<Torus, __uint128_t>,
       "Cuda error: unsupported modulus size: only 64, or 128-bit integer "
       "moduli are supported.");
+#ifdef TFHE_CUDA_EXPERIMENTAL_PBS
   if (bsk_params.pbs_type == PBS_TYPE::MULTI_BIT &&
       bsk_params.pbs_params.multi_bit.grouping_factor == 0)
     PANIC("Multi-bit PBS error: grouping factor should be > 0.")
+#else
+  if (bsk_params.pbs_type != PBS_TYPE::CLASSICAL)
+    PANIC("Error: multi-bit PBS disabled, rebuild with the experimental-pbs "
+          "feature "
+          "(pbs_type %u).",
+          bsk_params.pbs_type)
+#endif
   if constexpr (std::is_same_v<Torus, uint64_t>) {
     // 64 bits
     switch (bsk_params.pbs_type) {
@@ -608,11 +548,13 @@ void execute_scratch_pbs(cudaStream_t stream, uint32_t gpu_index,
           stream, gpu_index, pbs_buffer, bsk_params, input_lwe_ciphertext_count,
           allocate_gpu_memory);
       break;
+#ifdef TFHE_CUDA_EXPERIMENTAL_PBS
     case PBS_TYPE::MULTI_BIT:
       size_tracker = scratch_cuda_multi_bit_programmable_bootstrap_64_async(
           stream, gpu_index, pbs_buffer, bsk_params, input_lwe_ciphertext_count,
           allocate_gpu_memory);
       break;
+#endif
     default:
       PANIC("Error: unsupported cuda PBS type %u.", bsk_params.pbs_type)
     }
@@ -624,11 +566,13 @@ void execute_scratch_pbs(cudaStream_t stream, uint32_t gpu_index,
           stream, gpu_index, pbs_buffer, bsk_params, input_lwe_ciphertext_count,
           allocate_gpu_memory);
       break;
+#ifdef TFHE_CUDA_EXPERIMENTAL_PBS
     case PBS_TYPE::MULTI_BIT:
       size_tracker = scratch_cuda_multi_bit_programmable_bootstrap_128_async(
           stream, gpu_index, pbs_buffer, bsk_params, input_lwe_ciphertext_count,
           allocate_gpu_memory);
       break;
+#endif
     default:
       PANIC("Error: unsupported cuda PBS type %u.", bsk_params.pbs_type)
     }

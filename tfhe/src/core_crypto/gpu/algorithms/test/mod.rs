@@ -5,7 +5,9 @@ mod fft;
 mod glwe_dot_product_with_clear;
 mod glwe_sample_extraction;
 mod lwe_keyswitch;
+#[cfg(feature = "gpu-experimental-pbs")]
 mod lwe_multi_bit_programmable_bootstrapping;
+#[cfg(feature = "gpu-experimental-pbs")]
 mod lwe_multi_bit_programmable_bootstrapping_128;
 mod lwe_packing_keyswitch;
 mod lwe_programmable_bootstrapping;
@@ -84,9 +86,11 @@ pub(crate) fn is_sanitizer_run() -> bool {
 
 /// Counterpart of [`MULTI_BIT_2_2_2_PARAMS`] and [`MULTI_BIT_2_2_3_PARAMS`] for a grouping factor
 /// of 4, which only the GPU backend implements: the parameters actually used with it.
+#[cfg(feature = "gpu-experimental-pbs")]
 pub const MULTI_BIT_2_2_4_PARAMS: MultiBitTestParams<u64> =
     PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
 
+#[cfg(feature = "gpu-experimental-pbs")]
 pub const MULTI_BIT_2_2_2_KS32_PARAMS: MultiBitTestKS32Params<u64> = MultiBitTestKS32Params {
     lwe_dimension: LweDimension(920),
     glwe_dimension: GlweDimension(1),
@@ -124,6 +128,7 @@ macro_rules! create_gpu_parameterized_test{
         });
     };
 }
+#[cfg(feature = "gpu-experimental-pbs")]
 macro_rules! create_gpu_multi_bit_parameterized_test{
     ($name:ident { $($param:ident),* }) => {
         ::paste::paste! {
@@ -145,6 +150,7 @@ macro_rules! create_gpu_multi_bit_parameterized_test{
         });
     };
 }
+#[cfg(feature = "gpu-experimental-pbs")]
 macro_rules! create_gpu_multi_bit_ks32_parameterized_test{
     ($name:ident { $($param:ident),* }) => {
         ::paste::paste! {
@@ -163,8 +169,11 @@ macro_rules! create_gpu_multi_bit_ks32_parameterized_test{
         });
     };
 }
+#[cfg(feature = "gpu-experimental-pbs")]
 use crate::core_crypto::gpu::algorithms::test::params::MultiBitTestKS32Params;
 use crate::core_crypto::gpu::lwe_packing_keyswitch_key::CudaLwePackingKeyswitchKey;
+#[cfg(feature = "gpu-experimental-pbs")]
 use create_gpu_multi_bit_ks32_parameterized_test;
+#[cfg(feature = "gpu-experimental-pbs")]
 use create_gpu_multi_bit_parameterized_test;
 use create_gpu_parameterized_test;
