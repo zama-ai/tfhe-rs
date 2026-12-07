@@ -54,6 +54,8 @@ jobs:
               - backends/tfhe-cuda-backend/**
               - backends/tfhe-cuda-common/**
               - backends/zk-cuda-backend/**
+              - tfhe/src/integer/ciphertext/**
+              - tfhe/src/integer/gpu/ciphertext/**
               - tfhe/src/integer/gpu/zk/**
               - tfhe/src/shortint/parameters/**
               - tfhe/src/zk/**
