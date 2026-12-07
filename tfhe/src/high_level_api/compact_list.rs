@@ -2231,6 +2231,220 @@ mod tests {
         }
     }
 
+    /// Clear values of one boolean and of unsigned integers of 8, 16, 32, 64, 128, 160 and 256
+    /// bits, in the order of [`Self::KINDS`]
+    #[cfg(all(feature = "zk-pok", feature = "gpu"))]
+    #[derive(Debug)]
+    struct MixedTypeClearValues {
+        boolean: bool,
+        uint8: u8,
+        uint16: u16,
+        uint32: u32,
+        uint64: u64,
+        uint128: u128,
+        uint160: crate::integer::U256,
+        uint256: crate::integer::U256,
+    }
+
+    #[cfg(all(feature = "zk-pok", feature = "gpu"))]
+    impl MixedTypeClearValues {
+        const KINDS: [crate::FheTypes; 8] = [
+            crate::FheTypes::Bool,
+            crate::FheTypes::Uint8,
+            crate::FheTypes::Uint16,
+            crate::FheTypes::Uint32,
+            crate::FheTypes::Uint64,
+            crate::FheTypes::Uint128,
+            crate::FheTypes::Uint160,
+            crate::FheTypes::Uint256,
+        ];
+
+        fn random() -> Self {
+            let mut rng = thread_rng();
+            let uint160_high_bits = rng.gen::<u128>() & ((1u128 << 32) - 1);
+            Self {
+                boolean: rng.gen(),
+                uint8: rng.gen(),
+                uint16: rng.gen(),
+                uint32: rng.gen(),
+                uint64: rng.gen(),
+                uint128: rng.gen(),
+                uint160: crate::integer::U256::from((rng.gen::<u128>(), uint160_high_bits)),
+                uint256: crate::integer::U256::from((rng.gen::<u128>(), rng.gen::<u128>())),
+            }
+        }
+
+        fn push_into(&self, builder: &mut CompactCiphertextListBuilder) {
+            builder
+                .push(self.boolean)
+                .push(self.uint8)
+                .push(self.uint16)
+                .push(self.uint32)
+                .push(self.uint64)
+                .push(self.uint128)
+                .push_with_num_bits(self.uint160, 160)
+                .unwrap()
+                .push(self.uint256);
+        }
+
+        /// Checks the length, the kinds, the values and the device of the items of `expander`,
+        /// and that a get with a type other than the stored one gives an error.
+        fn check_expander(
+            &self,
+            expander: &CompactCiphertextListExpander,
+            ck: &crate::ClientKey,
+            expected_device: crate::Device,
+        ) {
+            assert_eq!(expander.len(), Self::KINDS.len());
+            for (index, kind) in Self::KINDS.iter().enumerate() {
+                assert_eq!(expander.get_kind_of(index), Some(*kind), "index {index}");
+            }
+            assert_eq!(expander.get_kind_of(Self::KINDS.len()), None);
+            assert!(expander
+                .get::<FheBool>(Self::KINDS.len())
+                .unwrap()
+                .is_none());
+
+            let expanded = MixedTypeValues::get_from(expander);
+            assert_eq!(expanded.devices(), [expected_device; 8]);
+
+            let boolean: bool = expanded.boolean.decrypt(ck);
+            assert_eq!(boolean, self.boolean);
+            let uint8: u8 = expanded.uint8.decrypt(ck);
+            assert_eq!(uint8, self.uint8);
+            let uint16: u16 = expanded.uint16.decrypt(ck);
+            assert_eq!(uint16, self.uint16);
+            let uint32: u32 = expanded.uint32.decrypt(ck);
+            assert_eq!(uint32, self.uint32);
+            let uint64: u64 = expanded.uint64.decrypt(ck);
+            assert_eq!(uint64, self.uint64);
+            let uint128: u128 = expanded.uint128.decrypt(ck);
+            assert_eq!(uint128, self.uint128);
+            let uint160: crate::integer::U256 = expanded.uint160.decrypt(ck);
+            assert_eq!(uint160, self.uint160);
+            let uint256: crate::integer::U256 = expanded.uint256.decrypt(ck);
+            assert_eq!(uint256, self.uint256);
+
+            // Each slot refuses the types that have another kind or another number of blocks
+            assert!(expander.get::<FheUint8>(0).is_err());
+            assert!(expander.get::<FheBool>(1).is_err());
+            assert!(expander.get::<FheUint16>(1).is_err());
+            assert!(expander.get::<FheUint8>(2).is_err());
+            assert!(expander.get::<crate::FheUint64>(3).is_err());
+            assert!(expander.get::<FheUint32>(4).is_err());
+            assert!(expander.get::<crate::FheUint160>(5).is_err());
+            assert!(expander.get::<crate::FheUint256>(6).is_err());
+            assert!(expander.get::<crate::FheUint160>(7).is_err());
+            assert!(expander.get::<crate::FheInt256>(7).is_err());
+        }
+    }
+
+    /// The eight items of a list built by [`MixedTypeClearValues::push_into`]
+    #[cfg(all(feature = "zk-pok", feature = "gpu"))]
+    struct MixedTypeValues {
+        boolean: FheBool,
+        uint8: FheUint8,
+        uint16: FheUint16,
+        uint32: FheUint32,
+        uint64: crate::FheUint64,
+        uint128: crate::FheUint128,
+        uint160: crate::FheUint160,
+        uint256: crate::FheUint256,
+    }
+
+    #[cfg(all(feature = "zk-pok", feature = "gpu"))]
+    impl MixedTypeValues {
+        fn get_from(expander: &CompactCiphertextListExpander) -> Self {
+            Self {
+                boolean: expander.get(0).unwrap().unwrap(),
+                uint8: expander.get(1).unwrap().unwrap(),
+                uint16: expander.get(2).unwrap().unwrap(),
+                uint32: expander.get(3).unwrap().unwrap(),
+                uint64: expander.get(4).unwrap().unwrap(),
+                uint128: expander.get(5).unwrap().unwrap(),
+                uint160: expander.get(6).unwrap().unwrap(),
+                uint256: expander.get(7).unwrap().unwrap(),
+            }
+        }
+
+        fn devices(&self) -> [crate::Device; 8] {
+            [
+                self.boolean.current_device(),
+                self.uint8.current_device(),
+                self.uint16.current_device(),
+                self.uint32.current_device(),
+                self.uint64.current_device(),
+                self.uint128.current_device(),
+                self.uint160.current_device(),
+                self.uint256.current_device(),
+            ]
+        }
+    }
+
+    /// A boolean and unsigned integers of 8 to 256 bits, in one plain list and in one proven list,
+    /// expanded with a GPU key
+    #[cfg(all(feature = "zk-pok", feature = "gpu"))]
+    #[test]
+    fn test_gpu_compact_list_mixed_types() {
+        let config = crate::ConfigBuilder::with_custom_parameters(
+            PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        )
+        .use_dedicated_compact_public_key_parameters((
+            PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+            PARAM_KEYSWITCH_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        ))
+        .build();
+
+        let ck = crate::ClientKey::generate(config);
+        let gpu_sk = CompressedServerKey::new(&ck).decompress_to_gpu();
+        let pk = crate::CompactPublicKey::new(&ck);
+
+        set_server_key(gpu_sk);
+
+        // Intentionally low so that we test when multiple lists and proofs are needed
+        let crs = CompactPkeCrs::from_config(config, 32).unwrap();
+        let metadata = b"hlapi";
+
+        let values = MixedTypeClearValues::random();
+        println!("values: {values:?}");
+
+        let mut builder = CompactCiphertextList::builder(&pk);
+        values.push_into(&mut builder);
+        let compact_list = builder.build_packed();
+
+        let mut gpu_compact_list = compact_list.clone();
+        gpu_compact_list.move_to_current_device().unwrap();
+        assert_eq!(gpu_compact_list.current_device(), crate::Device::CudaGpu);
+        for (index, kind) in MixedTypeClearValues::KINDS.iter().enumerate() {
+            assert_eq!(
+                gpu_compact_list.get_kind_of(index),
+                Some(*kind),
+                "index {index}"
+            );
+        }
+
+        let expander = compact_list.expand().unwrap();
+        values.check_expander(&expander, &ck, crate::Device::CudaGpu);
+
+        let mut builder = ProvenCompactCiphertextList::builder(&pk);
+        values.push_into(&mut builder);
+        let proven_list = builder
+            .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
+            .unwrap();
+        assert_eq!(proven_list.len(), MixedTypeClearValues::KINDS.len());
+        for (index, kind) in MixedTypeClearValues::KINDS.iter().enumerate() {
+            assert_eq!(proven_list.get_kind_of(index), Some(*kind), "index {index}");
+        }
+
+        let expanders = [
+            proven_list.verify_and_expand(&crs, &pk, metadata).unwrap(),
+            proven_list.expand_without_verification().unwrap(),
+        ];
+        for expander in &expanders {
+            values.check_expander(expander, &ck, crate::Device::CudaGpu);
+        }
+    }
+
     #[cfg(feature = "strings")]
     #[test]
     fn test_compact_list_with_string_and_casting() {
