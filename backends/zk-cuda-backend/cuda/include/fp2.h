@@ -10,7 +10,7 @@
 //
 // IMPORTANT: Do not add constructors to this struct. Adding constructors would
 // make it non-POD, which would break:
-// 1. CUDA __constant__ memory aggregate initialization (DEVICE_CURVE_B_G2,
+// 1. CUDA __constant__ memory aggregate initialization (DEVICE_G2_GENERATOR,
 // etc.)
 // 2. Rust FFI bindings that expect POD layout (#[repr(C)])
 // Use helper functions like fp2_zero() for initialization instead.

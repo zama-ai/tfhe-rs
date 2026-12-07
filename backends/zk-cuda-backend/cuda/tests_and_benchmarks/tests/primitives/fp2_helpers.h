@@ -1,6 +1,5 @@
 #pragma once
 
-#include "curve.h"
 #include "device.h"
 #include "fp2.h"
 #include <cuda_runtime.h>
@@ -13,8 +12,6 @@ __global__ void kernel_fp2_add_array(Fp2 *c, const Fp2 *a, const Fp2 *b,
                                      uint32_t n);
 __global__ void kernel_fp2_mul_array(Fp2 *c, const Fp2 *a, const Fp2 *b,
                                      uint32_t n, bool montgomery);
-__global__ void kernel_is_on_curve_g2_array(bool *result,
-                                            const G2Affine *points, uint32_t n);
 
 // ============================================================================
 // Single-thread kernels for testing (test-only)
@@ -48,6 +45,3 @@ void fp2_add_batch_on_host(cudaStream_t stream, uint32_t gpu_index, Fp2 *c,
 void fp2_mul_batch_on_host(cudaStream_t stream, uint32_t gpu_index, Fp2 *c,
                            const Fp2 *a, const Fp2 *b, uint32_t n,
                            bool montgomery = false);
-void is_on_curve_g2_batch_on_host(cudaStream_t stream, uint32_t gpu_index,
-                                  bool *result, const G2Affine *points,
-                                  uint32_t n);
