@@ -1,8 +1,7 @@
 use crate::c_api::high_level_api::booleans::FheBool;
 use crate::c_api::high_level_api::integers::{
-    FheInt10, FheInt12, FheInt128, FheInt14, FheInt16, FheInt160, FheInt2, FheInt256, FheInt32,
-    FheInt4, FheInt6, FheInt64, FheInt8, FheUint10, FheUint12, FheUint128, FheUint14, FheUint16,
-    FheUint160, FheUint2, FheUint256, FheUint32, FheUint4, FheUint6, FheUint64, FheUint8,
+    FheInt128, FheInt16, FheInt160, FheInt256, FheInt32, FheInt4, FheInt64, FheInt8, FheUint128,
+    FheUint16, FheUint160, FheUint256, FheUint32, FheUint4, FheUint64, FheUint8,
 };
 use crate::c_api::high_level_api::utils::{
     impl_destroy_on_type, impl_safe_deserialize_on_type, impl_safe_serialize_on_type,
@@ -109,8 +108,8 @@ macro_rules! define_compressed_ciphertext_list_builder_push_method {
     };
 }
 
-define_compressed_ciphertext_list_builder_push_method!(unsigned: 2, 4, 6, 8, 10, 12, 14, 16, 32, 64, 128, 160, 256);
-define_compressed_ciphertext_list_builder_push_method!(signed: 2, 4, 6, 8, 10, 12, 14, 16, 32, 64, 128, 160, 256);
+define_compressed_ciphertext_list_builder_push_method!(unsigned: 4, 8, 16, 32, 64, 128, 160, 256);
+define_compressed_ciphertext_list_builder_push_method!(signed: 4, 8, 16, 32, 64, 128, 160, 256);
 
 #[no_mangle]
 pub unsafe extern "C" fn compressed_ciphertext_list_len(
@@ -189,8 +188,8 @@ macro_rules! define_ciphertext_list_get {
     }
 }
 
-define_ciphertext_list_get!(unsigned: 2, 4, 6, 8, 10, 12, 14, 16, 32, 64, 128, 160, 256);
-define_ciphertext_list_get!(signed: 2, 4, 6, 8, 10, 12, 14, 16, 32, 64, 128, 160, 256);
+define_ciphertext_list_get!(unsigned: 4, 8, 16, 32, 64, 128, 160, 256);
+define_ciphertext_list_get!(signed: 4, 8, 16, 32, 64, 128, 160, 256);
 
 #[no_mangle]
 pub unsafe extern "C" fn compressed_ciphertext_list_get_fhe_bool(

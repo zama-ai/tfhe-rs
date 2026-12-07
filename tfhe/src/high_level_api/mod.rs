@@ -70,11 +70,11 @@ pub use crate::high_level_api::booleans::{
 
 expand_pub_use_fhe_type!(
     pub use crate::high_level_api::integers{
-        FheUint2, FheUint4, FheUint6, FheUint8, FheUint10, FheUint12, FheUint14, FheUint16,
+        FheUint4, FheUint8, FheUint16,
         FheUint32, FheUint64, FheUint128, FheUint160, FheUint256, FheUint512, FheUint1024,
         FheUint2048,
 
-        FheInt2, FheInt4, FheInt6, FheInt8, FheInt10, FheInt12, FheInt14, FheInt16, FheInt32,
+        FheInt4, FheInt8, FheInt16, FheInt32,
         FheInt64, FheInt128, FheInt160, FheInt256, FheInt512, FheInt1024, FheInt2048,
     };
 );
@@ -187,19 +187,9 @@ pub enum FheTypes {
     Uint512 = 9,
     Uint1024 = 10,
     Uint2048 = 11,
-    Uint2 = 12,
-    Uint6 = 13,
-    Uint10 = 14,
-    Uint12 = 15,
-    Uint14 = 16,
 
-    Int2 = 17,
     Int4 = 18,
-    Int6 = 19,
     Int8 = 20,
-    Int10 = 21,
-    Int12 = 22,
-    Int14 = 23,
     Int16 = 24,
     Int32 = 25,
     Int64 = 26,
@@ -238,18 +228,8 @@ impl From<FheTypes> for FheTypeShape {
             FheTypes::Uint512 => Self::Unsigned(512),
             FheTypes::Uint1024 => Self::Unsigned(1024),
             FheTypes::Uint2048 => Self::Unsigned(2048),
-            FheTypes::Uint2 => Self::Unsigned(2),
-            FheTypes::Uint6 => Self::Unsigned(6),
-            FheTypes::Uint10 => Self::Unsigned(10),
-            FheTypes::Uint12 => Self::Unsigned(12),
-            FheTypes::Uint14 => Self::Unsigned(14),
-            FheTypes::Int2 => Self::Signed(2),
             FheTypes::Int4 => Self::Signed(4),
-            FheTypes::Int6 => Self::Signed(6),
             FheTypes::Int8 => Self::Signed(8),
-            FheTypes::Int10 => Self::Signed(10),
-            FheTypes::Int12 => Self::Signed(12),
-            FheTypes::Int14 => Self::Signed(14),
             FheTypes::Int16 => Self::Signed(16),
             FheTypes::Int32 => Self::Signed(32),
             FheTypes::Int64 => Self::Signed(64),
