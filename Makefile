@@ -1743,38 +1743,38 @@ test_zk_pok:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		-p tfhe-zk-pok
 
-.PHONY: test_zk_pok_experimental_gpu # Run tfhe-zk-pok GPU-accelerated tests
-test_zk_pok_experimental_gpu:
+.PHONY: test_zk_pok_gpu # Run tfhe-zk-pok GPU-accelerated tests
+test_zk_pok_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		-p tfhe-zk-pok --features gpu -- gpu --skip long_run
 
-.PHONY: test_zk_pok_experimental_long_run_gpu # Run long-run ZK GPU/CPU equivalence tests (multiple seeds)
-test_zk_pok_experimental_long_run_gpu:
+.PHONY: test_zk_pok_long_run_gpu # Run long-run ZK GPU/CPU equivalence tests (multiple seeds)
+test_zk_pok_long_run_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		-p tfhe-zk-pok --features gpu -- \
 		test_pke_v2_long_run --test-threads=1 --nocapture
 
-.PHONY: test_zk_pok_experimental_short_run_gpu
-test_zk_pok_experimental_short_run_gpu:
+.PHONY: test_zk_pok_short_run_gpu # Run the ZK GPU/CPU equivalence test with the minimal number of seeds
+test_zk_pok_short_run_gpu:
 	TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		-p tfhe-zk-pok --features gpu -- \
 		test_pke_v2_gpu_cpu_equivalence --test-threads=1 --nocapture
 
-.PHONY: test_integer_zk_gpu # Run tfhe-zk-pok tests
+.PHONY: test_integer_zk_gpu # Run the integer ZK tests without the gpu-zk feature: GPU expansion, CPU verifier and CPU prover
 test_integer_zk_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		--features=integer,zk-pok,gpu -p tfhe -- \
 		integer::gpu::zk::
 
-.PHONY: test_integer_zk_experimental_gpu # Run tfhe-zk-pok tests
-test_integer_zk_experimental_gpu:
+.PHONY: test_integer_gpu_zk # Run the integer ZK tests with the gpu-zk feature: GPU expansion, GPU verifier and GPU prover
+test_integer_gpu_zk:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		--features=integer,zk-pok,gpu,gpu-zk -p tfhe -- \
 		integer::gpu::zk::
 
 .PHONY: test_zk_cuda # Run all GPU MSM integration tests (CPU vs GPU comparison + integration test)
-test_zk_cuda: test_zk_cuda_backend test_zk_pok_experimental_gpu test_integer_zk_gpu test_integer_zk_experimental_gpu
+test_zk_cuda: test_zk_cuda_backend test_zk_pok_gpu test_integer_zk_gpu test_integer_gpu_zk
 
 .PHONY: test_zk_wasm_x86_compat_ci
 test_zk_wasm_x86_compat_ci: check_nvm_installed
