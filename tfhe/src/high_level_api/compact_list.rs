@@ -2425,6 +2425,20 @@ mod tests {
                 self.uint256.current_device(),
             ]
         }
+
+        /// The blocks of each item, copied to the CPU
+        fn blocks(&self) -> [Vec<crate::shortint::Ciphertext>; 8] {
+            [
+                vec![self.boolean.ciphertext.on_cpu().0.clone()],
+                self.uint8.ciphertext.on_cpu().blocks.clone(),
+                self.uint16.ciphertext.on_cpu().blocks.clone(),
+                self.uint32.ciphertext.on_cpu().blocks.clone(),
+                self.uint64.ciphertext.on_cpu().blocks.clone(),
+                self.uint128.ciphertext.on_cpu().blocks.clone(),
+                self.uint160.ciphertext.on_cpu().blocks.clone(),
+                self.uint256.ciphertext.on_cpu().blocks.clone(),
+            ]
+        }
     }
 
     /// The eight types that FHEVM uses, in one plain list and in one proven list, expanded with a
@@ -2488,6 +2502,121 @@ mod tests {
         ];
         for expander in &expanders {
             values.check_expander(expander, &ck, crate::Device::CudaGpu);
+        }
+    }
+
+    /// Each block of the eight types that FHEVM uses gets the same degree, noise level, moduli and
+    /// atomic pattern from a GPU expansion as from a CPU expansion
+    #[cfg(all(feature = "zk-pok", feature = "gpu"))]
+    #[test]
+    fn test_gpu_compact_list_fhevm_types_block_metadata() {
+        use crate::shortint::ciphertext::{Degree, NoiseLevel};
+
+        let config = crate::ConfigBuilder::with_custom_parameters(
+            PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        )
+        .use_dedicated_compact_public_key_parameters((
+            PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+            PARAM_KEYSWITCH_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        ))
+        .build();
+
+        let ck = crate::ClientKey::generate(config);
+        let compressed_sk = CompressedServerKey::new(&ck);
+        let cpu_sk = compressed_sk.decompress();
+        let gpu_sk = compressed_sk.decompress_to_gpu();
+        let pk = crate::CompactPublicKey::new(&ck);
+
+        // Intentionally low so that we test when multiple lists and proofs are needed
+        let crs = CompactPkeCrs::from_config(config, 32).unwrap();
+        let metadata = b"hlapi";
+
+        let values = FhevmClearValues::random();
+        println!("values: {values:?}");
+
+        let mut builder = CompactCiphertextList::builder(&pk);
+        values.push_into(&mut builder);
+        let compact_list = builder.build_packed();
+
+        let mut builder = ProvenCompactCiphertextList::builder(&pk);
+        values.push_into(&mut builder);
+        let proven_list = builder
+            .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Verify)
+            .unwrap();
+
+        let expand_all = || {
+            [
+                compact_list.expand().unwrap(),
+                proven_list.verify_and_expand(&crs, &pk, metadata).unwrap(),
+                proven_list.expand_without_verification().unwrap(),
+            ]
+        };
+
+        set_server_key(cpu_sk);
+        let cpu_blocks = expand_all().map(|expander| FhevmValues::get_from(&expander).blocks());
+
+        set_server_key(gpu_sk);
+        let gpu_values = expand_all().map(|expander| FhevmValues::get_from(&expander));
+
+        for (expander_idx, (cpu_items, gpu_items)) in
+            cpu_blocks.iter().zip(gpu_values.iter()).enumerate()
+        {
+            // Without this check, a CPU fallback would compare the CPU with itself
+            assert_eq!(gpu_items.devices(), [crate::Device::CudaGpu; 8]);
+
+            for (item_idx, (cpu_item, gpu_item)) in
+                cpu_items.iter().zip(gpu_items.blocks()).enumerate()
+            {
+                let context = format!("expander {expander_idx}, item {item_idx}");
+                assert_eq!(gpu_item.len(), cpu_item.len(), "block count, {context}");
+                for (block_idx, (cpu_block, gpu_block)) in
+                    cpu_item.iter().zip(gpu_item.iter()).enumerate()
+                {
+                    let context = format!("{context}, block {block_idx}");
+                    assert_eq!(gpu_block.degree, cpu_block.degree, "degree, {context}");
+                    assert_eq!(
+                        gpu_block.noise_level(),
+                        cpu_block.noise_level(),
+                        "noise level, {context}"
+                    );
+                    assert_eq!(
+                        gpu_block.message_modulus, cpu_block.message_modulus,
+                        "message modulus, {context}"
+                    );
+                    assert_eq!(
+                        gpu_block.carry_modulus, cpu_block.carry_modulus,
+                        "carry modulus, {context}"
+                    );
+                    assert_eq!(
+                        gpu_block.atomic_pattern, cpu_block.atomic_pattern,
+                        "atomic pattern, {context}"
+                    );
+                    assert_eq!(
+                        gpu_block.ct.ciphertext_modulus(),
+                        cpu_block.ct.ciphertext_modulus(),
+                        "ciphertext modulus, {context}"
+                    );
+                    assert_eq!(
+                        gpu_block.ct.lwe_size(),
+                        cpu_block.ct.lwe_size(),
+                        "LWE size, {context}"
+                    );
+
+                    // The expected values, so that a defect present on the two backends is
+                    // also detected: item 0 is the boolean
+                    let expected_degree = if item_idx == 0 {
+                        Degree::new(1)
+                    } else {
+                        Degree::new(cpu_block.message_modulus.0 - 1)
+                    };
+                    assert_eq!(gpu_block.degree, expected_degree, "degree value, {context}");
+                    assert_eq!(
+                        gpu_block.noise_level(),
+                        NoiseLevel::NOMINAL,
+                        "noise level value, {context}"
+                    );
+                }
+            }
         }
     }
 
