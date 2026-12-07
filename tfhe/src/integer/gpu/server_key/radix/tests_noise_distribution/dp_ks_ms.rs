@@ -476,7 +476,7 @@ fn noise_check_encrypt_dp_ks_ms_noise_gpu(meta_params: MetaParameters, filename_
     noise_check(
         &recorder,
         mean_variance_result,
-        Some(before_ms_normality.null_hypothesis_is_valid),
+        before_ms_normality.null_hypothesis_is_valid.into(),
     );
 }
 

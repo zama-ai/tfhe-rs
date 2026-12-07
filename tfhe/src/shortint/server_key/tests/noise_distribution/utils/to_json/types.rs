@@ -155,19 +155,36 @@ impl BoundedMeasurement {
     }
 }
 
+#[derive(Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum NormalityCheck {
+    Passed,
+    Failed,
+    NotPerformed,
+}
+
+impl From<bool> for NormalityCheck {
+    fn from(passed: bool) -> Self {
+        if passed {
+            Self::Passed
+        } else {
+            Self::Failed
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct NoiseCheckResult {
     after_ms_variance: BoundedMeasurement,
     after_ms_mean: BoundedMeasurement,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    before_ms_normality_check: Option<bool>,
+    before_ms_normality_check: NormalityCheck,
 }
 
 impl NoiseCheckResult {
     pub fn new(
         variance: BoundedMeasurement,
         mean: BoundedMeasurement,
-        normality_check: Option<bool>,
+        normality_check: NormalityCheck,
     ) -> Self {
         Self {
             after_ms_variance: variance,

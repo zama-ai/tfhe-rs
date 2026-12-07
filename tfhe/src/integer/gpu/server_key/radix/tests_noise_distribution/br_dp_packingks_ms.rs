@@ -605,7 +605,7 @@ fn noise_check_encrypt_br_dp_packing_ks_ms_noise_gpu(
     noise_check(
         &recorder,
         mean_variance_result,
-        Some(before_ms_normality.null_hypothesis_is_valid),
+        before_ms_normality.null_hypothesis_is_valid.into(),
     );
 }
 create_gpu_parameterized_stringified_test!(noise_check_encrypt_br_dp_packing_ks_ms_noise_gpu {

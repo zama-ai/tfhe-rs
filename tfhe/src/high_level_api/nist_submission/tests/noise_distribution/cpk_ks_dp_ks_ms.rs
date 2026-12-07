@@ -439,7 +439,7 @@ fn noise_check_encrypt_cpk_ks_dp_ks_ms_noise(meta_params: MetaParameters, filena
     noise_check(
         &recorder,
         mean_variance_result,
-        Some(before_ms_normality.null_hypothesis_is_valid),
+        before_ms_normality.null_hypothesis_is_valid.into(),
     );
 }
 

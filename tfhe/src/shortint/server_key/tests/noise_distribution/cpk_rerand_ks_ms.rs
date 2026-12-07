@@ -533,7 +533,7 @@ fn noise_check_encrypt_cpk_rerand_ks_any_ms_noise(
     noise_check(
         &recorder,
         mean_variance_result,
-        Some(before_ms_normality.null_hypothesis_is_valid),
+        before_ms_normality.null_hypothesis_is_valid.into(),
     );
 }
 

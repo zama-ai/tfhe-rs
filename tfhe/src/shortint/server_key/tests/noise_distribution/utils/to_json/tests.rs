@@ -99,10 +99,10 @@ fn test_crash_before_measurements_ci_run_filter() {
 }
 
 #[test]
-fn test_noise_with_normality_check_ci_run_filter() {
+fn test_noise_with_passed_normality_check_ci_run_filter() {
     let (variance, mean, mut results_json) = noise_results();
-    results_json["before_ms_normality_check"] = json!(true);
-    let results = Some(NoiseCheckResult::new(variance, mean, Some(true)).into());
+    results_json["before_ms_normality_check"] = json!("passed");
+    let results = Some(NoiseCheckResult::new(variance, mean, NormalityCheck::Passed).into());
 
     let output = output(TestKind::Noise, true, None, results);
     let expected = expected("noise", true, None, &results_json);
@@ -110,9 +110,21 @@ fn test_noise_with_normality_check_ci_run_filter() {
 }
 
 #[test]
+fn test_noise_with_failed_normality_check_ci_run_filter() {
+    let (variance, mean, mut results_json) = noise_results();
+    results_json["before_ms_normality_check"] = json!("failed");
+    let results = Some(NoiseCheckResult::new(variance, mean, NormalityCheck::Failed).into());
+
+    let output = output(TestKind::Noise, false, None, results);
+    let expected = expected("noise", false, None, &results_json);
+    assert_format(&output, &expected);
+}
+
+#[test]
 fn test_noise_without_normality_check_ci_run_filter() {
-    let (variance, mean, results_json) = noise_results();
-    let results = Some(NoiseCheckResult::new(variance, mean, None).into());
+    let (variance, mean, mut results_json) = noise_results();
+    results_json["before_ms_normality_check"] = json!("not_performed");
+    let results = Some(NoiseCheckResult::new(variance, mean, NormalityCheck::NotPerformed).into());
 
     let output = output(TestKind::Noise, false, None, results);
     let expected = expected("noise", false, None, &results_json);

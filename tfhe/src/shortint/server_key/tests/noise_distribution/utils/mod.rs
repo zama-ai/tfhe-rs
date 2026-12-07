@@ -44,8 +44,8 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     DynLwe, DynLweSecretKeyView, DynModSwitchedLwe, DynStandardMultiBitModulusSwitchedCt,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    BoundedMeasurement, Measurement, NoiseCheckResult, PfailMetadata, PfailTestResultJson,
-    TestJsonRecorder,
+    BoundedMeasurement, Measurement, NoiseCheckResult, NormalityCheck, PfailMetadata,
+    PfailTestResultJson, TestJsonRecorder,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -346,15 +346,15 @@ impl PfailTestMeta {
 pub fn noise_check(
     recorder: &TestJsonRecorder,
     mean_variance_result: (bool, BoundedMeasurement, BoundedMeasurement),
-    normality_valid: Option<bool>,
+    normality: NormalityCheck,
 ) {
     let (mv_ok, bounded_variance, bounded_mean) = mean_variance_result;
-    let valid = mv_ok && normality_valid.unwrap_or(true);
+    let valid = mv_ok && normality != NormalityCheck::Failed;
 
     recorder.write_results(
         valid,
         None,
-        NoiseCheckResult::new(bounded_variance, bounded_mean, normality_valid),
+        NoiseCheckResult::new(bounded_variance, bounded_mean, normality),
     );
     assert!(valid);
 }

@@ -26,7 +26,7 @@ use crate::shortint::parameters::{
     AtomicPatternParameters, CarryModulus, MetaParameters, NoiseSquashingCompressionParameters,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonRecorder, TestKind,
+    NormalityCheck, TestJsonRecorder, TestKind,
 };
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
@@ -827,7 +827,7 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_noise(
             variance,
             mean,
         ),
-        None,
+        NormalityCheck::NotPerformed,
     );
 }
 

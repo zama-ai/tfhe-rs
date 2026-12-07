@@ -14,7 +14,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonRecorder, TestKind,
+    NormalityCheck, TestJsonRecorder, TestKind,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     mean_and_variance_check, noise_check, post_squashing_noise_check, DecryptionAndNoiseResult,
@@ -308,7 +308,7 @@ fn noise_check_encrypt_dp_ks_pbs128_noise(meta_params: MetaParameters, filename_
             variance,
             mean,
         ),
-        None,
+        NormalityCheck::NotPerformed,
     );
 }
 
