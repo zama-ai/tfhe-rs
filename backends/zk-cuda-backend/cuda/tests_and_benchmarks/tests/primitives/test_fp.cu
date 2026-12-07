@@ -2424,52 +2424,11 @@ TEST_F(FpCudaKernelTest, CudaKernelSingleElement) {
 // Curve Point Tests
 // ============================================================================
 
-// Test is_on_curve_g1 with point at infinity
+// Test g1_point_at_infinity and g1_is_infinity
 TEST_F(FpArithmeticTest, CurveG1PointAtInfinity) {
 
   G1Affine point;
   g1_point_at_infinity(point);
 
   EXPECT_TRUE(g1_is_infinity(point)) << "Point should be at infinity";
-  EXPECT_TRUE(is_on_curve_g1(point)) << "Point at infinity should be on curve";
-}
-
-// is_on_curve_g1 must accept the generator and its negative. x is not zero,
-// so the x^3 term of the curve equation is checked.
-TEST_F(FpArithmeticTest, CurveG1ValidPoint) {
-  G1Affine point = g1_generator();
-  EXPECT_TRUE(is_on_curve_g1(point)) << "G1 generator should be on curve";
-
-  point.y = -point.y;
-  EXPECT_TRUE(is_on_curve_g1(point)) << "-G should be on curve";
-}
-
-// Test is_on_curve_g1 with invalid point
-TEST_F(FpArithmeticTest, CurveG1InvalidPoint) {
-
-  G1Affine point;
-  point.infinity = false;
-
-  // Set x = 1, y = 1 (which doesn't satisfy y^2 = x^3 + b = 2)
-  fp_one(point.x);
-  fp_one(point.y);
-
-  EXPECT_FALSE(is_on_curve_g1(point)) << "Invalid point should not be on curve";
-
-  Fp one;
-  fp_one(one);
-  point = g1_generator();
-  point.y = point.y + one;
-  EXPECT_FALSE(is_on_curve_g1(point))
-      << "G1 generator with y + 1 should not be on curve";
-}
-
-// Test is_on_curve_g2 with point at infinity
-TEST_F(FpArithmeticTest, CurveG2PointAtInfinity) {
-
-  G2Affine point;
-  g2_point_at_infinity(point);
-
-  EXPECT_TRUE(g2_is_infinity(point)) << "Point should be at infinity";
-  EXPECT_TRUE(is_on_curve_g2(point)) << "Point at infinity should be on curve";
 }

@@ -85,7 +85,6 @@ template <> struct Affine<G1Affine> {
   __host__ __device__ static bool is_infinity(const G1Affine &point) {
     return g1_is_infinity(point);
   }
-  __host__ __device__ static const FieldType &curve_b() { return curve_b_g1(); }
   __host__ __device__ static void point_copy(G1Affine &dst,
                                              const G1Affine &src) {
     dst = src;
@@ -142,7 +141,6 @@ template <> struct Affine<G2Affine> {
   __host__ __device__ static bool is_infinity(const G2Affine &point) {
     return g2_is_infinity(point);
   }
-  __host__ __device__ static const FieldType &curve_b() { return curve_b_g2(); }
   __host__ __device__ static void point_copy(G2Affine &dst,
                                              const G2Affine &src) {
     dst = src;
