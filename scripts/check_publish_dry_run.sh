@@ -11,6 +11,9 @@
 #
 # As for a release, the changes of the crates have to be committed, and RUSTFLAGS are left out.
 # The CUDA crates need CUDA, or DOCS_RS=1 to leave their CUDA code out.
+#
+# The sha256 of the packages that passed are written to target/publish-dry-run/SHA256SUMS, in the
+# format of sha256sum: a release checks that it uploads these very packages.
 
 set -euo pipefail
 
@@ -51,3 +54,6 @@ fresh_dir="$(mktemp -d target/publish-dry-run/XXXXXX)"
 echo "Dry run of the publication of: ${crates[*]}"
 RUSTFLAGS="" CARGO_BUILD_BUILD_DIR="${fresh_dir}" cargo publish --dry-run --locked \
     --target-dir "${fresh_dir}" "${packages[@]}"
+
+(cd "${fresh_dir}/package" && sha256sum -- *.crate) > target/publish-dry-run/SHA256SUMS
+cat target/publish-dry-run/SHA256SUMS

@@ -1,6 +1,7 @@
 use super::super::{Error, Verdict};
-use super::testing::{FakeRegistry, FakeRepo, manifest};
+use super::testing::{FakeRegistry, FakeRepo, TempDir, manifest};
 use super::{args, registry, repo, run_on, tagged_repo};
+use std::fs;
 
 #[test]
 fn report_never_rejects() {
@@ -563,6 +564,60 @@ tfhe         1.1.0     1.0.0      tfhe-rs-1.1.0       0        PUBLISH
         ),
         "{out}"
     );
+}
+
+#[test]
+fn release_gate_writes_the_crates_to_publish_when_it_accepts() {
+    let dir = TempDir::new();
+    let list = dir.path().join("crates_to_publish");
+    let gate = |crates: &[&str]| {
+        let mut command_line = vec!["--release-gate", "--publish-list", list.to_str().unwrap()];
+        if !crates.is_empty() {
+            command_line.push("--crates");
+            command_line.extend(crates);
+        }
+        args(&command_line)
+    };
+
+    // tfhe-csprng 0.10.0 and tfhe 1.1.0 are tagged on HEAD and not on crates.io.
+    let unpublished_csprng = FakeRegistry::default().publish("tfhe", &["1.0.0"]);
+    let ready = tagged_repo()
+        .file(
+            "tfhe-csprng-0.10.0",
+            "tfhe-csprng/Cargo.toml",
+            &manifest("0.10.0", ""),
+        )
+        .on_head(&["tfhe-rs-1.1.0", "tfhe-csprng-0.10.0"]);
+    let (verdict, _) = run_on(&gate(&["tfhe", "tfhe-csprng"]), &ready, &unpublished_csprng);
+    assert_eq!(verdict, Ok(Verdict::Accepted));
+    // In the order to publish them, whatever the order they are selected in.
+    assert_eq!(fs::read_to_string(&list).unwrap(), "tfhe-csprng tfhe\n");
+
+    // The released crates are not in the list.
+    let (verdict, _) = run_on(&gate(&[]), &tagged_repo(), &registry());
+    assert_eq!(verdict, Ok(Verdict::Accepted));
+    assert_eq!(fs::read_to_string(&list).unwrap(), "tfhe\n");
+
+    // Nothing left to publish.
+    let published = registry().publish("tfhe", &["1.0.0", "1.1.0"]);
+    let (verdict, _) = run_on(&gate(&[]), &tagged_repo(), &published);
+    assert_eq!(verdict, Ok(Verdict::Accepted));
+    assert_eq!(fs::read_to_string(&list).unwrap(), "\n");
+}
+
+#[test]
+fn release_gate_writes_no_list_when_it_rejects() {
+    let dir = TempDir::new();
+    let list = dir.path().join("crates_to_publish");
+
+    // tfhe is not tagged.
+    let (verdict, _) = run_on(
+        &args(&["--release-gate", "--publish-list", list.to_str().unwrap()]),
+        &repo(),
+        &registry(),
+    );
+    assert_eq!(verdict, Ok(Verdict::Rejected));
+    assert!(!list.exists());
 }
 
 #[test]

@@ -85,3 +85,7 @@ jobs:
       - name: Check dependency manifests are tracked by Dependabot
         run: |
           make check_dependabot_coverage
+
+      - name: Check the release workflow offers each published crate
+        run: |
+          make check_release_workflow_crates
