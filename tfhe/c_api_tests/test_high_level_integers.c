@@ -457,6 +457,9 @@ void test_try_decrypt_trivial(const ClientKey *client_key) {
   assert(status == 0);
   assert(decrypted == clear);
 
+  status = fhe_uint16_try_decrypt_trivial(trivial, NULL);
+  assert(status == 1);
+
   /* Example of trying to trivial decrypt a ciphertext that is not trivial */
   status = fhe_uint16_try_decrypt_trivial(non_trivial, &decrypted);
   assert(status == 1); // Returns that its an error

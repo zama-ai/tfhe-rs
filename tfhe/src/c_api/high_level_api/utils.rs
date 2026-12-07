@@ -152,23 +152,18 @@ macro_rules! impl_try_decrypt_trivial_on_type {
             ) -> ::std::os::raw::c_int {
                 type RustScalarType_ = <$output_type as $crate::c_api::high_level_api::utils::CApiIntegerType>::RustEquivalent;
 
-                let mut rust_result: Option<RustScalarType_> = None;
-
-                // This is done the 'hard' way because we don't want to unwrap the decrypt_trivial
-                // as the panic will print something and pollute.
+                let mut decrypted = false;
                 $crate::c_api::utils::catch_panic(|| {
+                    $crate::c_api::utils::check_ptr_is_non_null_and_aligned(result).unwrap();
                     let encrypted_value = $crate::c_api::utils::get_ref_checked(encrypted_value).unwrap();
 
-                    rust_result = encrypted_value.0.try_decrypt_trivial().ok();
-                });
-
-                match rust_result {
-                    Some(value) => {
+                    let clear: Result<RustScalarType_, _> = encrypted_value.0.try_decrypt_trivial();
+                    if let Ok(value) = clear {
                         *result = <$output_type>::from(value);
-                        0
+                        decrypted = true;
                     }
-                    None => 1
-                }
+                });
+                ::std::os::raw::c_int::from(!decrypted)
             }
         }
     };
