@@ -120,25 +120,6 @@ __host__ __device__ G2Projective operator*(const Scalar &scalar,
 __host__ __device__ G2Projective operator*(const G2Projective &point,
                                            const Scalar &scalar);
 
-// Curve parameters for BLS12-446
-// These are constants that define the curve equation
-
-// Get the curve coefficient b for G1 (y^2 = x^3 + b)
-// Returns b as an Fp element
-__host__ __device__ const Fp &curve_b_g1();
-
-// Get the curve coefficient b' for G2 (y^2 = x^3 + b')
-// Returns b' as an Fp2 element
-__host__ __device__ const Fp2 &curve_b_g2();
-
-// Check if a G1 point is on the curve
-// Returns true if the point satisfies y^2 = x^3 + b (or is point at infinity)
-__host__ __device__ bool is_on_curve_g1(const G1Affine &point);
-
-// Check if a G2 point is on the curve
-// Returns true if the point satisfies y^2 = x^3 + b' (or is point at infinity)
-__host__ __device__ bool is_on_curve_g2(const G2Affine &point);
-
 // Helper functions for point creation
 
 // Create G1 point at infinity (identity element)

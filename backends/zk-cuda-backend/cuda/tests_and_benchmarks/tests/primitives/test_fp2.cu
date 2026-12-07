@@ -3,14 +3,12 @@
 #include "fp.h"
 #include "fp2.h"
 #include "fp2_helpers.h" // Include test-only batch operations and kernels
-#include "fp_helpers.h"
 #include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <cuda_runtime.h>
 #include <gtest/gtest.h>
 #include <iostream>
-#include <memory>
 #include <random>
 #include <vector>
 
@@ -81,20 +79,6 @@ Fp2 random_fp2(std::mt19937_64 &rng) {
   return result;
 }
 
-// Returns k * G2 generator in normal form, computed with the host code
-G2Affine g2_generator_multiple(uint32_t k) {
-  G2Affine generator = g2_generator();
-  point_to_montgomery_inplace(generator);
-  G2Projective generator_proj;
-  affine_to_projective(generator_proj, generator);
-  Scalar scalar;
-  memset(&scalar, 0, sizeof(scalar));
-  scalar.limb[0] = k;
-  G2Projective result = scalar * generator_proj;
-  normalize_from_montgomery_g2(result);
-  return {result.X, result.Y, false};
-}
-
 } // namespace test_utils_fp2
 
 // ============================================================================
@@ -128,7 +112,7 @@ protected:
   }
 
   // Common test values
-  Fp2 zero, one, i_unit; // 0, 1, i
+  Fp2 zero, one; // 0, 1
 
   void SetUp() override {
     if (stream == nullptr) {
@@ -136,8 +120,6 @@ protected:
     }
     fp2_zero(zero);
     fp2_one(one);
-    fp2_zero(i_unit);
-    fp_one(i_unit.c1); // i = 0 + 1*i
   }
 };
 
@@ -846,57 +828,13 @@ TEST_F(Fp2CudaKernelTest, CudaKernelArrayMul) {
 // Curve Point Tests for G2
 // ============================================================================
 
-// Test is_on_curve_g2 with point at infinity
+// Test g2_point_at_infinity and g2_is_infinity
 TEST_F(Fp2ArithmeticTest, CurveG2PointAtInfinity) {
 
   G2Affine point;
   g2_point_at_infinity(point);
 
   EXPECT_TRUE(g2_is_infinity(point)) << "Point should be at infinity";
-  EXPECT_TRUE(is_on_curve_g2(point)) << "Point at infinity should be on curve";
-}
-
-// is_on_curve_g2 must accept the points of y^2 = x^3 + (1 + i) and reject the
-// other points, on the host and on the device
-TEST_F(Fp2ArithmeticTest, CurveG2OnCurveCheck) {
-  std::vector<G2Affine> valid_points;
-  for (uint32_t k = 1; k <= 10; k++) {
-    valid_points.push_back(test_utils_fp2::g2_generator_multiple(k));
-  }
-  G2Affine minus_generator = g2_generator();
-  minus_generator.y = -minus_generator.y;
-  valid_points.push_back(minus_generator);
-
-  G2Affine y_plus_one = g2_generator();
-  y_plus_one.y = y_plus_one.y + one;
-  // x = 2 + i, y^2 = x^3 + i: a point of the curve with coefficient i
-  G2Affine other_curve = {
-      {make_fp(2, 0, 0, 0, 0, 0, 0), make_fp(1, 0, 0, 0, 0, 0, 0)},
-      {make_fp(0x5030665c24454ebaULL, 0x590cb198968bdd2eULL,
-               0x796d319122a7df9aULL, 0xb65e502034d7f74dULL,
-               0x5d05cf1a98042438ULL, 0x9d76443fcecbcf5bULL,
-               0x36547cb476a21735ULL),
-       make_fp(0xf77d8e62114c1e02ULL, 0xaf2a609252b8aef9ULL,
-               0x54f338953de15c2dULL, 0xd808047c3a4693a9ULL,
-               0xafbd2d2249a7ad67ULL, 0x45afd47edb31b753ULL,
-               0x029542f56e0aa387ULL)},
-      false};
-  ASSERT_TRUE(other_curve.y * other_curve.y ==
-              other_curve.x * other_curve.x * other_curve.x + i_unit);
-  const std::vector<G2Affine> invalid_points = {y_plus_one, other_curve};
-
-  std::vector<G2Affine> points = valid_points;
-  points.insert(points.end(), invalid_points.begin(), invalid_points.end());
-  const auto n = static_cast<uint32_t>(points.size());
-  std::unique_ptr<bool[]> device_results(new bool[n]);
-  is_on_curve_g2_batch_on_host(stream, gpu_index, device_results.get(),
-                               points.data(), n);
-
-  for (uint32_t i = 0; i < n; i++) {
-    const bool expected = i < valid_points.size();
-    EXPECT_EQ(is_on_curve_g2(points[i]), expected) << "host, point " << i;
-    EXPECT_EQ(device_results[i], expected) << "device, point " << i;
-  }
 }
 
 // fp2_mont_mul against the schoolbook product computed with fp_mont_mul.
