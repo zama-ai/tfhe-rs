@@ -715,9 +715,18 @@ mod tests {
         assert_eq!(*gpu_err.kind(), crate::ErrorKind::InvalidZkProof);
     }
 
+    /// A proven list can give the boolean kind to any of its blocks. For each block labelled
+    /// boolean the expansion gives 1 if the message of the block is not 0, else 0. The blocks of
+    /// the integers keep their messages. The GPU result must be the same as the CPU result.
     #[test]
-    fn test_malicious_boolean_proven_lists() {
-        use crate::integer::ciphertext::DataKind;
+    fn test_proven_list_with_boolean_kinds_on_integer_blocks() {
+        use crate::integer::parameters::IntegerCompactCiphertextListExpansionMode;
+        use crate::integer::{BooleanBlock, RadixCiphertext};
+        use crate::shortint::ciphertext::Degree;
+
+        // Each group of 4 bits is the message of one packed LWE ciphertext (two blocks of 2 bits),
+        // so this value holds the 16 values of a packed LWE ciphertext
+        const ALL_PACKED_VALUES: u64 = 0xFEDC_BA98_7654_3210;
 
         let params: &[(
             ShortintKeySwitchingParameters,
@@ -747,7 +756,8 @@ mod tests {
 
             let crs_blocks_for_64_bits =
                 64 / ((pke_params.message_modulus.0 * pke_params.carry_modulus.0).ilog2() as usize);
-            let encryption_num_blocks = 64 / (pke_params.message_modulus.0.ilog2() as usize);
+            let bits_per_block = pke_params.message_modulus.0.ilog2() as usize;
+            let encryption_num_blocks = 64 / bits_per_block;
 
             let crs = CompactPkeCrs::from_shortint_params(
                 pke_params,
@@ -769,95 +779,149 @@ mod tests {
 
             let pk = CompactPublicKey::new(&compact_private_key);
 
-            let msgs = (0..2).map(|_| random::<u64>()).collect::<Vec<_>>();
+            let msgs = [ALL_PACKED_VALUES, random::<u64>()];
+            println!("msgs: {msgs:x?}");
 
             let proven_ct = CompactCiphertextList::builder(&pk)
                 .extend_with_num_blocks(msgs.iter().copied(), encryption_num_blocks)
-                .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
+                .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Verify)
                 .unwrap();
 
-            let infos_block_count = {
-                let mut infos_block_count = 0;
-                let proven_ct_len = proven_ct.len();
-                for idx in 0..proven_ct_len {
-                    infos_block_count += proven_ct
-                        .get_kind_of(idx)
-                        .unwrap()
-                        .num_blocks(pke_params.message_modulus)
-                        .unwrap();
-                }
+            let block_messages = msgs
+                .iter()
+                .flat_map(|msg| {
+                    (0..encryption_num_blocks).map(move |block_idx| {
+                        (msg >> (block_idx * bits_per_block)) % pke_params.message_modulus.0
+                    })
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(
+                block_messages.len(),
+                DataKind::total_block_count(&proven_ct.info, pke_params.message_modulus).unwrap()
+            );
 
-                infos_block_count
-            };
-
-            let mut new_infos = Vec::new();
-
+            // Two labellings: every block as a boolean, and a random mix of booleans and integers
+            let mut randomly_labelled_infos = Vec::new();
             let mut curr_block_count = 0;
-            for _ in 0..infos_block_count {
-                let map_to_fake_boolean = random::<u8>() % 2 == 1;
-                if map_to_fake_boolean {
+            for _ in 0..block_messages.len() {
+                if random::<bool>() {
                     if let Some(count) = NonZero::new(curr_block_count) {
-                        new_infos.push(DataKind::Unsigned(count));
+                        randomly_labelled_infos.push(DataKind::Unsigned(count));
                         curr_block_count = 0;
                     }
-                    new_infos.push(DataKind::Boolean);
+                    randomly_labelled_infos.push(DataKind::Boolean);
                 } else {
                     curr_block_count += 1;
                 }
             }
             if let Some(count) = NonZero::new(curr_block_count) {
-                new_infos.push(DataKind::Unsigned(count));
+                randomly_labelled_infos.push(DataKind::Unsigned(count));
             }
 
-            assert_eq!(
-                DataKind::total_block_count(&new_infos, pke_params.message_modulus).unwrap(),
-                infos_block_count
-            );
+            for new_infos in [
+                vec![DataKind::Boolean; block_messages.len()],
+                randomly_labelled_infos,
+            ] {
+                println!("infos: {new_infos:?}");
+                assert_eq!(
+                    DataKind::total_block_count(&new_infos, pke_params.message_modulus).unwrap(),
+                    block_messages.len()
+                );
 
-            let boolean_block_idx = new_infos
-                .iter()
-                .enumerate()
-                .filter(|(_, kind)| matches!(kind, DataKind::Boolean))
-                .map(|(index, _)| index)
-                .collect::<Vec<_>>();
+                // The value of each item, computed from the messages of its blocks
+                let mut remaining_messages = block_messages.as_slice();
+                let expected_values = new_infos
+                    .iter()
+                    .map(|kind| {
+                        let num_blocks = kind.num_blocks(pke_params.message_modulus).unwrap();
+                        let (item_messages, rest) = remaining_messages.split_at(num_blocks);
+                        remaining_messages = rest;
+                        match kind {
+                            DataKind::Boolean => u128::from(item_messages[0] != 0),
+                            _ => item_messages.iter().rev().fold(0u128, |acc, message| {
+                                (acc << bits_per_block) | u128::from(*message)
+                            }),
+                        }
+                    })
+                    .collect::<Vec<_>>();
 
-            let proven_ct = {
-                let mut proven_ct = proven_ct;
-                *proven_ct.infos_mut_gpu() = new_infos;
-                proven_ct
-            };
-            let gpu_proven_ct =
-                CudaProvenCompactCiphertextList::from_proven_compact_ciphertext_list(
-                    &proven_ct, &streams,
-                )
-                .unwrap();
+                let mut proven_ct = proven_ct.clone();
+                *proven_ct.infos_mut_gpu() = new_infos.clone();
 
-            let gpu_expander = gpu_proven_ct
-                .verify_and_expand(&crs, &pk, metadata, &d_ksk, &streams)
-                .unwrap();
+                let cpu_expander = proven_ct
+                    .verify_and_expand(
+                        &crs,
+                        &pk,
+                        metadata,
+                        IntegerCompactCiphertextListExpansionMode::CastAndUnpackIfNecessary(
+                            ksk.as_view(),
+                        ),
+                    )
+                    .unwrap();
 
-            for idx in boolean_block_idx.iter().copied() {
-                let gpu_expanded: CudaBooleanBlock =
-                    gpu_expander.get(idx, &streams).unwrap().unwrap();
-                let expanded = gpu_expanded.to_boolean_block(&streams);
-                let decrypted = cks.key.decrypt_message_and_carry(&expanded.0);
-                // check sanitization is applied even if the original data was not supposed to be
-                // boolean
-                assert!(decrypted < 2);
-            }
+                let gpu_proven_ct =
+                    CudaProvenCompactCiphertextList::from_proven_compact_ciphertext_list(
+                        &proven_ct, &streams,
+                    )
+                    .unwrap();
+                let gpu_expanders = [
+                    gpu_proven_ct
+                        .verify_and_expand(&crs, &pk, metadata, &d_ksk, &streams)
+                        .unwrap(),
+                    gpu_proven_ct
+                        .expand_without_verification(&d_ksk, &streams)
+                        .unwrap(),
+                ];
 
-            let unverified_expander = gpu_proven_ct
-                .expand_without_verification(&d_ksk, &streams)
-                .unwrap();
+                for (idx, (kind, expected)) in new_infos.iter().zip(expected_values).enumerate() {
+                    if *kind == DataKind::Boolean {
+                        let cpu_block = cpu_expander.get::<BooleanBlock>(idx).unwrap().unwrap();
+                        let cpu_value = u128::from(cks.key.decrypt_message_and_carry(&cpu_block.0));
+                        assert_eq!(cpu_value, expected, "CPU boolean {idx}");
 
-            for idx in boolean_block_idx.iter().copied() {
-                let gpu_expanded: CudaBooleanBlock =
-                    unverified_expander.get(idx, &streams).unwrap().unwrap();
-                let expanded = gpu_expanded.to_boolean_block(&streams);
-                let decrypted = cks.key.decrypt_message_and_carry(&expanded.0);
-                // check sanitization is applied even if the original data was not supposed to be
-                // boolean
-                assert!(decrypted < 2);
+                        for gpu_expander in &gpu_expanders {
+                            let gpu_block: CudaBooleanBlock =
+                                gpu_expander.get(idx, &streams).unwrap().unwrap();
+                            let gpu_block = gpu_block.to_boolean_block(&streams);
+                            // The carry must be empty too, so this reads message and carry
+                            let gpu_value =
+                                u128::from(cks.key.decrypt_message_and_carry(&gpu_block.0));
+                            assert_eq!(gpu_value, expected, "GPU boolean {idx}");
+                            assert_eq!(gpu_block.0.degree, Degree::new(1), "GPU boolean {idx}");
+                            assert_eq!(gpu_block.0.degree, cpu_block.0.degree, "GPU boolean {idx}");
+                            assert_eq!(
+                                gpu_block.0.noise_level(),
+                                cpu_block.0.noise_level(),
+                                "GPU boolean {idx}"
+                            );
+                        }
+                    } else {
+                        let cpu_radix = cpu_expander.get::<RadixCiphertext>(idx).unwrap().unwrap();
+                        assert_eq!(
+                            cks.decrypt_radix::<u128>(&cpu_radix),
+                            expected,
+                            "CPU integer {idx}"
+                        );
+
+                        for gpu_expander in &gpu_expanders {
+                            let gpu_radix: CudaUnsignedRadixCiphertext =
+                                gpu_expander.get(idx, &streams).unwrap().unwrap();
+                            let gpu_radix = gpu_radix.to_radix_ciphertext(&streams);
+                            assert_eq!(
+                                cks.decrypt_radix::<u128>(&gpu_radix),
+                                expected,
+                                "GPU integer {idx}"
+                            );
+                            let max_degree = Degree::new(pke_params.message_modulus.0 - 1);
+                            for (block_idx, block) in gpu_radix.blocks.iter().enumerate() {
+                                assert_eq!(
+                                    block.degree, max_degree,
+                                    "GPU integer {idx}, block {block_idx}"
+                                );
+                            }
+                        }
+                    }
+                }
             }
         }
     }
