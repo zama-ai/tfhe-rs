@@ -242,37 +242,25 @@ impl CudaServerKey {
         Scalar: DecomposableInto<u64>,
         T: CudaIntegerRadixCiphertext,
     {
-        let num_blocks = ct.as_ref().d_blocks.lwe_ciphertext_count().0;
-
         if T::IS_SIGNED {
             match self.dispatch_scalar(ct, scalar, streams) {
                 ScalarDispatch::OutOfBounds(std::cmp::Ordering::Greater) => {
                     // Scalar is greater than the bounds, so ciphertext is smaller
-                    let result: T = match op {
-                        ComparisonType::LT | ComparisonType::LE => {
-                            self.create_trivial_radix(1, num_blocks, streams)
-                        }
-                        _ => self.create_trivial_radix(
-                            0,
-                            ct.as_ref().d_blocks.lwe_ciphertext_count().0,
-                            streams,
-                        ),
+                    let value = match op {
+                        ComparisonType::LT | ComparisonType::LE | ComparisonType::NE => 1,
+                        _ => 0,
                     };
-                    CudaBooleanBlock::from_cuda_radix_ciphertext(result.into_inner())
+                    let ct_res: T = self.create_trivial_radix(value, 1, streams);
+                    CudaBooleanBlock::from_cuda_radix_ciphertext(ct_res.into_inner())
                 }
                 ScalarDispatch::OutOfBounds(std::cmp::Ordering::Less) => {
                     // Scalar is smaller than the bounds, so ciphertext is bigger
-                    let result: T = match op {
-                        ComparisonType::GT | ComparisonType::GE => {
-                            self.create_trivial_radix(1, num_blocks, streams)
-                        }
-                        _ => self.create_trivial_radix(
-                            0,
-                            ct.as_ref().d_blocks.lwe_ciphertext_count().0,
-                            streams,
-                        ),
+                    let value = match op {
+                        ComparisonType::GT | ComparisonType::GE | ComparisonType::NE => 1,
+                        _ => 0,
                     };
-                    CudaBooleanBlock::from_cuda_radix_ciphertext(result.into_inner())
+                    let ct_res: T = self.create_trivial_radix(value, 1, streams);
+                    CudaBooleanBlock::from_cuda_radix_ciphertext(ct_res.into_inner())
                 }
                 ScalarDispatch::OutOfBounds(std::cmp::Ordering::Equal) => {
                     unreachable!("Internal error: invalid value")
@@ -431,7 +419,7 @@ impl CudaServerKey {
         Scalar: DecomposableInto<u64>,
     {
         let mut tmp_lhs;
-        let lhs = if ct.block_carries_are_empty() {
+        let lhs = if ct.is_clean() {
             ct
         } else {
             tmp_lhs = ct.duplicate(streams);
@@ -493,7 +481,7 @@ impl CudaServerKey {
         Scalar: DecomposableInto<u64>,
     {
         let mut tmp_lhs;
-        let lhs = if ct.block_carries_are_empty() {
+        let lhs = if ct.is_clean() {
             ct
         } else {
             tmp_lhs = ct.duplicate(streams);
@@ -580,7 +568,7 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp_lhs;
-        let lhs = if ct.block_carries_are_empty() {
+        let lhs = if ct.is_clean() {
             ct
         } else {
             tmp_lhs = ct.duplicate(streams);
@@ -602,7 +590,7 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp_lhs;
-        let lhs = if ct.block_carries_are_empty() {
+        let lhs = if ct.is_clean() {
             ct
         } else {
             tmp_lhs = ct.duplicate(streams);
@@ -624,7 +612,7 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp_lhs;
-        let lhs = if ct.block_carries_are_empty() {
+        let lhs = if ct.is_clean() {
             ct
         } else {
             tmp_lhs = ct.duplicate(streams);
@@ -646,7 +634,7 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp_lhs;
-        let lhs = if ct.block_carries_are_empty() {
+        let lhs = if ct.is_clean() {
             ct
         } else {
             tmp_lhs = ct.duplicate(streams);
@@ -687,7 +675,7 @@ impl CudaServerKey {
         let ct_size = self.get_ciphertext_size_on_gpu(ct);
         let block_size = ct_size / num_blocks.max(1) as u64;
 
-        let (lhs_copy, full_prop_mem) = if ct.block_carries_are_empty() {
+        let (lhs_copy, full_prop_mem) = if ct.is_clean() {
             (0, 0)
         } else {
             (
@@ -818,7 +806,7 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp_lhs;
-        let lhs = if ct.block_carries_are_empty() {
+        let lhs = if ct.is_clean() {
             ct
         } else {
             tmp_lhs = ct.duplicate(streams);
@@ -835,7 +823,7 @@ impl CudaServerKey {
         T: CudaIntegerRadixCiphertext,
     {
         let mut tmp_lhs;
-        let lhs = if ct.block_carries_are_empty() {
+        let lhs = if ct.is_clean() {
             ct
         } else {
             tmp_lhs = ct.duplicate(streams);
@@ -875,7 +863,7 @@ impl CudaServerKey {
 
         let num_blocks = ct.as_ref().d_blocks.lwe_ciphertext_count().0;
         let ct_size = self.get_ciphertext_size_on_gpu(ct);
-        let (lhs_copy, full_prop_mem) = if ct.block_carries_are_empty() {
+        let (lhs_copy, full_prop_mem) = if ct.is_clean() {
             (0, 0)
         } else {
             (

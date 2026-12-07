@@ -518,10 +518,7 @@ impl CudaServerKey {
         // ct_right is duplicated and propagated. The output and the rhs copy stay alive during the
         // propagation and the bitop.
         let output_size = self.get_ciphertext_size_on_gpu(ct_left);
-        let (rhs_copy, actual_full_prop_mem) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (rhs_copy, actual_full_prop_mem) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (0, 0),
             (true | false, false) => (self.get_ciphertext_size_on_gpu(ct_right), full_prop_mem),
             (false, true) => (0, full_prop_mem),
@@ -679,10 +676,7 @@ impl CudaServerKey {
     ) {
         let mut tmp_rhs;
 
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(streams);
@@ -766,10 +760,7 @@ impl CudaServerKey {
     ) {
         let mut tmp_rhs;
 
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(streams);
@@ -854,10 +845,7 @@ impl CudaServerKey {
     ) {
         let mut tmp_rhs;
 
-        let (lhs, rhs) = match (
-            ct_left.block_carries_are_empty(),
-            ct_right.block_carries_are_empty(),
-        ) {
+        let (lhs, rhs) = match (ct_left.is_clean(), ct_right.is_clean()) {
             (true, true) => (ct_left, ct_right),
             (true, false) => {
                 tmp_rhs = ct_right.duplicate(streams);
@@ -927,7 +915,7 @@ impl CudaServerKey {
     }
 
     pub fn bitnot_assign<T: CudaIntegerRadixCiphertext>(&self, ct: &mut T, streams: &CudaStreams) {
-        if !ct.block_carries_are_empty() {
+        if !ct.is_clean() {
             self.full_propagate_assign(ct, streams);
         }
 
@@ -1040,7 +1028,7 @@ impl CudaServerKey {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
 
-        let full_prop_mem = if ct.block_carries_are_empty() {
+        let full_prop_mem = if ct.is_clean() {
             0
         } else {
             cuda_backend_get_full_propagate_assign_size_on_gpu(

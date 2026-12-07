@@ -198,7 +198,7 @@ impl CudaServerKey {
     where
         Clear: UnsignedInteger + DecomposableInto<u64> + CastInto<usize>,
     {
-        if ct.block_carries_are_empty() {
+        if ct.is_clean() {
             self.unchecked_match_value(ct, matches, streams)
         } else {
             let mut clone = ct.duplicate(streams);
@@ -384,7 +384,7 @@ impl CudaServerKey {
     where
         Clear: UnsignedInteger + DecomposableInto<u64> + CastInto<usize>,
     {
-        if ct.block_carries_are_empty() {
+        if ct.is_clean() {
             self.unchecked_match_value_or(ct, matches, or_value, streams)
         } else {
             let mut clone = ct.duplicate(streams);
@@ -487,11 +487,11 @@ impl CudaServerKey {
         let mut tmp_cts = Vec::<T>::with_capacity(cts.len());
         let mut tmp_value;
 
-        let cts = if cts.iter().any(|ct| !ct.block_carries_are_empty()) {
+        let cts = if cts.iter().any(|ct| !ct.is_clean()) {
             // Need a way to parallelize this step
             for ct in cts.iter() {
                 let mut temp_ct = ct.duplicate(streams);
-                if !temp_ct.block_carries_are_empty() {
+                if !temp_ct.is_clean() {
                     self.full_propagate_assign(&mut temp_ct, streams);
                 }
                 tmp_cts.push(temp_ct);
@@ -502,7 +502,7 @@ impl CudaServerKey {
             cts
         };
 
-        let value = if value.block_carries_are_empty() {
+        let value = if value.is_clean() {
             value
         } else {
             tmp_value = value.duplicate(streams);
@@ -546,9 +546,9 @@ impl CudaServerKey {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
 
-        let elements_are_clean = elements.iter().all(|shape| shape.carries_are_empty);
+        let elements_are_clean = elements.iter().all(|shape| shape.is_clean);
         let elements_size = elements.iter().map(|shape| shape.size_on_gpu).sum::<u64>();
-        let value_is_clean = value.carries_are_empty;
+        let value_is_clean = value.is_clean;
         // contains duplicates every element if one of them is dirty, and the value if it is dirty
         let elements_copies = if elements_are_clean { 0 } else { elements_size };
         let value_copy = if value_is_clean { 0 } else { value.size_on_gpu };
@@ -692,11 +692,11 @@ impl CudaServerKey {
         Clear: DecomposableInto<u64>,
     {
         let mut tmp_cts = Vec::<T>::with_capacity(cts.len());
-        let cts = if cts.iter().any(|ct| !ct.block_carries_are_empty()) {
+        let cts = if cts.iter().any(|ct| !ct.is_clean()) {
             // Need a way to parallelize this step
             for ct in cts.iter() {
                 let mut temp_ct = ct.duplicate(streams);
-                if !temp_ct.block_carries_are_empty() {
+                if !temp_ct.is_clean() {
                     self.full_propagate_assign(&mut temp_ct, streams);
                 }
                 tmp_cts.push(temp_ct);
@@ -808,7 +808,7 @@ impl CudaServerKey {
         Clear: UnsignedInteger + DecomposableInto<u64> + CastInto<usize> + Sync + Send,
     {
         let mut tmp_ct;
-        let ct = if ct.block_carries_are_empty() {
+        let ct = if ct.is_clean() {
             ct
         } else {
             tmp_ct = ct.duplicate(streams);
@@ -946,7 +946,7 @@ impl CudaServerKey {
         Clear: UnsignedInteger + DecomposableInto<u64> + CastInto<usize> + Sync + Send,
     {
         let mut tmp_ct;
-        let ct = if ct.block_carries_are_empty() {
+        let ct = if ct.is_clean() {
             ct
         } else {
             tmp_ct = ct.duplicate(streams);
@@ -1085,7 +1085,7 @@ impl CudaServerKey {
         Clear: UnsignedInteger + DecomposableInto<u64> + CastInto<usize> + Hash + Sync + Send,
     {
         let mut tmp_ct;
-        let ct = if ct.block_carries_are_empty() {
+        let ct = if ct.is_clean() {
             ct
         } else {
             tmp_ct = ct.duplicate(streams);
@@ -1216,11 +1216,11 @@ impl CudaServerKey {
         let mut tmp_cts = Vec::<T>::with_capacity(cts.len());
         let mut tmp_value;
 
-        let cts = if cts.iter().any(|ct| !ct.block_carries_are_empty()) {
+        let cts = if cts.iter().any(|ct| !ct.is_clean()) {
             // Need a way to parallelize this step
             for ct in cts.iter() {
                 let mut temp_ct = ct.duplicate(streams);
-                if !temp_ct.block_carries_are_empty() {
+                if !temp_ct.is_clean() {
                     self.full_propagate_assign(&mut temp_ct, streams);
                 }
                 tmp_cts.push(temp_ct);
@@ -1231,7 +1231,7 @@ impl CudaServerKey {
             cts
         };
 
-        let value = if value.block_carries_are_empty() {
+        let value = if value.is_clean() {
             value
         } else {
             tmp_value = value.duplicate(streams);
@@ -1369,11 +1369,11 @@ impl CudaServerKey {
     {
         let mut tmp_cts = Vec::<T>::with_capacity(cts.len());
 
-        let cts = if cts.iter().any(|ct| !ct.block_carries_are_empty()) {
+        let cts = if cts.iter().any(|ct| !ct.is_clean()) {
             // Need a way to parallelize this step
             for ct in cts.iter() {
                 let mut temp_ct = ct.duplicate(streams);
-                if !temp_ct.block_carries_are_empty() {
+                if !temp_ct.is_clean() {
                     self.full_propagate_assign(&mut temp_ct, streams);
                 }
                 tmp_cts.push(temp_ct);
@@ -1512,11 +1512,11 @@ impl CudaServerKey {
     {
         let mut tmp_cts = Vec::<T>::with_capacity(cts.len());
 
-        let cts = if cts.iter().any(|ct| !ct.block_carries_are_empty()) {
+        let cts = if cts.iter().any(|ct| !ct.is_clean()) {
             // Need a way to parallelize this step
             for ct in cts.iter() {
                 let mut temp_ct = ct.duplicate(streams);
-                if !temp_ct.block_carries_are_empty() {
+                if !temp_ct.is_clean() {
                     self.full_propagate_assign(&mut temp_ct, streams);
                 }
                 tmp_cts.push(temp_ct);
@@ -1656,11 +1656,11 @@ impl CudaServerKey {
         let mut tmp_cts = Vec::<T>::with_capacity(cts.len());
         let mut tmp_value;
 
-        let cts = if cts.iter().any(|ct| !ct.block_carries_are_empty()) {
+        let cts = if cts.iter().any(|ct| !ct.is_clean()) {
             // Need a way to parallelize this step
             for ct in cts.iter() {
                 let mut temp_ct = ct.duplicate(streams);
-                if !temp_ct.block_carries_are_empty() {
+                if !temp_ct.is_clean() {
                     self.full_propagate_assign(&mut temp_ct, streams);
                 }
                 tmp_cts.push(temp_ct);
@@ -1671,7 +1671,7 @@ impl CudaServerKey {
             cts
         };
 
-        let value = if value.block_carries_are_empty() {
+        let value = if value.is_clean() {
             value
         } else {
             tmp_value = value.duplicate(streams);

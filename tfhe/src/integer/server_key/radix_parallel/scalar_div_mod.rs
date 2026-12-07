@@ -26,6 +26,15 @@ where
     (d & T::ONE) == T::ZERO
 }
 
+/// Whether `divisor` is greater than the max value a numerator of `numerator_bits` bits can hold,
+/// which requires the divisor type to have more bits than the numerator
+pub(crate) fn divisor_exceeds_numerator_bits<T>(divisor: T, numerator_bits: usize) -> bool
+where
+    T: Reciprocable,
+{
+    T::BITS > numerator_bits && divisor > (T::ONE << numerator_bits) - T::ONE
+}
+
 pub trait MiniUnsignedInteger:
     Numeric
     + Shl<usize, Output = Self>
@@ -909,9 +918,7 @@ impl ServerKey {
         T: Reciprocable,
     {
         let numerator_bits = self.key.message_modulus.0.ilog2() as usize * numerator.blocks.len();
-        // If the divisor type has more bits than the numerator, and that it's bigger than
-        // the max value the numerator can encrypt
-        T::BITS > numerator_bits && divisor > (T::ONE << numerator_bits) - T::ONE
+        divisor_exceeds_numerator_bits(divisor, numerator_bits)
     }
 
     pub fn scalar_div_assign_parallelized<T>(&self, numerator: &mut RadixCiphertext, divisor: T)
