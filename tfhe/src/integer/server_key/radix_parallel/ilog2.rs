@@ -8,8 +8,15 @@ use rayon::prelude::*;
 /// Number of blocks of the ilog2 output for an input of `num_bits` bits
 ///
 /// It holds the largest result, `num_bits - 1`, plus a sign bit used during the computation.
+///
+/// # Panics
+///
+/// Panics if `num_bits < 2`: ilog2 rejects 1 bit inputs.
 pub(crate) fn ilog2_output_num_blocks(num_bits: u32, message_modulus: MessageModulus) -> usize {
-    assert!(num_bits > 0, "ilog2 input must have at least 1 bit");
+    assert!(
+        num_bits >= 2,
+        "ilog2 requires an input of at least 2 bits, got {num_bits}"
+    );
     let max_result = num_bits - 1;
     (max_result.ilog2() + 1 + 1).div_ceil(message_modulus.0.ilog2()) as usize
 }
