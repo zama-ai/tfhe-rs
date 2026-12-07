@@ -3370,10 +3370,14 @@ __host__ void host_addition_plaintext_scalar(
   dim3 grid(num_blocks, 1, 1);
   dim3 thds(num_threads, 1, 1);
 
-  cuda_memcpy_async_gpu_to_gpu((T *)output->ptr, (T const *)lwe_input->ptr,
-                               safe_mul_sizeof<T>((size_t)(lwe_dimension + 1),
-                                                  (size_t)lwe_ciphertext_count),
-                               stream, gpu_index);
+  // Skip the mask memcpy when source and destination alias.
+  if (output->ptr != lwe_input->ptr) {
+    cuda_memcpy_async_gpu_to_gpu(
+        (T *)output->ptr, (T const *)lwe_input->ptr,
+        safe_mul_sizeof<T>((size_t)(lwe_dimension + 1),
+                           (size_t)lwe_ciphertext_count),
+        stream, gpu_index);
+  }
   plaintext_addition_scalar<T>
       <<<grid, thds, 0, stream>>>((T *)output->ptr, (T const *)lwe_input->ptr,
                                   plaintext_input, lwe_dimension, num_entries);
