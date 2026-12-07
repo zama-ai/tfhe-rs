@@ -1,4 +1,5 @@
-//! CPU benchmarks for the one-time-pad transciphering flow, as it is run by the coprocessor.
+//! Benchmarks for the one-time-pad transciphering flow, as it is run by the coprocessor. They run
+//! on CPU, or on GPU when built with the gpu feature.
 //!
 //! Available cases:
 //!   * `pad_worker`: generation of a pad with the OPRF, compression of the pad (stored for
@@ -12,11 +13,20 @@
 //! Run with:
 //! ```sh
 //! make bench_otp_transciphering
+//! make bench_otp_transciphering_gpu
 //! ```
 
+#[cfg(not(feature = "gpu"))]
 use benchmark::find_optimal_batch::find_optimal_batch;
 use benchmark::params_aliases::BENCH_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128;
+#[cfg(feature = "gpu")]
+use benchmark::params_aliases::{
+    BENCH_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
+    BENCH_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+};
 use benchmark::utilities::{bench_and_record, will_this_bench_run};
+#[cfg(feature = "gpu")]
+use benchmark::utilities::{configure_gpu, get_param_type, throughput_num_threads, ParamType};
 use benchmark_spec::tfhe::transciphering::one_time_pad::OneTimePadFlavor;
 use benchmark_spec::{
     get_bench_type, BenchmarkSpec, BenchmarkType, PrecisionTag, TranscipheringBench,
@@ -28,9 +38,14 @@ use rayon::prelude::*;
 use std::env;
 use std::hint::black_box;
 use std::time::Duration;
+#[cfg(feature = "gpu")]
+use tfhe::core_crypto::gpu::get_number_of_gpus;
 use tfhe::keycache::NamedParam;
 use tfhe::prelude::*;
+use tfhe::shortint::parameters::MetaParameters;
 use tfhe::transciphering::{OneTimePadPlainSecretMask, OneTimePadPlainState};
+#[cfg(feature = "gpu")]
+use tfhe::GpuIndex;
 use tfhe::{
     set_server_key, ClientKey, CompressedOneTimePadFheSecretMask, CompressedServerKey, Config,
     FheUint64, HlTranscipherer, OneTimePadFheSecretMask, Seed, StreamCiphertextList,
@@ -56,6 +71,79 @@ fn random_seed() -> Seed {
     Seed(rand::thread_rng().gen())
 }
 
+/// Production meta parameters to benchmark, with the name of their compute parameters. They hold
+/// compression, noise squashing (with compression) and a key for the OPRF of the transciphering.
+///
+/// On GPU, __TFHE_RS_PARAM_TYPE selects them: classical runs the CPU parameters on the GPU,
+/// multi_bit runs the multi-bit parameters of the GPU.
+fn bench_params() -> (MetaParameters, String) {
+    #[cfg(feature = "gpu")]
+    if matches!(
+        get_param_type(),
+        ParamType::MultiBit | ParamType::MultiBitDocumentation
+    ) {
+        // Names are looked up by value. These compute parameters are the set below with the
+        // deterministic execution enabled, so they match no named set
+        return (
+            BENCH_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
+            BENCH_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128.name(),
+        );
+    }
+
+    let meta_params = BENCH_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128;
+    (meta_params, meta_params.compute_parameters.name())
+}
+
+#[cfg(not(feature = "gpu"))]
+fn set_server_keys(client_key: &ClientKey) {
+    let server_key = CompressedServerKey::new(client_key).decompress();
+    rayon::broadcast(|_| set_server_key(server_key.clone()));
+    set_server_key(server_key);
+}
+
+/// A throughput benchmark gets one server key per GPU, shared out between the rayon threads, so
+/// that the runs of a batch are spread over all the GPUs. A latency benchmark keeps a single key.
+#[cfg(feature = "gpu")]
+fn set_server_keys(client_key: &ClientKey) {
+    match get_bench_type() {
+        BenchmarkType::Latency => configure_gpu(client_key),
+        BenchmarkType::Throughput => {
+            let compressed_server_key = CompressedServerKey::new(client_key);
+            let server_keys = (0..get_number_of_gpus())
+                .map(|i| compressed_server_key.decompress_to_specific_gpu(GpuIndex::new(i)))
+                .collect::<Vec<_>>();
+            rayon::broadcast(|thread| {
+                set_server_key(server_keys[thread.index() % server_keys.len()].clone())
+            });
+            set_server_key(server_keys[0].clone());
+        }
+    }
+}
+
+/// Number of parallel runs that saturates the cores, found by doubling the batch until they are
+/// busy.
+#[cfg(not(feature = "gpu"))]
+fn throughput_batch_size<F>(_num_blocks: usize, run_once: &F) -> usize
+where
+    F: Fn() + Sync,
+{
+    let setup = |_batch_size: usize| ();
+    let run = |_: &mut (), batch_size: usize| {
+        (0..batch_size).into_par_iter().for_each(|_| run_once());
+    };
+    find_optimal_batch(run, setup)
+}
+
+/// Number of parallel runs given by the GPU heuristic of the benchmarks, with one PBS per block
+/// of the pad as the cost of a run. It is not measured, so the GPUs may not be saturated.
+#[cfg(feature = "gpu")]
+fn throughput_batch_size<F>(num_blocks: usize, _run_once: &F) -> usize
+where
+    F: Fn() + Sync,
+{
+    throughput_num_threads(num_blocks, num_blocks as u64).max(1) as usize
+}
+
 /// Run `run_once` in a latency or throughput benchmark, depending on the benchmark type.
 fn bench_latency_or_throughput<F>(
     group: &mut BenchmarkGroup<'_, WallTime>,
@@ -67,7 +155,8 @@ fn bench_latency_or_throughput<F>(
 ) where
     F: Fn() + Sync,
 {
-    let decomposition_basis = vec![msg_bits; n_bits / msg_bits as usize];
+    let num_blocks = n_bits / msg_bits as usize;
+    let decomposition_basis = vec![msg_bits; num_blocks];
 
     match get_bench_type() {
         BenchmarkType::Latency => {
@@ -82,11 +171,7 @@ fn bench_latency_or_throughput<F>(
         }
         BenchmarkType::Throughput => {
             let num_ops = if will_this_bench_run(BENCH_GROUP, &spec.to_string()) {
-                let setup = |_batch_size: usize| ();
-                let run = |_: &mut (), batch_size: usize| {
-                    (0..batch_size).into_par_iter().for_each(|_| run_once());
-                };
-                find_optimal_batch(run, setup)
+                throughput_batch_size(num_blocks, &run_once)
             } else {
                 0
             };
@@ -214,17 +299,12 @@ fn bench_unmask_cold(
     });
 }
 
-fn cpu_otp_transciphering(c: &mut Criterion) {
-    // Production CPU parameters: compression, noise squashing (with compression) and a dedicated
-    // OPRF key for transciphering
-    let meta_params = BENCH_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128;
-    let param_name = meta_params.compute_parameters.name();
+fn otp_transciphering(c: &mut Criterion) {
+    let (meta_params, param_name) = bench_params();
     let msg_bits = meta_params.compute_parameters.message_modulus().0.ilog2();
 
     let client_key = ClientKey::generate(Config::from(meta_params));
-    let server_key = CompressedServerKey::new(&client_key).decompress();
-    rayon::broadcast(|_| set_server_key(server_key.clone()));
-    set_server_key(server_key);
+    set_server_keys(&client_key);
 
     let mut group = c.benchmark_group(BENCH_GROUP);
     group
@@ -242,9 +322,9 @@ fn cpu_otp_transciphering(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(cpu_otp, cpu_otp_transciphering);
+criterion_group!(otp, otp_transciphering);
 
 fn main() {
-    cpu_otp();
+    otp();
     Criterion::default().configure_from_args().final_summary();
 }

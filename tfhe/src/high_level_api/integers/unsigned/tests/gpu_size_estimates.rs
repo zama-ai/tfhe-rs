@@ -1282,8 +1282,10 @@ fn test_gpu_one_time_pad_size_estimates_cover_peak() {
 
         // The stateless transcipher of the high level API, which brings to the GPU of the server
         // key only the ciphertexts that encrypt the input, wherever the pad is held
-        let plain_mask =
-            OneTimePadPlainSecretMask::new(vec![0x5a; (MASK_BITS / 8) as usize], MASK_BITS as usize);
+        let plain_mask = OneTimePadPlainSecretMask::new(
+            vec![0x5a; (MASK_BITS / 8) as usize],
+            MASK_BITS as usize,
+        );
         let mut plain_state = OneTimePadPlainState::new(plain_mask.clone());
         let input = plain_state.try_encrypt(0x1234_5678u32).unwrap();
         let gpu_mask = OneTimePadFheSecretMask::try_encrypt(plain_mask, &ck).unwrap();
