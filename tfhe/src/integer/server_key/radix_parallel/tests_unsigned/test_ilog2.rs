@@ -30,6 +30,14 @@ create_parameterized_test!(integer_default_checked_ilog2 {
     TEST_PARAM_MULTI_BIT_GROUP_3_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M64
 });
 
+#[test]
+#[should_panic(expected = "ilog2 requires an input of at least 2 bits, got 1")]
+fn integer_ilog2_rejects_1_bit_input() {
+    let (cks, sks) = KEY_CACHE.get_from_params(TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128);
+    let ctxt: RadixCiphertext = cks.encrypt_radix(1u64, 1);
+    let _ = sks.ilog2_parallelized(&ctxt);
+}
+
 fn integer_default_trailing_zeros<P>(param: P)
 where
     P: Into<TestParameters>,
@@ -264,7 +272,7 @@ where
         let modulus = message_modulus.0.pow(num_blocks as u32);
 
         let num_bits = num_blocks as u32 * message_modulus.0.ilog2();
-        // ilog2 does not support 1 bit inputs
+        // ilog2 rejects 1 bit inputs, see integer_ilog2_rejects_1_bit_input
         if num_bits < 2 {
             continue;
         }
@@ -400,7 +408,7 @@ where
         let modulus = message_modulus.0.pow(num_blocks as u32);
 
         let num_bits = num_blocks as u32 * message_modulus.0.ilog2();
-        // ilog2 does not support 1 bit inputs
+        // ilog2 rejects 1 bit inputs, see integer_ilog2_rejects_1_bit_input
         if num_bits < 2 {
             continue;
         }
