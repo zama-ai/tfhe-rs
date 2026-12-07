@@ -4,10 +4,33 @@ name: make_release
 on:
   workflow_dispatch:
     inputs:
+      crate:
+        description: "Crate to release, or ALL CRATES: every crate tagged on this commit"
+        type: choice
+        default: "ALL CRATES"
+        options:
+          - "ALL CRATES"
+          - tfhe
+          - tfhe-csprng
+          - tfhe-cuda-backend
+          - tfhe-cuda-common
+          - tfhe-fft
+          - tfhe-hpu-backend
+          - tfhe-ntt
+          - tfhe-safe-serialize
+          - tfhe-versionable
+          - tfhe-versionable-derive
+          - tfhe-zk-pok
+          - wasm-par-mq
+          - zk-cuda-backend
       dry_run:
         description: "Dry-run"
         type: boolean
         default: true
+
+env:
+  # The crates selected, empty for all of them.
+  SELECTED: ${{ inputs.crate != 'ALL CRATES' && inputs.crate || '' }}
 
 permissions: {}
 
@@ -24,11 +47,12 @@ jobs:
       ALLOWED_TEAM: ${{ secrets.RELEASE_TEAM }}
       READ_ORG_TOKEN: ${{ secrets.READ_ORG_TOKEN }}
 
-  check-release-ready:
-    environment: release
-    name: make_release/check-release-ready
+  plan:
+    name: make_release/plan
     needs: verify-triggering-actor
     runs-on: ubuntu-latest
+    outputs:
+      crates: ${{ steps.list.outputs.crates }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,5 +62,114 @@ jobs:
           persist-credentials: "false"
           token: ${{ secrets.REPO_CHECKOUT_TOKEN }}
 
-      - name: Check every crate is released or ready to be
-        run: make check_release_all_ready
+      - name: Check the crates are ready to release, list the ones to publish
+        id: list
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          PUBLISH_LIST="${RUNNER_TEMP}/crates_to_publish"
+          if [[ -z "${SELECTED}" ]]; then
+            make check_release_all_ready PUBLISH_LIST="${PUBLISH_LIST}"
+          else
+            make check_release_ready PACKAGE="${SELECTED}" TAG="${TAG}" PUBLISH_LIST="${PUBLISH_LIST}"
+          fi
+          crates="$(cat "${PUBLISH_LIST}")"
+          echo "crates=${crates}" >> "${GITHUB_OUTPUT}"
+          echo "To publish, in this order: ${crates:-nothing}"
+
+      - name: Slack Notification
+        if: ${{ failure() }}
+        continue-on-error: true
+        uses: ./.github/actions/slack_notify
+        with:
+          status: ${{ job.status }}
+          message: "Release of ${{ inputs.crate }}: planning finished with status: ${{ job.status }}."
+          slack-webhook: ${{ secrets.SLACK_WEBHOOK }}
+          slack-channel: ${{ secrets.SLACK_CHANNEL }}
+          slack-username: ${{ secrets.BOT_USERNAME }}
+
+  # The dry run builds each crate from its package alone, which the CUDA crates need CUDA for.
+  # It always runs on a CUDA instance rather than only for them: they are in most releases.
+  setup-instance:
+    name: make_release/setup-instance
+    needs: plan
+    if: needs.plan.outputs.crates != ''
+    uses: ./.github/workflows/slab_setup.yml
+    with:
+      backend: aws
+      profile: gpu-build
+    permissions:
+      id-token: write # Needed to join the Slab tailnet via OIDC
+    secrets:
+      SLAB_ACTION_TOKEN: ${{ secrets.SLAB_ACTION_TOKEN }}
+      SLAB_BASE_URL: ${{ secrets.SLAB_BASE_URL }}
+      JOB_SECRET: ${{ secrets.JOB_SECRET }}
+      TS_SLAB_OAUTH_CLIENT_ID: ${{ secrets.TS_SLAB_OAUTH_CLIENT_ID }}
+      TS_SLAB_OAUTH_AUDIENCE: ${{ secrets.TS_SLAB_OAUTH_AUDIENCE }}
+
+  dry-run:
+    name: make_release/dry-run
+    needs: [plan, setup-instance]
+    runs-on: ${{ needs.setup-instance.outputs.runner-name }}
+    outputs:
+      # sha256sum of the packages, base64 encoded: what the release has to upload.
+      hashes: ${{ steps.hashes.outputs.hashes }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: "false"
+          token: ${{ secrets.REPO_CHECKOUT_TOKEN }}
+
+      - name: Setup CUDA
+        uses: ./.github/actions/gpu_setup
+        with:
+          cuda-version: "12.2"
+          gcc-version: 9
+          cloud-provider: ${{ needs.setup-instance.outputs.cloud-provider }}
+          requires-a-gpu: "false"
+
+      - name: Install latest stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # zizmor: ignore[stale-action-refs] this action doesn't create releases
+        with:
+          toolchain: stable
+
+      - name: Dry-run the publication
+        env:
+          CRATES: ${{ needs.plan.outputs.crates }}
+        run: make check_publish_dry_run CRATES="${CRATES}"
+
+      - name: Export the hashes of the packages
+        id: hashes
+        run: echo "hashes=$(base64 -w0 target/publish-dry-run/SHA256SUMS)" >> "${GITHUB_OUTPUT}"
+
+      - name: Slack Notification
+        if: ${{ failure() || cancelled() }}
+        continue-on-error: true
+        uses: ./.github/actions/slack_notify
+        with:
+          status: ${{ job.status }}
+          message: "Release of ${{ inputs.crate }}: publication dry run finished with status: ${{ job.status }}."
+          slack-webhook: ${{ secrets.SLACK_WEBHOOK }}
+          slack-channel: ${{ secrets.SLACK_CHANNEL }}
+          slack-username: ${{ secrets.BOT_USERNAME }}
+
+  teardown-instance:
+    name: make_release/teardown-instance
+    if: ${{ always() && needs.setup-instance.outputs.runner-name != '' }}
+    needs: [setup-instance, dry-run]
+    uses: ./.github/workflows/slab_teardown.yml
+    with:
+      runner-name: ${{ needs.setup-instance.outputs.runner-name }}
+      notification-context: release of ${{ inputs.crate }}
+    permissions:
+      id-token: write # Needed to join the Slab tailnet via OIDC
+    secrets:
+      SLAB_ACTION_TOKEN: ${{ secrets.SLAB_ACTION_TOKEN }}
+      SLAB_BASE_URL: ${{ secrets.SLAB_BASE_URL }}
+      JOB_SECRET: ${{ secrets.JOB_SECRET }}
+      SLACK_CHANNEL: ${{ secrets.SLACK_CHANNEL }}
+      BOT_USERNAME: ${{ secrets.BOT_USERNAME }}
+      SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
+      TS_SLAB_OAUTH_CLIENT_ID: ${{ secrets.TS_SLAB_OAUTH_CLIENT_ID }}
+      TS_SLAB_OAUTH_AUDIENCE: ${{ secrets.TS_SLAB_OAUTH_AUDIENCE }}

@@ -28,6 +28,7 @@ use git::{Git, Vcs};
 use std::collections::BTreeSet;
 use std::fmt;
 use std::io::Write;
+use std::path::PathBuf;
 use workspace::Workspace;
 
 /// Release tags are named `<package name>-<version>`, except for the main crate.
@@ -61,6 +62,11 @@ pub struct Args {
     /// checked out and each selected crate has to be not released yet
     #[arg(long, value_name = "REF", group = COMMAND)]
     release_gate: Option<Option<String>>,
+
+    /// With --release-gate, write the crates to publish to FILE when the gate accepts: on one
+    /// line, in the order to publish them, empty when there is none
+    #[arg(long, value_name = "FILE", requires = "release_gate")]
+    publish_list: Option<PathBuf>,
 
     /// Gate a pull request: judge only what changed since REF, defaulting to the branch's fork
     /// point, and exit with 1 on a missing bump
@@ -209,7 +215,14 @@ fn execute(
     if args.mermaid {
         commands::mermaid(workspace, out)
     } else if let Some(from) = &args.release_gate {
-        commands::release_gate(&sources, &names, from.as_deref(), format, out)
+        commands::release_gate(
+            &sources,
+            &names,
+            from.as_deref(),
+            args.publish_list.as_deref(),
+            format,
+            out,
+        )
     } else if let Some(base) = &args.pr_gate {
         commands::pr_gate(&sources, &names, base, format, out)
     } else if args.to_release {

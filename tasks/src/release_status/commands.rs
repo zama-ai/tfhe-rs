@@ -12,6 +12,7 @@ use super::{Error, Format, Sources, Verdict, render};
 use cargo_metadata::semver::Version;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
+use std::path::Path;
 
 /// Print the status of the crates of `names` and what is left to do to release them.
 ///
@@ -53,10 +54,14 @@ pub(super) fn mermaid(workspace: &Workspace, out: &mut dyn Write) -> Result<Verd
 /// given.
 ///
 /// In practice this is called for single crates to check they are releasable individually.
+///
+/// When the gate accepts, the crates to publish are written to `publish_list` if given, so that
+/// the release publishes what the gate judged.
 pub(super) fn release_gate(
     sources: &Sources,
     names: &[&str],
     from: Option<&str>,
+    publish_list: Option<&Path>,
     format: Format,
     out: &mut dyn Write,
 ) -> Result<Verdict, Error> {
@@ -135,11 +140,21 @@ pub(super) fn release_gate(
             print_lines(out, render::not_ready_to_release(&rejected, from))?;
         }
     }
-    Ok(if rejected.is_empty() {
-        Verdict::Accepted
-    } else {
-        Verdict::Rejected
-    })
+    if !rejected.is_empty() {
+        return Ok(Verdict::Rejected);
+    }
+    if let Some(path) = publish_list {
+        // In the order of the reports, which is the order to publish them.
+        let to_publish: Vec<&str> = reports
+            .iter()
+            .filter(|report| report.status == Status::NeedsPublish)
+            .map(|report| report.name.as_str())
+            .collect();
+        std::fs::write(path, format!("{}\n", to_publish.join(" "))).map_err(|error| {
+            Error::Fatal(format!("could not write {}: {error}", path.display()))
+        })?;
+    }
+    Ok(Verdict::Accepted)
 }
 
 /// Dependencies of `krate` that cargo would not find when publishing it: the ones that are neither

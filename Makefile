@@ -1818,13 +1818,15 @@ test_tasks:
 release_status:
 	RUSTFLAGS="" cargo xtask release-status
 
-.PHONY: check_release_ready # Check PACKAGE is ready to be released from tag TAG
+.PHONY: check_release_ready # Check PACKAGE is ready to be released from tag TAG, write it to PUBLISH_LIST if given
 check_release_ready:
-	RUSTFLAGS="" cargo xtask release-status --release-gate "$(TAG)" --crates "$(PACKAGE)"
+	RUSTFLAGS="" cargo xtask release-status --release-gate "$(TAG)" --crates "$(PACKAGE)" \
+		$(if $(PUBLISH_LIST),--publish-list "$(PUBLISH_LIST)")
 
-.PHONY: check_release_all_ready # Check every crate is released, or tagged on HEAD and ready to be released
+.PHONY: check_release_all_ready # Check every crate is released, or tagged on HEAD and ready to be released, write the latter to PUBLISH_LIST if given
 check_release_all_ready:
-	RUSTFLAGS="" cargo xtask release-status --files --release-gate
+	RUSTFLAGS="" cargo xtask release-status --files --release-gate \
+		$(if $(PUBLISH_LIST),--publish-list "$(PUBLISH_LIST)")
 
 # In a pull_request workflow actions/checkout produces a merge commit whose first parent
 # is the base branch, so HEAD^1 is the changes the pull request introduces. Locally
@@ -1835,9 +1837,9 @@ check_cuda_version_bump:
 		--pr-gate $(if $(GITHUB_BASE_REF),HEAD^1) \
 		--crates tfhe-cuda-common tfhe-cuda-backend zk-cuda-backend
 
-.PHONY: check_publish_dry_run # Dry-run the publication of the crates that have something to release
+.PHONY: check_publish_dry_run # Dry-run the publication of the crates that have something to release, or of CRATES
 check_publish_dry_run:
-	./scripts/check_publish_dry_run.sh
+	./scripts/check_publish_dry_run.sh $(CRATES)
 
 .PHONY: check_intra_md_links # Checks broken internal links in Markdown docs
 check_intra_md_links: install_mlc

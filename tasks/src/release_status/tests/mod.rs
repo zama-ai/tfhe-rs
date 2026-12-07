@@ -12,6 +12,7 @@ mod workspace;
 
 use super::workspace::Workspace;
 use super::{Args, Error, Verdict, execute, tag_prefix};
+use std::path::Path;
 use testing::{FakeRegistry, FakeRepo, krate, manifest};
 
 /// tfhe 1.1.0 depends on tfhe-csprng 0.10.0, both were released at 1.0.0 and 0.10.0.
@@ -118,6 +119,11 @@ fn command_line_is_the_one_of_the_makefile() {
     assert!(parsed.files);
     assert!(parsed.crates.is_empty());
 
+    // And as make_release asks for it, with the file to write the crates to publish to.
+    let parsed = args(&["--files", "--release-gate", "--publish-list", "crates"]);
+    assert_eq!(parsed.release_gate, Some(None));
+    assert_eq!(parsed.publish_list.as_deref(), Some(Path::new("crates")));
+
     // The crates are not taken for the ref.
     let parsed = args(&["--release-gate", "--crates", "tfhe"]);
     assert_eq!(parsed.release_gate, Some(None));
@@ -155,6 +161,15 @@ fn commands_exclude_each_other() {
             );
         }
     }
+}
+
+#[test]
+fn publish_list_is_written_by_the_release_gate_only() {
+    let error = parse(&["--publish-list", "crates"]).unwrap_err();
+    assert_eq!(
+        error.kind(),
+        clap::error::ErrorKind::MissingRequiredArgument
+    );
 }
 
 #[test]
