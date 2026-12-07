@@ -329,9 +329,30 @@ pub(crate) enum CompressedCiphertextListMetaVersions {
     V1(CompressedCiphertextListMeta),
 }
 
+#[derive(Version)]
+pub struct SquashedNoiseCiphertextV0 {
+    ct: LweCiphertextOwned<u128>,
+    degree: Degree,
+    message_modulus: MessageModulus,
+    carry_modulus: CarryModulus,
+}
+
+impl Upgrade<SquashedNoiseCiphertext> for SquashedNoiseCiphertextV0 {
+    type Error = Infallible;
+
+    fn upgrade(self) -> Result<SquashedNoiseCiphertext, Self::Error> {
+        Ok(SquashedNoiseCiphertext::new(
+            self.ct,
+            self.message_modulus,
+            self.carry_modulus,
+        ))
+    }
+}
+
 #[derive(VersionsDispatch)]
 pub enum SquashedNoiseCiphertextVersions {
-    V0(SquashedNoiseCiphertext),
+    V0(SquashedNoiseCiphertextV0),
+    V1(SquashedNoiseCiphertext),
 }
 
 #[derive(VersionsDispatch)]

@@ -7,7 +7,7 @@ use crate::integer::ciphertext::{
     SquashedNoiseBooleanBlock, SquashedNoiseRadixCiphertext, SquashedNoiseSignedRadixCiphertext,
 };
 use crate::integer::gpu::ciphertext::info::{CudaBlockInfo, CudaRadixCiphertextInfo};
-use crate::shortint::ciphertext::{Degree, NoiseLevel, SquashedNoiseCiphertext};
+use crate::shortint::ciphertext::{Degree, MaxDegree, NoiseLevel, SquashedNoiseCiphertext};
 use crate::shortint::parameters::CoreCiphertextModulus;
 use crate::shortint::{AtomicPatternKind, CarryModulus, MessageModulus, PBSOrder};
 use crate::GpuIndex;
@@ -29,6 +29,12 @@ pub struct CudaSquashedNoiseSignedRadixCiphertext {
 
 pub struct CudaSquashedNoiseBooleanBlock {
     pub ciphertext: CudaSquashedNoiseRadixCiphertext,
+}
+
+/// CPU squashed noise ciphertexts do not track their degree, the GPU block info is filled with
+/// the largest one
+fn max_degree(ct: &SquashedNoiseCiphertext) -> Degree {
+    Degree::new(MaxDegree::from_msg_carry_modulus(ct.message_modulus(), ct.carry_modulus()).get())
 }
 
 impl CudaSquashedNoiseRadixCiphertext {
@@ -93,7 +99,6 @@ impl CudaSquashedNoiseRadixCiphertext {
                 let info = self.info.blocks[i];
                 packed_blocks.push(SquashedNoiseCiphertext::new(
                     block,
-                    info.degree,
                     info.message_modulus,
                     info.carry_modulus,
                 ));
@@ -131,7 +136,7 @@ impl CudaSquashedNoiseRadixCiphertext {
             blocks: blocks
                 .iter()
                 .map(|block| CudaBlockInfo {
-                    degree: block.degree(),
+                    degree: max_degree(block),
                     message_modulus: block.message_modulus(),
                     carry_modulus: block.carry_modulus(),
                     atomic_pattern: AtomicPatternKind::Standard(PBSOrder::KeyswitchBootstrap),
@@ -160,7 +165,7 @@ impl CudaSquashedNoiseRadixCiphertext {
             ),
             info: CudaRadixCiphertextInfo {
                 blocks: vec![CudaBlockInfo {
-                    degree: ct.degree(),
+                    degree: max_degree(ct),
                     message_modulus: ct.message_modulus(),
                     carry_modulus: ct.carry_modulus(),
                     atomic_pattern: AtomicPatternKind::Standard(PBSOrder::KeyswitchBootstrap),
@@ -201,7 +206,7 @@ impl CudaSquashedNoiseRadixCiphertext {
                 .packed_blocks
                 .iter()
                 .map(|ct| CudaBlockInfo {
-                    degree: ct.degree(),
+                    degree: max_degree(ct),
                     message_modulus: ct.message_modulus(),
                     carry_modulus: ct.carry_modulus(),
                     atomic_pattern: AtomicPatternKind::KeySwitch32,
@@ -268,7 +273,7 @@ impl CudaSquashedNoiseSignedRadixCiphertext {
                 .packed_blocks
                 .iter()
                 .map(|ct| CudaBlockInfo {
-                    degree: ct.degree(),
+                    degree: max_degree(ct),
                     message_modulus: ct.message_modulus(),
                     carry_modulus: ct.carry_modulus(),
                     atomic_pattern: AtomicPatternKind::KeySwitch32,
