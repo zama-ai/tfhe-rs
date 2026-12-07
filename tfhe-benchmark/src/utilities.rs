@@ -336,9 +336,12 @@ mod cuda_utils {
     use tfhe::core_crypto::gpu::lwe_packing_keyswitch_key::CudaLwePackingKeyswitchKey;
     use tfhe::core_crypto::gpu::vec::{CudaVec, GpuIndex};
     use tfhe::core_crypto::gpu::{get_number_of_gpus, CudaStreams};
-    use tfhe::core_crypto::prelude::{Numeric, UnsignedInteger};
+    use tfhe::core_crypto::prelude::{Numeric, PolynomialSize, UnsignedInteger};
 
-    pub const GPU_MAX_SUPPORTED_POLYNOMIAL_SIZE: usize = 16384;
+    /// Whether the CUDA backend implements the PBS for this polynomial size.
+    pub fn is_gpu_pbs_polynomial_size_supported(polynomial_size: PolynomialSize) -> bool {
+        matches!(polynomial_size.0, 1024 | 2048 | 4096 | 8192)
+    }
 
     /// Get vector of CUDA streams that can be directly used for throughput benchmarks in
     /// core_crypto layer.

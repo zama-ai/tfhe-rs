@@ -10,7 +10,7 @@
 // (via if constexpr).
 
 // Standard policy: AmortizedDegree for sizes 256-16384
-// (64-bit PBS CG, integer ops, FFT, keyswitch, sample extract)
+// (integer ops, FFT, keyswitch, sample extract, bootstrapping key conversion)
 // TFHE_CUDA_FUZZING extends support down to 32 for small synthetic parameters
 // used by the GPU fuzz harness (reduces LWE mask size, no correctness
 // guarantee).
@@ -36,25 +36,34 @@ template <uint32_t N> struct AmortizedDegreePolicy128 {
   using type = AmortizedDegree<N>;
 };
 
-// Classic PBS policy: Degree<2048> for N=2048 (measured to outperform
-// AmortizedDegree there), AmortizedDegree for all other sizes 256-16384.
-// Used by non-CG classic PBS and TBC classic PBS.
-// TFHE_CUDA_FUZZING extends support down to 32 to match AmortizedDegreePolicy,
-// so the fuzz dispatch (TBC → CG → plain classic) never falls off the bottom
-// into a PANIC for the small synthetic params used by the GPU fuzz harness.
-template <uint32_t N> struct ClassicPBSDegreePolicy {
+// Polynomial sizes the 64-bit PBS (classic and multi-bit) is instantiated
+// for: 1024-8192, the sizes parameter sets use with a PBS. TFHE_CUDA_FUZZING
+// adds 32-256 for the small synthetic params used by the GPU fuzz harness.
+template <uint32_t N> constexpr bool pbs_64_supports_polynomial_size() {
 #ifdef TFHE_CUDA_FUZZING
-  static constexpr bool supported = (N >= 32 && N <= 16384);
-#else
-  static constexpr bool supported = (N >= 256 && N <= 16384);
+  if (N >= 32 && N <= 256)
+    return true;
 #endif
+  return N >= 1024 && N <= 8192;
+}
+
+// Classic PBS policy: Degree<2048> for N=2048 (measured to outperform
+// AmortizedDegree there), AmortizedDegree for the other supported sizes.
+template <uint32_t N> struct ClassicPBSDegreePolicy {
+  static constexpr bool supported = pbs_64_supports_polynomial_size<N>();
   using type = std::conditional_t<(N == 2048), Degree<N>, AmortizedDegree<N>>;
 };
 
-// Multibit 128-bit PBS policy: Degree for sizes 256-2048, AmortizedDegree
-// for 4096 (avoids register exhaustion at that size).
+// Multi-bit 64-bit PBS policy: AmortizedDegree for the supported sizes.
+template <uint32_t N> struct MultibitPBSDegreePolicy {
+  static constexpr bool supported = pbs_64_supports_polynomial_size<N>();
+  using type = AmortizedDegree<N>;
+};
+
+// 128-bit PBS policy (classic and multi-bit): Degree for sizes 1024-2048,
+// AmortizedDegree for 4096 (avoids register exhaustion at that size).
 template <uint32_t N> struct Multibit128DegreePolicy {
-  static constexpr bool supported = (N >= 256 && N <= 4096);
+  static constexpr bool supported = (N >= 1024 && N <= 4096);
   using type = std::conditional_t<(N <= 2048), Degree<N>, AmortizedDegree<N>>;
 };
 

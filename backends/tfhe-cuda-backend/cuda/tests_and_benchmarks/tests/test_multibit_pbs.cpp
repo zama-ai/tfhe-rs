@@ -118,11 +118,6 @@ protected:
         multi_bit_pbs_params{static_cast<uint32_t>(grouping_factor)});
   }
 
-  bool supports_multibit_cg() const {
-    return has_support_to_cuda_programmable_bootstrap_cg_multi_bit(
-        bsk_params(), number_of_inputs, cuda_get_max_shared_memory(gpu_index));
-  }
-
   bool supports_multibit_tbc() const {
     return has_support_to_cuda_programmable_bootstrap_tbc_multi_bit<uint64_t>(
         number_of_inputs, bsk_params(), cuda_get_max_shared_memory(gpu_index));
@@ -189,35 +184,6 @@ TEST_P(MultiBitProgrammableBootstrapTestPrimitives_u64, multi_bit_default) {
         auto *typed =
             reinterpret_cast<::pbs_buffer<uint64_t, MULTI_BIT> *>(buffer);
         cuda_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_async<
-            uint64_t>(stream, gpu_index, d_lwe_ct_out_array,
-                      d_lwe_output_indexes, d_lut_pbs_identity,
-                      d_lut_pbs_indexes, d_lwe_ct_in, d_lwe_input_indexes,
-                      d_bsk, typed, bsk_params(), number_of_inputs,
-                      num_many_lut, lut_stride);
-      },
-      pbs_buffer);
-
-  cleanup_cuda_multi_bit_programmable_bootstrap_64(stream, gpu_index,
-                                                   &pbs_buffer);
-}
-
-TEST_P(MultiBitProgrammableBootstrapTestPrimitives_u64, multi_bit_cg) {
-  if (!supports_multibit_cg()) {
-    GTEST_SKIP() << "CG multibit PBS is not supported on this architecture.";
-  }
-
-  pbs_buffer<uint64_t, MULTI_BIT> *typed_buffer = nullptr;
-  scratch_cuda_cg_multi_bit_programmable_bootstrap<uint64_t>(
-      stream, gpu_index, &typed_buffer, bsk_params(), number_of_inputs, true);
-  int8_t *pbs_buffer = reinterpret_cast<int8_t *>(typed_buffer);
-
-  uint32_t num_many_lut = 1;
-  uint32_t lut_stride = 0;
-  run_and_check_pbs(
-      [&](uint64_t *d_lwe_ct_in, uint64_t *d_bsk, int8_t *buffer) {
-        auto *typed =
-            reinterpret_cast<::pbs_buffer<uint64_t, MULTI_BIT> *>(buffer);
-        cuda_cg_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_async<
             uint64_t>(stream, gpu_index, d_lwe_ct_out_array,
                       d_lwe_output_indexes, d_lut_pbs_identity,
                       d_lut_pbs_indexes, d_lwe_ct_in, d_lwe_input_indexes,
