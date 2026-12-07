@@ -9,12 +9,11 @@ pub mod pke_v2;
 #[cfg(test)]
 mod tests;
 
-use crate::curve_446::{Fq, Fq2, Fr};
+use crate::curve_446::{Fq, Fq2};
 use crate::curve_api::bls12_446::{G1Affine, G2Affine, Zp, G1, G2};
 use crate::curve_api::CurveGroupOps;
 use ark_ec::CurveGroup;
-use ark_ff::{BigInt, BigInteger, MontFp, PrimeField};
-use std::ops::Neg;
+use ark_ff::{BigInt, MontFp, PrimeField};
 use tfhe_cuda_common::cuda_bind::{
     cuda_create_stream_ffi, cuda_destroy_stream, cuda_get_number_of_gpus,
 };
@@ -177,31 +176,6 @@ pub fn zp_to_cuda_scalar(zp: &Zp) -> CudaScalar {
     CudaScalar::from(limbs)
 }
 
-/// Returns the GPU MSM scalar for `scalar`, and true if the base must be negated.
-///
-/// The CPU `multi_mul_scalar` uses the arkworks MSM. This function applies the rule of
-/// `msm_signed` in ark-ec 0.6.0: for a scalar `s` with more than 64 bits where `r - s` has at
-/// most 64 bits, the term is `-((r - s)·P)`. The GPU MSM computes `s·P` with `s` as an integer.
-/// - For a point in the subgroup of order r the two values are equal, so the result does not depend
-///   on this rule.
-/// - For another point on the curve the two values are different by `r·P`. The GPU path uses the
-///   same rule to give the CPU result.
-///
-/// `Cargo.toml` allows a later ark-ec 0.6.x. If its rule changes, the tests
-/// `test_g1_msm_gpu_matches_cpu_outside_subgroup` and
-/// `test_g2_msm_gpu_matches_cpu_outside_subgroup` fail.
-fn msm_scalar_to_cuda(scalar: &Zp) -> (CudaScalar, bool) {
-    let s = scalar.inner.into_bigint();
-    if s.num_bits() > 64 {
-        let mut r_minus_s = Fr::MODULUS;
-        r_minus_s.sub_with_borrow(&s);
-        if r_minus_s.num_bits() <= 64 {
-            return (CudaScalar::from(r_minus_s.0), true);
-        }
-    }
-    (CudaScalar::from(s.0), false)
-}
-
 // ---------------------------------------------------------------------------
 // GPU MSM functions
 // ---------------------------------------------------------------------------
@@ -209,11 +183,11 @@ fn msm_scalar_to_cuda(scalar: &Zp) -> (CudaScalar, bool) {
 /// Runs the GPU MSM of `bases` and `scalars` on a new stream of `gpu_index`. `group` is
 /// "G1" or "G2" and names the group in the panic messages.
 fn msm_gpu<Base, CudaBase, CudaResult>(
-    bases: impl ExactSizeIterator<Item = Base>,
+    bases: &[Base],
     scalars: &[Zp],
     gpu_index: u32,
     group: &str,
-    base_to_cuda: impl Fn(Base) -> CudaBase,
+    base_to_cuda: impl Fn(&Base) -> CudaBase,
     cuda_msm: impl FnOnce(
         &[CudaBase],
         &[CudaScalar],
@@ -221,10 +195,7 @@ fn msm_gpu<Base, CudaBase, CudaResult>(
         u32,
         bool,
     ) -> Result<CudaResult, String>,
-) -> CudaResult
-where
-    Base: Neg<Output = Base>,
-{
+) -> CudaResult {
     assert_eq!(
         bases.len(),
         scalars.len(),
@@ -232,14 +203,8 @@ where
     );
 
     // Convert points (normal form) and scalars to zk-cuda-backend format
-    let (gpu_bases, gpu_scalars): (Vec<_>, Vec<_>) = bases
-        .zip(scalars)
-        .map(|(base, scalar)| {
-            let (gpu_scalar, negate_base) = msm_scalar_to_cuda(scalar);
-            let base = if negate_base { -base } else { base };
-            (base_to_cuda(base), gpu_scalar)
-        })
-        .unzip();
+    let gpu_bases: Vec<_> = bases.iter().map(base_to_cuda).collect();
+    let gpu_scalars: Vec<_> = scalars.iter().map(zp_to_cuda_scalar).collect();
 
     let num_gpus = get_num_gpus();
     assert!(
@@ -260,6 +225,9 @@ where
 
 /// GPU-accelerated multi-scalar multiplication for G1.
 ///
+/// Each base must be in the subgroup of order r. For the bases that prove and verify use, the
+/// CRS conformance check ensures this.
+///
 /// # Panics
 ///
 /// - If `gpu_index >= number of available GPUs`.
@@ -270,11 +238,11 @@ pub fn g1_msm_gpu(bases: &[G1Affine], scalars: &[Zp], gpu_index: u32) -> G1 {
     use crate::curve_446::g1::G1Projective;
 
     let gpu_result = msm_gpu(
-        bases.iter().map(|base| base.inner),
+        bases,
         scalars,
         gpu_index,
         "G1",
-        |inner| g1_affine_to_cuda(&G1Affine { inner }),
+        g1_affine_to_cuda,
         zk_cuda_backend::G1Projective::msm,
     );
 
@@ -296,6 +264,9 @@ pub fn g1_msm_gpu(bases: &[G1Affine], scalars: &[Zp], gpu_index: u32) -> G1 {
 
 /// GPU-accelerated multi-scalar multiplication for G2.
 ///
+/// Each base must be in the subgroup of order r. For the bases that prove and verify use, the
+/// CRS conformance check ensures this.
+///
 /// # Panics
 ///
 /// - If `gpu_index >= number of available GPUs`.
@@ -306,11 +277,11 @@ pub fn g2_msm_gpu(bases: &[G2Affine], scalars: &[Zp], gpu_index: u32) -> G2 {
     use crate::curve_446::g2::G2Projective;
 
     let gpu_result = msm_gpu(
-        bases.iter().map(|base| base.inner),
+        bases,
         scalars,
         gpu_index,
         "G2",
-        |inner| g2_affine_to_cuda(&G2Affine { inner }),
+        g2_affine_to_cuda,
         zk_cuda_backend::G2Projective::msm,
     );
 
