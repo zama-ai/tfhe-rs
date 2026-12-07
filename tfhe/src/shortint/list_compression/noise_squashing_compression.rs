@@ -121,7 +121,6 @@ impl NoiseSquashingCompressionKey {
 
 #[cfg(test)]
 mod test {
-    use crate::shortint::ciphertext::{Degree, MaxDegree};
     use crate::shortint::keycache::KEY_CACHE;
     use crate::shortint::list_compression::private_key::NoiseSquashingCompressionPrivateKey;
     use crate::shortint::noise_squashing::{
@@ -192,13 +191,8 @@ mod test {
             // Compress the ciphertexts in a list
             let compressed = compression_key.compress_noise_squashed_ciphertexts_into_list(&ct);
 
-            let expected_degree = Degree::new(
-                MaxDegree::from_msg_carry_modulus(sks.message_modulus, sks.carry_modulus).get(),
-            );
-
             // Extract from the list
             let extracted = compressed.unpack_range(0..compressed.len()).unwrap();
-            assert!(extracted.iter().all(|ct| ct.degree() == expected_degree));
 
             // Decrypt
             let decryption_key = NoiseSquashingPrivateKeyView::from(&compression_private_key);

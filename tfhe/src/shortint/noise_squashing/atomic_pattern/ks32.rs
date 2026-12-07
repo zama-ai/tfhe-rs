@@ -133,8 +133,6 @@ squashing ap: KS32, server key ap: {:?})",
             );
         });
 
-        res.set_degree(ciphertext.degree);
-
         Ok(res)
     }
 }
