@@ -1,24 +1,18 @@
-use crate::integer::keycache::KEY_CACHE;
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
-use crate::integer::{RadixCiphertext, RadixClientKey};
-use crate::shortint::parameters::TestParameters;
+use crate::integer::RadixCiphertext;
+use crate::shortint::ClientKey;
 use crate::transciphering::{KreyviumPlainState, StreamCipher};
 use rand::Rng;
 use std::fmt::Write;
-use std::sync::Arc;
 
-fn encrypt_bits(cks: &RadixClientKey, bits: &[u64]) -> RadixCiphertext {
-    RadixCiphertext::from(
-        bits.iter()
-            .map(|&bit| cks.encrypt_one_block(bit))
-            .collect::<Vec<_>>(),
-    )
+fn encrypt_bits(cks: &ClientKey, bits: &[u64]) -> RadixCiphertext {
+    RadixCiphertext::from(bits.iter().map(|&bit| cks.encrypt(bit)).collect::<Vec<_>>())
 }
 
-fn decrypt_bits(cks: &RadixClientKey, ct: &RadixCiphertext) -> Vec<u8> {
+fn decrypt_bits(cks: &ClientKey, ct: &RadixCiphertext) -> Vec<u8> {
     ct.blocks
         .iter()
-        .map(|block| cks.decrypt_one_block(block) as u8)
+        .map(|block| cks.decrypt(block) as u8)
         .collect()
 }
 
@@ -50,20 +44,13 @@ fn parse_hex_to_bits(s: &str) -> Vec<u64> {
 /// Tests the full FHE Kreyvium implementation against a known standard test vector.
 /// This verifies that the homomorphic circuit produces the exact same hex output as standard
 /// Kreyvium.
-pub fn kreyvium_test_vector_1_test<P, E>(param: P, mut executor: E)
+pub fn kreyvium_test_vector_1_test<E>(cks: &ClientKey, mut executor: E)
 where
-    P: Into<TestParameters>,
     E: for<'a> FunctionExecutor<
         (&'a RadixCiphertext, &'a RadixCiphertext, usize),
         crate::Result<RadixCiphertext>,
     >,
 {
-    let param = param.into();
-    let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let cks = RadixClientKey::from((cks, 1));
-    let sks = Arc::new(sks);
-    executor.setup(&cks, sks);
-
     let key_hex = "0053A6F94C9FF24598EB000000000000";
     let iv_hex = "0D74DB42A91077DE45AC000000000000";
     let expected_out_hex = "D1F0303482061111";
@@ -71,13 +58,13 @@ where
     let key_bits = parse_hex_to_bits(key_hex);
     let iv_bits = parse_hex_to_bits(iv_hex);
 
-    let ct_key = encrypt_bits(&cks, &key_bits);
-    let ct_iv = encrypt_bits(&cks, &iv_bits);
+    let ct_key = encrypt_bits(cks, &key_bits);
+    let ct_iv = encrypt_bits(cks, &iv_bits);
 
     let num_steps = 64;
     let output_radix = executor.execute((&ct_key, &ct_iv, num_steps)).unwrap();
 
-    let decrypted_bits = decrypt_bits(&cks, &output_radix);
+    let decrypted_bits = decrypt_bits(cks, &output_radix);
     let hex_string = bits_to_hex(&decrypted_bits);
 
     assert_eq!(hex_string, expected_out_hex);
@@ -85,20 +72,13 @@ where
 
 /// Fuzzy comparison test between the FHE Kreyvium implementation and the CPU reference.
 /// Runs with random Keys and IVs to ensure general correctness beyond standard test vectors.
-pub fn kreyvium_comparison_test<P, E>(param: P, mut executor: E)
+pub fn kreyvium_comparison_test<E>(cks: &ClientKey, mut executor: E)
 where
-    P: Into<TestParameters>,
     E: for<'a> FunctionExecutor<
         (&'a RadixCiphertext, &'a RadixCiphertext, usize),
         crate::Result<RadixCiphertext>,
     >,
 {
-    let param = param.into();
-    let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let cks = RadixClientKey::from((cks, 1));
-    let sks = Arc::new(sks);
-    executor.setup(&cks, sks);
-
     let num_runs = 1;
     let num_steps = 64 * 50;
 
@@ -113,8 +93,8 @@ where
             iv_bits[i] = rng.gen_range(0..2);
         }
 
-        let ct_key = encrypt_bits(&cks, &key_bits);
-        let ct_iv = encrypt_bits(&cks, &iv_bits);
+        let ct_key = encrypt_bits(cks, &key_bits);
+        let ct_iv = encrypt_bits(cks, &iv_bits);
 
         let key_bool: [bool; 128] = std::array::from_fn(|i| key_bits[i] == 1);
         let iv_bool: [bool; 128] = std::array::from_fn(|i| iv_bits[i] == 1);
@@ -127,7 +107,7 @@ where
             .collect::<Vec<_>>();
 
         let output_radix = executor.execute((&ct_key, &ct_iv, num_steps)).unwrap();
-        let fhe_output = decrypt_bits(&cks, &output_radix);
+        let fhe_output = decrypt_bits(cks, &output_radix);
 
         assert_eq!(fhe_output.len(), cpu_output.len());
         assert_eq!(fhe_output, cpu_output);
@@ -136,20 +116,13 @@ where
 
 /// Integration test verifying the correctness of the stateful FHE Kreyvium implementation by
 /// comparing consecutive keystream chunks against a cleartext CPU reference.
-pub fn kreyvium_stateful_comparison_test<P, E>(param: P, mut executor: E)
+pub fn kreyvium_stateful_comparison_test<E>(cks: &ClientKey, mut executor: E)
 where
-    P: Into<TestParameters>,
     E: for<'a> FunctionExecutor<
         (&'a RadixCiphertext, &'a RadixCiphertext, &'a [usize]),
         crate::Result<Vec<RadixCiphertext>>,
     >,
 {
-    let param = param.into();
-    let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let cks = RadixClientKey::from((cks, 1));
-    let sks = Arc::new(sks);
-    executor.setup(&cks, sks);
-
     let step_chunks = vec![64, 128, 64, 192];
     let total_steps: usize = step_chunks.iter().sum();
 
@@ -163,8 +136,8 @@ where
         iv_bits[i] = rng.gen_range(0..2);
     }
 
-    let ct_key = encrypt_bits(&cks, &key_bits);
-    let ct_iv = encrypt_bits(&cks, &iv_bits);
+    let ct_key = encrypt_bits(cks, &key_bits);
+    let ct_iv = encrypt_bits(cks, &iv_bits);
 
     let key_bool: [bool; 128] = std::array::from_fn(|i| key_bits[i] == 1);
     let iv_bool: [bool; 128] = std::array::from_fn(|i| iv_bits[i] == 1);
@@ -180,7 +153,7 @@ where
 
     let mut fhe_output = Vec::new();
     for out_radix in output_radixes {
-        fhe_output.extend(decrypt_bits(&cks, &out_radix));
+        fhe_output.extend(decrypt_bits(cks, &out_radix));
     }
 
     assert_eq!(fhe_output.len(), cpu_output.len());
