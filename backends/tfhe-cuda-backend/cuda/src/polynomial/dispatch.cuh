@@ -39,24 +39,25 @@ template <uint32_t N> struct AmortizedDegreePolicy128 {
 // Polynomial sizes the 64-bit PBS (classic and multi-bit) is instantiated
 // for: 1024-8192, the sizes parameter sets use with a PBS. TFHE_CUDA_FUZZING
 // adds 32-256 for the small synthetic params used by the GPU fuzz harness.
-template <uint32_t N> constexpr bool pbs_64_supports_polynomial_size() {
+// Exposed through the C ABI by cuda_pbs_64_supports_polynomial_size_async.
+constexpr bool pbs_64_supports_polynomial_size(uint32_t polynomial_size) {
 #ifdef TFHE_CUDA_FUZZING
-  if (N >= 32 && N <= 256)
+  if (polynomial_size >= 32 && polynomial_size <= 256)
     return true;
 #endif
-  return N >= 1024 && N <= 8192;
+  return polynomial_size >= 1024 && polynomial_size <= 8192;
 }
 
 // Classic PBS policy: Degree<2048> for N=2048 (measured to outperform
 // AmortizedDegree there), AmortizedDegree for the other supported sizes.
 template <uint32_t N> struct ClassicPBSDegreePolicy {
-  static constexpr bool supported = pbs_64_supports_polynomial_size<N>();
+  static constexpr bool supported = pbs_64_supports_polynomial_size(N);
   using type = std::conditional_t<(N == 2048), Degree<N>, AmortizedDegree<N>>;
 };
 
 // Multi-bit 64-bit PBS policy: AmortizedDegree for the supported sizes.
 template <uint32_t N> struct MultibitPBSDegreePolicy {
-  static constexpr bool supported = pbs_64_supports_polynomial_size<N>();
+  static constexpr bool supported = pbs_64_supports_polynomial_size(N);
   using type = AmortizedDegree<N>;
 };
 
