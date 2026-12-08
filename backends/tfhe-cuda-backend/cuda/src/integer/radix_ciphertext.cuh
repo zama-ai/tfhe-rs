@@ -262,6 +262,8 @@ void set_zero_radix_ciphertext_slice_async(cudaStream_t const stream,
          safe_mul_sizeof<uint64_t>(num_blocks_to_set));
   memset(&radix->noise_levels[start_lwe_index], 0,
          safe_mul_sizeof<uint64_t>(num_blocks_to_set));
+  VERIFICATION_TRACE_HOOK(verification::record_memset_zero<Torus>(
+      __func__, radix, start_lwe_index, end_lwe_index));
 }
 
 template <typename Torus>

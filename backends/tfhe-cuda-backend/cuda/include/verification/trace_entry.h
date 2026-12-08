@@ -20,6 +20,19 @@ extern "C" {
 /// @return the number of traces written
 uint32_t cuda_verification_trace_add_and_propagate_single_carry_64(
     const char *out_dir, uint32_t gpu_index, uint32_t num_blocks);
+
+/// @brief Records host_logical_scalar_shift_inplace on num_blocks blocks with
+/// the GPU default 2_2 parameters, for shift_type in {LEFT_SHIFT, RIGHT_SHIFT}
+/// and a small sweep of shift amounts (0, 1, bits_per_block,
+/// bits_per_block + 1, total_bits). Written to
+/// out_dir/logical_scalar_shift_b<n>_<left|right>_s<shift>.trace.
+///
+/// Keys and inputs are zero: the recorded algorithm does not depend on data.
+///
+/// @return the number of traces written
+uint32_t cuda_verification_trace_logical_scalar_shift_64(const char *out_dir,
+                                                         uint32_t gpu_index,
+                                                         uint32_t num_blocks);
 }
 
 #endif // CUDA_VERIFICATION_TRACE_ENTRY_H
