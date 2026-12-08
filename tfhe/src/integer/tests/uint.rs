@@ -108,6 +108,19 @@ impl Uint {
         self.assert_same_width(other);
         self.overflowing_scalar_sub(other)
     }
+    pub(crate) fn wrapping_mul(self, other: Self) -> Self {
+        self.assert_same_width(other);
+        Self::new(self.value.wrapping_mul(other.value), self.bits)
+    }
+    pub(crate) fn overflowing_mul(self, other: Self) -> (Self, bool) {
+        self.assert_same_width(other);
+        // A u128 overflow means the exact product fits no width the model supports
+        let overflowed = self
+            .value
+            .checked_mul(other.value)
+            .is_none_or(|product| product > Self::max(self.bits).value);
+        (self.wrapping_mul(other), overflowed)
+    }
     /// `self + scalar` where `scalar` may have any width: the result is on `self`'s width,
     /// the overflow is that of the exact sum, like the FHE `overflowing_scalar_add`.
     pub(crate) fn overflowing_scalar_add(self, scalar: Self) -> (Self, bool) {
