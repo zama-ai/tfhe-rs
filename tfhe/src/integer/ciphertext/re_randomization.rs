@@ -182,7 +182,10 @@ impl ReRandomizationSeedGen {
             self.remaining_seeds_count -= 1;
             Ok(self.inner.next_seed())
         } else {
-            Err(crate::error!("Trying to draw more seeds than the number of ciphertexts that were added to the context"))
+            Err(crate::error!(
+                "Trying to draw more seeds than the number \
+                of ciphertexts that were added to the context"
+            ))
         }
     }
 }
