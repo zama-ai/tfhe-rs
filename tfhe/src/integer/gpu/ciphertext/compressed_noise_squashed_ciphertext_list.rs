@@ -6,7 +6,6 @@ use crate::integer::ciphertext::{
     CompressedSquashedNoiseCiphertextList as IntegerCompressedSquashedNoiseCiphertextList,
     CompressedSquashedNoiseCiphertextList, DataKind,
 };
-use crate::integer::gpu::ciphertext::info::{CudaBlockInfo, CudaRadixCiphertextInfo};
 use crate::integer::gpu::ciphertext::squashed_noise::{
     CudaSquashedNoiseBooleanBlock, CudaSquashedNoiseRadixCiphertext,
     CudaSquashedNoiseSignedRadixCiphertext,
@@ -15,8 +14,7 @@ use crate::integer::gpu::cuda_backend_decompress_128;
 use crate::integer::gpu::list_compression::server_keys::{
     CudaNoiseSquashingCompressionKey, CudaPackedGlweCiphertextList,
 };
-use crate::shortint::ciphertext::{CompressedSquashedNoiseCiphertextListMeta, Degree, NoiseLevel};
-use crate::shortint::{AtomicPatternKind, PBSOrder};
+use crate::shortint::ciphertext::CompressedSquashedNoiseCiphertextListMeta;
 use crate::{shortint, GpuIndex};
 use itertools::Itertools;
 use shortint::ciphertext::CompressedSquashedNoiseCiphertextList as ShortintCompressedSquashedNoiseCiphertextList;
@@ -218,24 +216,25 @@ fn create_error_message(tried: DataKind, actual: DataKind) -> crate::Error {
 }
 
 pub trait CudaSquashedNoiseExpandable: Sized {
+    /// `blocks` are the unpacked blocks of an item of `kind`, its original block count is
+    /// taken from `kind`
     fn from_expanded_blocks(
-        blocks: CudaLweCiphertextList<u128>,
-        info: CudaRadixCiphertextInfo,
+        blocks: CudaSquashedNoiseRadixCiphertext,
         kind: DataKind,
     ) -> crate::Result<Self>;
 }
 
 impl CudaSquashedNoiseExpandable for CudaSquashedNoiseRadixCiphertext {
     fn from_expanded_blocks(
-        blocks: CudaLweCiphertextList<u128>,
-        info: CudaRadixCiphertextInfo,
+        blocks: CudaSquashedNoiseRadixCiphertext,
         kind: DataKind,
     ) -> crate::Result<Self> {
         if let DataKind::Unsigned(block_count) = kind {
             Ok(Self {
-                packed_d_blocks: blocks,
+                packed_d_blocks: blocks.packed_d_blocks,
+                message_modulus: blocks.message_modulus,
+                carry_modulus: blocks.carry_modulus,
                 original_block_count: block_count.get(),
-                info,
             })
         } else {
             Err(create_error_message(
@@ -248,16 +247,16 @@ impl CudaSquashedNoiseExpandable for CudaSquashedNoiseRadixCiphertext {
 
 impl CudaSquashedNoiseExpandable for CudaSquashedNoiseSignedRadixCiphertext {
     fn from_expanded_blocks(
-        blocks: CudaLweCiphertextList<u128>,
-        info: CudaRadixCiphertextInfo,
+        blocks: CudaSquashedNoiseRadixCiphertext,
         kind: DataKind,
     ) -> crate::Result<Self> {
         if let DataKind::Signed(block_count) = kind {
             Ok(Self {
                 ciphertext: CudaSquashedNoiseRadixCiphertext {
-                    packed_d_blocks: blocks,
+                    packed_d_blocks: blocks.packed_d_blocks,
+                    message_modulus: blocks.message_modulus,
+                    carry_modulus: blocks.carry_modulus,
                     original_block_count: block_count.get(),
-                    info,
                 },
             })
         } else {
@@ -271,16 +270,16 @@ impl CudaSquashedNoiseExpandable for CudaSquashedNoiseSignedRadixCiphertext {
 
 impl CudaSquashedNoiseExpandable for CudaSquashedNoiseBooleanBlock {
     fn from_expanded_blocks(
-        blocks: CudaLweCiphertextList<u128>,
-        info: CudaRadixCiphertextInfo,
+        blocks: CudaSquashedNoiseRadixCiphertext,
         kind: DataKind,
     ) -> crate::Result<Self> {
         if kind == DataKind::Boolean {
             Ok(Self {
                 ciphertext: CudaSquashedNoiseRadixCiphertext {
-                    packed_d_blocks: blocks,
+                    packed_d_blocks: blocks.packed_d_blocks,
+                    message_modulus: blocks.message_modulus,
+                    carry_modulus: blocks.carry_modulus,
                     original_block_count: 1,
-                    info,
                 },
             })
         } else {
@@ -293,13 +292,14 @@ impl CudaCompressedSquashedNoiseCiphertextList {
     pub fn builder() -> CudaCompressedSquashedNoiseCiphertextListBuilder {
         CudaCompressedSquashedNoiseCiphertextListBuilder::new()
     }
+    /// Unpacks the blocks from `start_block_index` to `end_block_index`, both included. The
+    /// original block count of the output is its number of blocks.
     pub fn unpack(
         &self,
-        kind: DataKind,
         start_block_index: usize,
         end_block_index: usize,
         streams: &CudaStreams,
-    ) -> Result<(CudaLweCiphertextList<u128>, CudaRadixCiphertextInfo), crate::Error> {
+    ) -> Result<CudaSquashedNoiseRadixCiphertext, crate::Error> {
         // Check this first to make sure we don't try to access the metadata if the list is empty
         if end_block_index >= self.packed_list.bodies_count() {
             return Err(error!(
@@ -351,24 +351,13 @@ impl CudaCompressedSquashedNoiseCiphertextList {
             );
         }
         streams.synchronize();
-        let degree = match kind {
-            DataKind::Unsigned(_) | DataKind::Signed(_) | DataKind::String { .. } => {
-                Degree::new(message_modulus.0 - 1)
-            }
-            DataKind::Boolean => Degree::new(1),
-        };
 
-        let first_block_info = CudaBlockInfo {
-            degree,
+        Ok(CudaSquashedNoiseRadixCiphertext {
+            packed_d_blocks: output_lwe,
             message_modulus,
             carry_modulus,
-            atomic_pattern: AtomicPatternKind::Standard(PBSOrder::KeyswitchBootstrap),
-            noise_level: NoiseLevel::NOMINAL,
-        };
-
-        let blocks = vec![first_block_info; output_lwe.0.lwe_ciphertext_count.0];
-
-        Ok((output_lwe, CudaRadixCiphertextInfo { blocks }))
+            original_block_count: indexes_array_len.0,
+        })
     }
 
     /// Kind and range of the ciphertexts of the item at `index`, or None if `index` is out of
@@ -394,13 +383,7 @@ impl CudaCompressedSquashedNoiseCiphertextList {
         &self,
         index: usize,
         streams: &CudaStreams,
-    ) -> crate::Result<
-        Option<(
-            CudaLweCiphertextList<u128>,
-            CudaRadixCiphertextInfo,
-            DataKind,
-        )>,
-    > {
+    ) -> crate::Result<Option<(CudaSquashedNoiseRadixCiphertext, DataKind)>> {
         let Some((current_data_kind, block_range)) = self.block_range(index)? else {
             return Ok(None);
         };
@@ -410,14 +393,9 @@ impl CudaCompressedSquashedNoiseCiphertextList {
             ));
         }
 
-        let (unpacked, info) = self.unpack(
-            current_data_kind,
-            block_range.start,
-            block_range.end - 1,
-            streams,
-        )?;
+        let unpacked = self.unpack(block_range.start, block_range.end - 1, streams)?;
 
-        Ok(Some((unpacked, info, current_data_kind)))
+        Ok(Some((unpacked, current_data_kind)))
     }
 
     pub fn get<T>(&self, index: usize, streams: &CudaStreams) -> crate::Result<Option<T>>
@@ -425,7 +403,7 @@ impl CudaCompressedSquashedNoiseCiphertextList {
         T: CudaSquashedNoiseExpandable,
     {
         self.blocks_of(index, streams)?
-            .map(|(blocks, info, kind)| T::from_expanded_blocks(blocks, info, kind))
+            .map(|(blocks, kind)| T::from_expanded_blocks(blocks, kind))
             .transpose()
     }
 }

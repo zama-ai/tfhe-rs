@@ -871,9 +871,8 @@ impl CudaNoiseSquashingCompressionKey {
         let uncompressed_len = num_glwes * glwe_mask_size + num_lwes;
         let packed_glwe_list = CudaVec::new(compressed_len, streams, 0);
 
-        let first_ct_info = first_ct.info.blocks.first().unwrap();
-        let message_modulus = first_ct_info.message_modulus;
-        let carry_modulus = first_ct_info.carry_modulus;
+        let message_modulus = first_ct.message_modulus;
+        let carry_modulus = first_ct.carry_modulus;
 
         assert!(
             ciphertext_modulus.is_power_of_two(),
@@ -898,16 +897,14 @@ impl CudaNoiseSquashingCompressionKey {
                 ct.packed_d_blocks.ciphertext_modulus(),
                 "All ciphertexts do not have the same ciphertext modulus"
             );
-            for block in &ct.info.blocks {
-                assert_eq!(
-                    message_modulus, block.message_modulus,
-                    "All ciphertexts do not have the same message modulus"
-                );
-                assert_eq!(
-                    carry_modulus, block.carry_modulus,
-                    "All ciphertexts do not have the same carry modulus"
-                );
-            }
+            assert_eq!(
+                message_modulus, ct.message_modulus,
+                "All ciphertexts do not have the same message modulus"
+            );
+            assert_eq!(
+                carry_modulus, ct.carry_modulus,
+                "All ciphertexts do not have the same carry modulus"
+            );
         }
 
         let mut glwe_array_out = CudaPackedGlweCiphertextList {

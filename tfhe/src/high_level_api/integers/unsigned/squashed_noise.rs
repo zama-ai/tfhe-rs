@@ -222,15 +222,7 @@ impl SquashedNoiseFheUint {
             }
             #[cfg(feature = "gpu")]
             InnerSquashedNoiseRadixCiphertext::Cuda(gpu_ct) => {
-                gpu_ct.original_block_count
-                    * gpu_ct
-                        .info
-                        .blocks
-                        .first()
-                        .unwrap()
-                        .message_modulus
-                        .0
-                        .ilog2() as usize
+                gpu_ct.original_block_count * gpu_ct.message_modulus.0.ilog2() as usize
             }
         }
     }
