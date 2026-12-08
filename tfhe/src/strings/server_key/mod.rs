@@ -87,16 +87,29 @@ impl<T: Borrow<IntegerServerKey> + Sync> ServerKey<T> {
         self.num_ascii_blocks
     }
 
+    /// Creates a trivial encryption of the ascii string `str`, followed by `padding` null chars
+    ///
+    /// # Panics
+    ///
+    /// If the string is not ascii or contains null chars ('\0')
     pub fn trivial_encrypt_ascii(&self, str: &str, padding: Option<u32>) -> FheString {
-        let sk = self.inner.borrow();
+        assert!(str.is_ascii() & !str.contains('\0'));
 
-        super::ciphertext::trivial_encrypt_ascii(
-            &sk.key,
-            &crate::shortint::ServerKey::create_trivial,
-            self.num_ascii_blocks,
-            str,
-            padding,
-        )
+        let sk = self.inner.borrow();
+        let trivial_char = |char: u8| FheAsciiChar {
+            enc_char: sk.create_trivial_radix(char, self.num_ascii_blocks),
+        };
+
+        let padded = padding.is_some_and(|p| p != 0);
+
+        let mut enc_string: Vec<_> = str.bytes().map(trivial_char).collect();
+
+        // Optional padding
+        if let Some(count) = padding {
+            enc_string.extend((0..count).map(|_| trivial_char(0u8)));
+        }
+
+        FheString { enc_string, padded }
     }
 
     /// Creates a trivial encryption of `val`, which may be bounded by `max`

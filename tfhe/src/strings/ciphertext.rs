@@ -1,6 +1,5 @@
 use super::client_key::ClientKey;
 use super::server_key::ServerKey;
-use crate::integer::encryption::{encrypt_words_radix_impl, KnowsMessageModulus};
 use crate::integer::{
     ClientKey as IntegerClientKey, IntegerCiphertext, IntegerRadixCiphertext, RadixCiphertext,
     ServerKey as IntegerServerKey,
@@ -274,50 +273,6 @@ impl FheString {
             padded: false,
         }
     }
-}
-
-/// Creates a trivial encryption of the ascii string `str`
-///
-/// * key: typically a shortint::ClientKey/ServerKey
-/// * encrypt: the method of the `key` used to create a trivial block
-/// * num_blocks: the number of blocks of each char, see
-///   [`MessageModulus::num_blocks_per_ascii_char`]
-///
-/// # Panics
-///
-/// If the string is not ascii or contains null chars ('\0')
-pub(in crate::strings) fn trivial_encrypt_ascii<BlockKey, F>(
-    key: &BlockKey,
-    encrypt_block: &F,
-    num_blocks: usize,
-    str: &str,
-    padding: Option<u32>,
-) -> FheString
-where
-    BlockKey: KnowsMessageModulus,
-    F: Fn(&BlockKey, u64) -> crate::shortint::Ciphertext,
-{
-    assert!(str.is_ascii() & !str.contains('\0'));
-
-    let padded = padding.is_some_and(|p| p != 0);
-
-    let mut enc_string: Vec<_> = str
-        .bytes()
-        .map(|char| FheAsciiChar {
-            enc_char: encrypt_words_radix_impl(key, char, num_blocks, encrypt_block),
-        })
-        .collect();
-
-    // Optional padding
-    if let Some(count) = padding {
-        let null = (0..count).map(|_| FheAsciiChar {
-            enc_char: encrypt_words_radix_impl(key, 0u8, num_blocks, encrypt_block),
-        });
-
-        enc_string.extend(null);
-    }
-
-    FheString { enc_string, padded }
 }
 
 #[cfg(test)]
