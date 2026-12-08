@@ -625,6 +625,35 @@ impl CompressedOneTimePadFheSecretMask {
             None => Err(UninitializedServerKey.into()),
         })
     }
+
+    /// Returns the GPU memory (in bytes) that [`Self::decompress`] allocates, or 0 when the
+    /// current server key is not a GPU key.
+    ///
+    /// It covers the copy of the compressed pad to the GPU and its decompression.
+    ///
+    /// # Errors
+    ///
+    /// If no server key is set, or if the current server key has no decompression key.
+    #[cfg(feature = "gpu")]
+    pub fn get_decompress_size_on_gpu(&self) -> crate::Result<u64> {
+        try_with_internal_keys(|keys| match keys {
+            Some(InternalServerKey::Cuda(cuda_key)) => {
+                let decompression_key = cuda_key
+                    .key
+                    .decompression_key
+                    .as_ref()
+                    .ok_or_else(|| crate::error!("Decompression key not set in server key"))?;
+
+                Ok(CudaOneTimePadFheSecretMask::get_decompress_size_on_gpu(
+                    &self.inner,
+                    decompression_key,
+                    &cuda_key.streams,
+                ))
+            }
+            Some(_) => Ok(0),
+            None => Err(UninitializedServerKey.into()),
+        })
+    }
 }
 
 impl Tagged for CompressedOneTimePadFheSecretMask {
