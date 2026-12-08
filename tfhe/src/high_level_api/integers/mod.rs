@@ -5,28 +5,11 @@ expand_pub_use_fhe_type!(
         FheUint2048,
     };
 );
-#[cfg(feature = "extended-types")]
-expand_pub_use_fhe_type!(
-    pub use unsigned{
-        FheUint24, FheUint40, FheUint48, FheUint56, FheUint72, FheUint80,FheUint88, FheUint96,
-        FheUint104, FheUint112, FheUint120, FheUint136, FheUint144, FheUint152, FheUint168,
-        FheUint176, FheUint184, FheUint192, FheUint200, FheUint208, FheUint216, FheUint224,
-        FheUint232, FheUint240, FheUint248,
-    };
-);
 
 expand_pub_use_fhe_type!(
     pub use signed{
         FheInt2, FheInt4, FheInt6, FheInt8, FheInt10, FheInt12, FheInt14, FheInt16, FheInt32,
         FheInt64, FheInt128, FheInt160, FheInt256, FheInt512, FheInt1024, FheInt2048,
-    };
-);
-#[cfg(feature = "extended-types")]
-expand_pub_use_fhe_type!(
-    pub use signed{
-        FheInt24, FheInt40, FheInt48, FheInt56, FheInt72, FheInt80, FheInt88, FheInt96, FheInt104,
-        FheInt112, FheInt120, FheInt136, FheInt144, FheInt152, FheInt168, FheInt176, FheInt184,
-        FheInt192, FheInt200, FheInt208, FheInt216, FheInt224, FheInt232, FheInt240, FheInt248,
     };
 );
 

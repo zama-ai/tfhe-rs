@@ -1422,35 +1422,6 @@ macro_rules! define_scalar_rotate_shifts {
     };
 }
 
-#[cfg(feature = "extended-types")]
-define_scalar_rotate_shifts!(
-    (super::FheUint24, u8, u16, u32, u64, u128),
-    (super::FheUint40, u8, u16, u32, u64, u128),
-    (super::FheUint48, u8, u16, u32, u64, u128),
-    (super::FheUint56, u8, u16, u32, u64, u128),
-    (super::FheUint72, u8, u16, u32, u64, u128),
-    (super::FheUint80, u8, u16, u32, u64, u128),
-    (super::FheUint88, u8, u16, u32, u64, u128),
-    (super::FheUint96, u8, u16, u32, u64, u128),
-    (super::FheUint104, u8, u16, u32, u64, u128),
-    (super::FheUint112, u8, u16, u32, u64, u128),
-    (super::FheUint120, u8, u16, u32, u64, u128),
-    (super::FheUint136, u8, u16, u32, u64, u128, U256),
-    (super::FheUint144, u8, u16, u32, u64, u128, U256),
-    (super::FheUint152, u8, u16, u32, u64, u128, U256),
-    (super::FheUint168, u8, u16, u32, u64, u128, U256),
-    (super::FheUint176, u8, u16, u32, u64, u128, U256),
-    (super::FheUint184, u8, u16, u32, u64, u128, U256),
-    (super::FheUint192, u8, u16, u32, u64, u128, U256),
-    (super::FheUint200, u8, u16, u32, u64, u128, U256),
-    (super::FheUint208, u8, u16, u32, u64, u128, U256),
-    (super::FheUint216, u8, u16, u32, u64, u128, U256),
-    (super::FheUint224, u8, u16, u32, u64, u128, U256),
-    (super::FheUint232, u8, u16, u32, u64, u128, U256),
-    (super::FheUint240, u8, u16, u32, u64, u128, U256),
-    (super::FheUint248, u8, u16, u32, u64, u128, U256),
-);
-
 define_scalar_rotate_shifts!(
     (super::FheUint2, u8, u16, u32, u64, u128),
     (super::FheUint4, u8, u16, u32, u64, u128),
@@ -2541,33 +2512,4 @@ define_scalar_ops!(
     (super::FheUint512, U512),
     (super::FheUint1024, U1024),
     (super::FheUint2048, U2048),
-);
-
-#[cfg(feature = "extended-types")]
-define_scalar_ops!(
-    (super::FheUint24, u32),
-    (super::FheUint40, u64),
-    (super::FheUint48, u64),
-    (super::FheUint56, u64),
-    (super::FheUint72, u128),
-    (super::FheUint80, u128),
-    (super::FheUint88, u128),
-    (super::FheUint96, u128),
-    (super::FheUint104, u128),
-    (super::FheUint112, u128),
-    (super::FheUint120, u128),
-    (super::FheUint136, U256),
-    (super::FheUint144, U256),
-    (super::FheUint152, U256),
-    (super::FheUint168, U256),
-    (super::FheUint176, U256),
-    (super::FheUint184, U256),
-    (super::FheUint192, U256),
-    (super::FheUint200, U256),
-    (super::FheUint208, U256),
-    (super::FheUint216, U256),
-    (super::FheUint224, U256),
-    (super::FheUint232, U256),
-    (super::FheUint240, U256),
-    (super::FheUint248, U256),
 );

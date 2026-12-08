@@ -54,35 +54,10 @@ impl crate::FheTypes {
                     12 => Self::Uint12,
                     14 => Self::Uint14,
                     16 => Self::Uint16,
-                    24 => Self::Uint24,
                     32 => Self::Uint32,
-                    40 => Self::Uint40,
-                    48 => Self::Uint48,
-                    56 => Self::Uint56,
                     64 => Self::Uint64,
-                    72 => Self::Uint72,
-                    80 => Self::Uint80,
-                    88 => Self::Uint88,
-                    96 => Self::Uint96,
-                    104 => Self::Uint104,
-                    112 => Self::Uint112,
-                    120 => Self::Uint120,
                     128 => Self::Uint128,
-                    136 => Self::Uint136,
-                    144 => Self::Uint144,
-                    152 => Self::Uint152,
                     160 => Self::Uint160,
-                    168 => Self::Uint168,
-                    176 => Self::Uint176,
-                    184 => Self::Uint184,
-                    192 => Self::Uint192,
-                    200 => Self::Uint200,
-                    208 => Self::Uint208,
-                    216 => Self::Uint216,
-                    224 => Self::Uint224,
-                    232 => Self::Uint232,
-                    240 => Self::Uint240,
-                    248 => Self::Uint248,
                     256 => Self::Uint256,
                     512 => Self::Uint512,
                     1024 => Self::Uint1024,
@@ -102,35 +77,10 @@ impl crate::FheTypes {
                     12 => Self::Int12,
                     14 => Self::Int14,
                     16 => Self::Int16,
-                    24 => Self::Int24,
                     32 => Self::Int32,
-                    40 => Self::Int40,
-                    48 => Self::Int48,
-                    56 => Self::Int56,
                     64 => Self::Int64,
-                    72 => Self::Int72,
-                    80 => Self::Int80,
-                    88 => Self::Int88,
-                    96 => Self::Int96,
-                    104 => Self::Int104,
-                    112 => Self::Int112,
-                    120 => Self::Int120,
                     128 => Self::Int128,
-                    136 => Self::Int136,
-                    144 => Self::Int144,
-                    152 => Self::Int152,
                     160 => Self::Int160,
-                    168 => Self::Int168,
-                    176 => Self::Int176,
-                    184 => Self::Int184,
-                    192 => Self::Int192,
-                    200 => Self::Int200,
-                    208 => Self::Int208,
-                    216 => Self::Int216,
-                    224 => Self::Int224,
-                    232 => Self::Int232,
-                    240 => Self::Int240,
-                    248 => Self::Int248,
                     256 => Self::Int256,
                     512 => Self::Int512,
                     1024 => Self::Int1024,
@@ -1783,120 +1733,6 @@ mod tests {
             err.to_string().contains("does not require casting"),
             "{err}"
         );
-    }
-
-    #[cfg(feature = "extended-types")]
-    #[test]
-    fn test_compact_list_extended_types() {
-        let config = crate::ConfigBuilder::default().build();
-
-        let ck = crate::ClientKey::generate(config);
-        let sk = crate::ServerKey::new(&ck);
-        let pk = crate::CompactPublicKey::new(&ck);
-
-        set_server_key(sk);
-
-        let compact_list = CompactCiphertextList::builder(&pk)
-            .push_with_num_bits(-17i64, 40)
-            .unwrap()
-            .push_with_num_bits(3u8, 24)
-            .unwrap()
-            .build_packed();
-
-        let serialized = bincode::serialize(&compact_list).unwrap();
-        let compact_list: CompactCiphertextList = bincode::deserialize(&serialized).unwrap();
-        let expander = compact_list.expand().unwrap();
-
-        {
-            let a: crate::FheInt40 = expander.get(0).unwrap().unwrap();
-            let b: crate::FheUint24 = expander.get(1).unwrap().unwrap();
-
-            let a: i64 = a.decrypt(&ck);
-            assert_eq!(a, -17);
-            let b: u8 = b.decrypt(&ck);
-            assert_eq!(b, 3);
-        }
-
-        {
-            // Incorrect type
-            assert!(expander.get::<FheUint32>(0).is_err());
-
-            // Correct type but wrong number of bits
-            assert!(expander.get::<FheInt64>(0).is_err());
-        }
-    }
-
-    #[cfg(feature = "extended-types")]
-    #[cfg(feature = "gpu")]
-    #[test]
-    fn test_gpu_compact_list_extended_types() {
-        let iters = [
-            0,
-            #[cfg(feature = "gpu-experimental-pbs")]
-            1,
-        ];
-        for i in iters {
-            let config = if i == 0 {
-                crate::ConfigBuilder::with_custom_parameters(
-                    PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-                )
-                .use_dedicated_compact_public_key_parameters((
-                    PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-                    PARAM_KEYSWITCH_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-                ))
-                .build()
-            } else {
-                #[cfg(feature = "gpu-experimental-pbs")]
-                {
-                    crate::ConfigBuilder::with_custom_parameters(
-                        PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-                    )
-                    .use_dedicated_compact_public_key_parameters((
-                        PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-                        PARAM_KEYSWITCH_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-                    ))
-                    .build()
-                }
-                #[cfg(not(feature = "gpu-experimental-pbs"))]
-                panic!("Unexpected parameter set")
-            };
-
-            let ck = crate::ClientKey::generate(config);
-            let compressed_server_key = CompressedServerKey::new(&ck);
-            let gpu_sk = compressed_server_key.decompress_to_gpu();
-            let pk = crate::CompactPublicKey::new(&ck);
-
-            set_server_key(gpu_sk);
-
-            let compact_list = CompactCiphertextList::builder(&pk)
-                .push_with_num_bits(-17i64, 40)
-                .unwrap()
-                .push_with_num_bits(3u8, 24)
-                .unwrap()
-                .build_packed();
-
-            let serialized = bincode::serialize(&compact_list).unwrap();
-            let compact_list: CompactCiphertextList = bincode::deserialize(&serialized).unwrap();
-            let expander = compact_list.expand().unwrap();
-
-            {
-                let a: crate::FheInt40 = expander.get(0).unwrap().unwrap();
-                let b: crate::FheUint24 = expander.get(1).unwrap().unwrap();
-
-                let a: i64 = a.decrypt(&ck);
-                assert_eq!(a, -17);
-                let b: u8 = b.decrypt(&ck);
-                assert_eq!(b, 3);
-            }
-
-            {
-                // Incorrect type
-                assert!(expander.get::<FheUint32>(0).is_err());
-
-                // Correct type but wrong number of bits
-                assert!(expander.get::<FheInt64>(0).is_err());
-            }
-        }
     }
 
     #[test]
