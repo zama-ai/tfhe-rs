@@ -3,7 +3,7 @@
 use crate::core_crypto::commons::math::random::XofSeed;
 use crate::integer::ciphertext::AsShortintCiphertextSlice;
 use crate::integer::key_switching_key::KeySwitchingKeyMaterialView;
-use crate::integer::CompactPublicKey;
+use crate::integer::{CompactPublicKey, ServerKey};
 pub use crate::shortint::ciphertext::{
     ReRandomizationHashAlgo, ReRandomizationSeed, ReRandomizationSeedHasher,
 };
@@ -193,6 +193,7 @@ impl ReRandomizationSeedGen {
 pub(crate) fn re_randomize_ciphertext_blocks(
     blocks: &mut [Ciphertext],
     re_randomization_key: ReRandomizationKey<'_>,
+    sks: &ServerKey,
     seed: ReRandomizationSeed,
 ) -> crate::Result<()> {
     let (compact_public_key, key_switching_key_material) =
@@ -201,6 +202,7 @@ pub(crate) fn re_randomize_ciphertext_blocks(
     compact_public_key.key.re_randomize_ciphertexts(
         blocks,
         key_switching_key_material.map(|k| k.material).as_ref(),
+        &sks.key,
         seed,
     )
 }

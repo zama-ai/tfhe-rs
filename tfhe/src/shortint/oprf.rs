@@ -1421,6 +1421,7 @@ impl<C: Container<Element = c64> + Sync> OprfBootstrappingKey<C> {
         compact_public_key.re_randomize_ciphertexts(
             &mut flat_result,
             key_switching_key_material,
+            target_sks,
             rerand_seed,
         )?;
 

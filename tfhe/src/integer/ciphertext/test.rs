@@ -1,5 +1,9 @@
 use crate::integer::ciphertext::compressed_ciphertext_list::*;
-use crate::integer::ciphertext::{ReRandomizationContext, ReRandomizationKey};
+use crate::integer::ciphertext::{
+    AsShortintCiphertextSlice, ReRandomizationContext, ReRandomizationKey,
+};
+use crate::integer::client_key::ClientKey;
+use crate::integer::encryption::create_clear_radix_block_iterator;
 use crate::integer::key_switching_key::{KeySwitchingKeyBuildHelper, KeySwitchingKeyMaterial};
 use crate::integer::{
     gen_keys, BooleanBlock, CompactPrivateKey, CompactPublicKey, RadixCiphertext,
@@ -20,6 +24,30 @@ use rand::Rng;
 
 const NB_TESTS: usize = 10;
 const NUM_BLOCKS: usize = 32;
+
+/// Checks that every block of `re_randomized` is a re-randomization of the matching one of `input`.
+#[track_caller]
+fn assert_re_randomization_properties<T: AsShortintCiphertextSlice>(
+    client_key: &ClientKey,
+    input: &T,
+    re_randomized: &T,
+    clears: &[u64],
+) {
+    let re_randomized_blocks = re_randomized.as_ciphertext_slice();
+    let input_blocks = input.as_ciphertext_slice();
+
+    assert_eq!(re_randomized_blocks.len(), input_blocks.len());
+    for ((re_randomized_block, input_block), &clear) in
+        re_randomized_blocks.iter().zip(input_blocks).zip(clears)
+    {
+        crate::shortint::ciphertext::test::assert_re_randomization_properties(
+            &client_key.key,
+            input_block,
+            re_randomized_block,
+            clear,
+        );
+    }
+}
 
 #[test]
 fn test_ciphertext_re_randomization_after_compression_with_dedicated_cpk() {
@@ -103,12 +131,16 @@ fn test_ciphertext_re_randomization_after_compression_impl(
 
     let mut rng = rand::thread_rng();
 
-    let message_modulus: u128 = cks.parameters().message_modulus().0 as u128;
+    let message_modulus = cks.parameters().message_modulus();
+    let message_modulus_u128: u128 = message_modulus.0.into();
 
     // Unsigned
-    let modulus = message_modulus.pow(NUM_BLOCKS as u32);
+    let modulus = message_modulus_u128.pow(NUM_BLOCKS as u32);
     for _ in 0..NB_TESTS {
         let message = rng.gen::<u128>() % modulus;
+
+        let clear_radix_blocks: Vec<_> =
+            create_clear_radix_block_iterator(message, message_modulus, NUM_BLOCKS).collect();
 
         let ct = cks.encrypt_radix(message, NUM_BLOCKS);
 
@@ -132,19 +164,27 @@ fn test_ciphertext_re_randomization_after_compression_impl(
 
         let mut re_randomized = decompressed.clone();
         re_randomized
-            .re_randomize(re_randomization_key, seed_gen.next_seed().unwrap())
+            .re_randomize(re_randomization_key, &sks, seed_gen.next_seed().unwrap())
             .unwrap();
 
-        assert_ne!(decompressed, re_randomized);
+        assert_re_randomization_properties(
+            &cks,
+            &decompressed,
+            &re_randomized,
+            &clear_radix_blocks,
+        );
 
         let decrypted: u128 = cks.decrypt_radix(&re_randomized);
         assert_eq!(decrypted, message);
     }
 
     // Signed
-    let modulus = message_modulus.pow((NUM_BLOCKS - 1) as u32) as i128;
+    let modulus = message_modulus_u128.pow((NUM_BLOCKS - 1) as u32) as i128;
     for _ in 0..NB_TESTS {
         let message = rng.gen::<i128>() % modulus;
+
+        let clear_radix_blocks: Vec<_> =
+            create_clear_radix_block_iterator(message, message_modulus, NUM_BLOCKS).collect();
 
         let ct = cks.encrypt_signed_radix(message, NUM_BLOCKS);
 
@@ -169,10 +209,15 @@ fn test_ciphertext_re_randomization_after_compression_impl(
 
         let mut re_randomized = decompressed.clone();
         re_randomized
-            .re_randomize(re_randomization_key, seed_gen.next_seed().unwrap())
+            .re_randomize(re_randomization_key, &sks, seed_gen.next_seed().unwrap())
             .unwrap();
 
-        assert_ne!(decompressed, re_randomized);
+        assert_re_randomization_properties(
+            &cks,
+            &decompressed,
+            &re_randomized,
+            &clear_radix_blocks,
+        );
 
         let decrypted: i128 = cks.decrypt_signed_radix(&re_randomized);
         assert_eq!(decrypted, message);
@@ -197,6 +242,8 @@ fn test_ciphertext_re_randomization_after_compression_impl(
             let decompressed: BooleanBlock =
                 compressed.get(i, &decompression_key).unwrap().unwrap();
 
+            let clear = u64::from(*message);
+
             let mut re_randomizer_context = ReRandomizationContext::new(
                 rerand_domain_separator,
                 [metadata],
@@ -209,10 +256,15 @@ fn test_ciphertext_re_randomization_after_compression_impl(
 
             let mut re_randomized = decompressed.clone();
             re_randomized
-                .re_randomize(re_randomization_key, seed_gen.next_seed().unwrap())
+                .re_randomize(re_randomization_key, &sks, seed_gen.next_seed().unwrap())
                 .unwrap();
 
-            assert_ne!(decompressed, re_randomized);
+            assert_re_randomization_properties(
+                &cks,
+                &decompressed,
+                &re_randomized,
+                core::slice::from_ref(&clear),
+            );
 
             let decrypted = cks.decrypt_bool(&re_randomized);
             assert_eq!(decrypted, *message);

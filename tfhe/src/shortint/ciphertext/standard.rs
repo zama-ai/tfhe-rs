@@ -9,7 +9,7 @@ use crate::shortint::ciphertext::ReRandomizationSeed;
 use crate::shortint::key_switching_key::KeySwitchingKeyMaterialView;
 use crate::shortint::parameters::{AtomicPatternKind, CarryModulus, MessageModulus};
 use crate::shortint::public_key::compact::CompactPublicKey;
-use crate::shortint::{CiphertextModulus, PaddingBit, ShortintEncoding};
+use crate::shortint::{CiphertextModulus, PaddingBit, ServerKey, ShortintEncoding};
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 use tfhe_versionable::Versionize;
@@ -263,22 +263,26 @@ impl Ciphertext {
     /// [`CompressedCiphertextList`](super::compressed_ciphertext_list::CompressedCiphertextList) to
     /// re-randomize it before any computations.
     ///
-    /// This function only supports [`PBSOrder::KeyswitchBootstrap`] ordered
-    /// [`Ciphertext`]/[`ServerKey`](crate::shortint::ServerKey).
+    /// It uses a [`CompactPublicKey`] to generate a new encryption of 0 that is added to the
+    /// [`Ciphertext`], which is then bootstrapped by the [`ServerKey`] without changing the value
+    /// it encrypts nor its degree.
     ///
-    /// It uses a [`CompactPublicKey`] to generate a new encryption of 0, a
-    /// [`KeySwitchingKeyMaterialView`] is required to keyswitch between the secret key used to
-    /// generate the [`CompactPublicKey`] to the "big"/post PBS/GLWE secret key from the
-    /// [`ServerKey`](crate::shortint::ServerKey).
+    /// If the [`CompactPublicKey`] was not generated from the secret key the [`Ciphertext`] is
+    /// encrypted under, a [`KeySwitchingKeyMaterialView`] is required to keyswitch between the
+    /// secret key used to generate the [`CompactPublicKey`] to the "big"/post PBS/GLWE secret key
+    /// from the [`ServerKey`]. This case only supports [`PBSOrder::KeyswitchBootstrap`] ordered
+    /// [`Ciphertext`]/[`ServerKey`].
     pub fn re_randomize_with_compact_public_key_encryption(
         &mut self,
         compact_public_key: &CompactPublicKey,
         key_switching_key_material: Option<&KeySwitchingKeyMaterialView<'_>>,
+        server_key: &ServerKey,
         seed: ReRandomizationSeed,
     ) -> crate::Result<()> {
         compact_public_key.re_randomize_ciphertexts(
             std::slice::from_mut(self),
             key_switching_key_material,
+            server_key,
             seed,
         )
     }
@@ -468,10 +472,17 @@ mod tests {
 
             let mut re_randomized = decompressed.clone();
             re_randomized
-                .re_randomize_with_compact_public_key_encryption(&cpk, Some(&ksk_material), seed)
+                .re_randomize_with_compact_public_key_encryption(
+                    &cpk,
+                    Some(&ksk_material),
+                    sks,
+                    seed,
+                )
                 .unwrap();
 
             assert_ne!(decompressed, re_randomized);
+            assert_eq!(decompressed.degree, re_randomized.degree);
+            assert_eq!(re_randomized.noise_level(), NoiseLevel::NOMINAL);
 
             let pbsed = sks.bitand(&re_randomized, &re_randomized);
 

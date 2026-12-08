@@ -48,6 +48,13 @@ use crate::shortint::{Ciphertext, PaddingBit};
 use crate::this_function_name;
 use rayon::prelude::*;
 
+/// Scalar of the dot product of the br_rerand_dp_ks_ms atomic pattern.
+///
+/// It is 1 to match the rerand with KS PBS pattern of the re-randomization: once the encryption of
+/// zero is added, the ciphertext is keyswitched and bootstrapped as is, so there is no
+/// multiplication between the rerand and the KS.
+pub(crate) const SCALAR_MUL_AFTER_RERAND: u64 = 1;
+
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::type_complexity)]
 pub fn br_rerand_dp_ks_any_ms<
@@ -610,8 +617,6 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
         .matches_shortint_server_key_modulus_switch_config(modulus_switch_config));
     assert!(noise_simulation_decomp_bsk.matches_actual_shortint_decomp_key(&decomp_key));
 
-    let max_scalar_mul = sks.max_noise_level.get();
-
     let (
         (_input_sim, _after_br_sim),
         (_input_zero_rerand_sim, _after_ksed_zero_rerand_sim),
@@ -641,7 +646,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
             &noise_simulation_decomp_bsk,
             noise_simulation_input_zero_rerand,
             noise_simulation_ksk_rerand.as_ref(),
-            max_scalar_mul,
+            SCALAR_MUL_AFTER_RERAND,
             &noise_simulation_ksk,
             noise_simulation_modulus_switch_config.as_ref(),
             &noise_simulation_accumulator,
@@ -685,7 +690,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
             &decomp_key,
             cpk_zero_sample_input,
             ksk_rerand.as_ref(),
-            max_scalar_mul,
+            SCALAR_MUL_AFTER_RERAND,
             &sks,
             modulus_switch_config,
             &decomp_rescale_lut,
@@ -730,7 +735,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
                     &cks,
                     &sks,
                     0,
-                    max_scalar_mul,
+                    SCALAR_MUL_AFTER_RERAND,
                 );
                 (before_ms.value, after_ms.value)
             })
@@ -796,8 +801,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
         assert_eq!(original_message_modulus.0, 4);
         assert_eq!(original_carry_modulus.0, 4);
 
-        // Update parameters to fail more frequently by inflating the carry modulus, allows to keep
-        // the max multiplication without risks of message overflow
+        // Update parameters to fail more frequently by inflating the carry modulus
         let (original_pfail_and_precision, new_expected_pfail_and_precision) =
             update_ap_params_for_pfail(
                 &mut ap_params,
@@ -860,8 +864,6 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
         .as_ref()
         .map(|ksk_rerand_builder| ksk_rerand_builder.as_key_switching_key_view());
 
-    let max_scalar_mul = sks.max_noise_level.get();
-
     let total_runs_for_expected_fails = pfail_test_meta.total_runs_for_expected_fails();
 
     let measured_fails: f64 = (0..total_runs_for_expected_fails)
@@ -879,7 +881,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
                 &cks,
                 &sks,
                 0,
-                max_scalar_mul,
+                SCALAR_MUL_AFTER_RERAND,
             );
             after_ms_decryption_result.failure_as_f64()
         })
@@ -952,8 +954,6 @@ fn sanity_check_encrypt_br_rerand_dp_ks_ms_pbs(meta_params: MetaParameters, file
 
     let modulus_switch_config = sks.noise_simulation_modulus_switch_config();
     let compute_br_input_modulus_log = sks.br_input_modulus_log();
-
-    let max_scalar_mul = sks.max_noise_level.get();
 
     let decomp_rescale_lut = decomp_key.rescaling_lut(
         sks.ciphertext_modulus,
@@ -1041,12 +1041,10 @@ fn sanity_check_encrypt_br_rerand_dp_ks_ms_pbs(meta_params: MetaParameters, file
             ksk_rerand
                 .as_ref()
                 .map(|ksk_rerand| &ksk_rerand.key_switching_key_material),
+            &sks,
             shortint_rerand_seed,
         )
         .unwrap();
-
-        sks.unchecked_scalar_mul_assign(&mut shortint_res, max_scalar_mul.try_into().unwrap());
-        sks.apply_lookup_table_assign(&mut shortint_res, &id_lut);
 
         let (
             (_input, _after_br),
@@ -1061,7 +1059,7 @@ fn sanity_check_encrypt_br_rerand_dp_ks_ms_pbs(meta_params: MetaParameters, file
             &decomp_key,
             cpk_zero_sample_input,
             ksk_rerand.as_ref(),
-            max_scalar_mul,
+            SCALAR_MUL_AFTER_RERAND,
             &sks,
             modulus_switch_config,
             &decomp_rescale_lut,

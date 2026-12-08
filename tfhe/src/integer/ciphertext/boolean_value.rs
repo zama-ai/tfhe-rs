@@ -172,14 +172,18 @@ impl BooleanBlock {
         self.0.is_trivial()
     }
 
+    /// Re-randomizes the block, then bootstraps it with `sks` without changing the value it
+    /// encrypts nor its degree.
     pub fn re_randomize(
         &mut self,
         re_randomization_key: ReRandomizationKey<'_>,
+        sks: &ServerKey,
         seed: ReRandomizationSeed,
     ) -> crate::Result<()> {
         re_randomize_ciphertext_blocks(
             core::slice::from_mut(&mut self.0),
             re_randomization_key,
+            sks,
             seed,
         )?;
 
