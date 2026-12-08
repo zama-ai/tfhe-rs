@@ -147,7 +147,7 @@ impl FheString {
 
         for i in &self.enc_string {
             print!("[");
-            for j in &i.enc_char.blocks {
+            for j in i.enc_char.blocks() {
                 let k = j.decrypt_trivial().unwrap();
 
                 print!("{k},");
@@ -217,7 +217,7 @@ impl FheString {
             .expect("The parameters of the ciphertext are not compatible with strings")
             .get();
 
-        assert_eq!(uint.blocks.len() % num_blocks, 0);
+        assert_eq!(uint.blocks().len() % num_blocks, 0);
 
         let enc_string = uint
             .into_blocks()

@@ -363,7 +363,7 @@ impl<T: Borrow<IntegerServerKey> + Sync> ServerKey<T> {
         // `shift_bits` needs to have the same block len as `uint` for the tfhe-rs shift to work
         self.pad_or_trim_ciphertext(&mut shift_bits, uint.blocks().len());
 
-        let len = uint.blocks.len();
+        let len = uint.blocks().len();
 
         let shifted = if len == 0 {
             uint
