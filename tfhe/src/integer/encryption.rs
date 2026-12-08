@@ -70,26 +70,3 @@ where
     let bits_in_block = message_modulus.0.ilog2();
     BlockDecomposer::with_block_count(message, bits_in_block, num_blocks).iter_as::<u64>()
 }
-
-#[cfg(feature = "experimental")]
-pub(crate) fn encrypt_crt<BlockKey, Block, CrtCiphertextType, F>(
-    encrypting_key: &BlockKey,
-    message: u64,
-    base_vec: Vec<u64>,
-    encrypt_block: F,
-) -> CrtCiphertextType
-where
-    F: Fn(&BlockKey, u64, MessageModulus) -> Block,
-    CrtCiphertextType: From<(Vec<Block>, Vec<u64>)>,
-{
-    let mut ctxt_vect = Vec::with_capacity(base_vec.len());
-
-    // Put each decomposition into a new ciphertext
-    for modulus in base_vec.iter().copied() {
-        let ct = encrypt_block(encrypting_key, message, MessageModulus(modulus));
-
-        ctxt_vect.push(ct);
-    }
-
-    CrtCiphertextType::from((ctxt_vect, base_vec))
-}

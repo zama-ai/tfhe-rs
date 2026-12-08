@@ -606,7 +606,7 @@ clippy_rustdoc: install_rs_check_toolchain
 		-p tfhe -- --nocapture && \
 	CARGO_TERM_QUIET=true CLIPPYFLAGS="-D warnings" RUSTDOCFLAGS="--no-run --test-builder ./scripts/clippy_driver.sh -Z unstable-options" \
 		cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" test --doc \
-		--features=boolean,internal-keycache \
+		--features=boolean,crt,internal-keycache \
 		-p tfhe-experimental -- --nocapture
 
 .PHONY: clippy_rustdoc_gpu # Run clippy lints on doctests enabling the shortint, integer and zk-pok, once with production-only features and once with experimental features
@@ -697,10 +697,13 @@ clippy_tfhe_csprng: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
 		--features=parallel -p tfhe-csprng -- --no-deps -D warnings
 
-.PHONY: clippy_experimental # Run clippy lints on tfhe-experimental
+.PHONY: clippy_experimental # Run clippy lints on each module of tfhe-experimental
 clippy_experimental: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
 		--features=boolean,internal-keycache \
+		-p tfhe-experimental -- --no-deps -D warnings
+	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
+		--features=crt,internal-keycache \
 		-p tfhe-experimental -- --no-deps -D warnings
 
 .PHONY: clippy_zk_pok # Run clippy lints on tfhe-zk-pok
@@ -1364,6 +1367,11 @@ test_boolean:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		--features=boolean,internal-keycache -p tfhe-experimental -- boolean::
 
+.PHONY: test_crt # Run the tests of the crt module of tfhe-experimental
+test_crt:
+	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
+		--features=crt,internal-keycache -p tfhe-experimental -- crt::
+
 .PHONY: test_c_api_rs # Run the rust tests for the C API
 test_c_api_rs: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo $(CARGO_RS_CHECK_TOOLCHAIN) test --profile $(CARGO_PROFILE) \
@@ -1872,7 +1880,7 @@ lint_docs: lint_doc
 lint_doc_experimental: install_rs_check_toolchain
 	RUSTDOCFLAGS="-Dwarnings" \
 	cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" doc \
-		--features=boolean,internal-keycache --no-deps -p tfhe-experimental
+		--features=boolean,crt,internal-keycache --no-deps -p tfhe-experimental
 
 .PHONY: lint_doc_zk_pok # Build rust doc for tfhe-zk-pok with linting enabled
 lint_doc_zk_pok: install_rs_check_toolchain

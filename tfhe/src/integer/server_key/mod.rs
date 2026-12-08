@@ -2,12 +2,8 @@
 //!
 //! This module implements the generation of the server public key, together with all the
 //! available homomorphic integer operations.
-#[cfg(feature = "experimental")]
-pub(crate) mod crt;
 pub(crate) mod radix;
 pub(crate) mod radix_parallel;
-#[cfg(feature = "experimental")]
-pub use crt::CrtServerKey;
 pub use radix_parallel::kv_store::{CompressedKVStore, KVStore};
 
 use super::backward_compatibility::server_key::{CompressedServerKeyVersions, ServerKeyVersions};
