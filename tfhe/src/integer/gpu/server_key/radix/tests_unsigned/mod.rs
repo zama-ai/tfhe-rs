@@ -56,6 +56,11 @@ macro_rules! create_gpu_parameterized_test{
         create_gpu_parameterized_test!($name
         {
             PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        });
+        // The multi-bit PBS is only compiled with gpu-experimental-pbs
+        #[cfg(feature = "gpu-experimental-pbs")]
+        create_gpu_parameterized_test!($name
+        {
             TEST_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
         });
     };

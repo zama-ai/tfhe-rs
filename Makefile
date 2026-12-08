@@ -1209,6 +1209,14 @@ test_integer_long_run_gpu: install_cargo_nextest
 		--cargo-profile "$(CARGO_PROFILE)" --avx512-support "$(AVX512_SUPPORT)" \
 		--tfhe-package "tfhe" --backend "gpu"
 
+.PHONY: test_integer_multi_bit_long_run_gpu # Run the long run integer tests on the gpu backend running only multibit tests
+test_integer_multi_bit_long_run_gpu: install_cargo_nextest
+	BIG_TESTS_INSTANCE="$(BIG_TESTS_INSTANCE)" \
+	LONG_TESTS=TRUE \
+		./scripts/integer-tests.sh \
+		--cargo-profile "$(CARGO_PROFILE)" --avx512-support "$(AVX512_SUPPORT)" \
+		--tfhe-package "tfhe" --backend "gpu" --multi-bit
+
 .PHONY: test_integer_short_run_gpu # Run the short long-run integer tests (classical params only) on the gpu backend
 test_integer_short_run_gpu: install_cargo_nextest
 	TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE \
@@ -1218,9 +1226,9 @@ test_integer_short_run_gpu: install_cargo_nextest
 .PHONY: build_debug_integer_short_run_gpu # Run the long run integer tests on the gpu backend
 build_debug_integer_short_run_gpu: install_cargo_nextest
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test -vv --no-run --profile debug_lto_off \
-		--features=integer,gpu-debug-fake-multi-gpu -p tfhe
+		--features=integer,gpu-debug-fake-multi-gpu,gpu-experimental-pbs -p tfhe
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile debug_lto_off \
-		--features=integer,gpu-debug-fake-multi-gpu -p tfhe -- integer::gpu::server_key::radix::tests_long_run::test_random_op_sequence::test_gpu_short_random --list
+		--features=integer,gpu-debug-fake-multi-gpu,gpu-experimental-pbs -p tfhe -- integer::gpu::server_key::radix::tests_long_run::test_random_op_sequence::test_gpu_short_random --list
 	@echo "To debug fake-multi-gpu short run tests run:"
 	@echo "TFHE_RS_LONGRUN_TESTS_SEED=<SEED_FROM_CI> TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE <executable> integer::gpu::server_key::radix::tests_long_run::test_random_op_sequence::test_gpu_short_random_op_sequence_param_gpu_multi_bit_group_4_message_2_carry_2_ks_pbs_tuniform_2m128 --nocapture"
 	@echo "Where <executable> = the one printed in the () in the 'Running unittests src/lib.rs ()' line above"
@@ -1531,6 +1539,14 @@ test_protocol_long_run_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		--features=integer,gpu -p tfhe -- \
 		high_level_api::tests::gpu_protocol_long_run --test-threads=1 --nocapture
+
+.PHONY: test_protocol_multi_bit_long_run_gpu # Run the multi-bit protocol workflow tests on the gpu backend
+test_protocol_multi_bit_long_run_gpu:
+	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
+	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
+		--features=integer,gpu-experimental-pbs -p tfhe -- \
+		high_level_api::tests::gpu_protocol_long_run::test_gpu_protocol_erc7984_transfer_workflow_multi_bit \
+		--test-threads=1 --nocapture
 
 .PHONY: test_protocol_short_run_gpu # Run the protocol workflow test on the gpu backend, fewer iterations
 test_protocol_short_run_gpu:

@@ -123,6 +123,11 @@ jobs:
             make test_integer_long_run_gpu
           fi
 
+      - name: Run multi-bit tests
+        if: ${{ !cancelled() && env.IS_PR == 'false' }}
+        run: |
+          make test_integer_multi_bit_long_run_gpu
+
   slack-notify:
     name: gpu_integer_long_run_tests/slack-notify
     needs: [setup-instance, cuda-tests]

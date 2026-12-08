@@ -134,7 +134,12 @@ EXCLUDED_BIG_PARAMETERS_GPU = [
 def filter_integer_tests(input_args):
     if input_args.long_tests:
         if input_args.backend == "gpu":
-            return "test(/^integer::gpu::server_key::radix::tests_long_run.*/)"
+            # Without --multi-bit the build has no multi-bit PBS, so the multi-bit tests are not
+            # compiled
+            long_run_filter = "test(/^integer::gpu::server_key::radix::tests_long_run.*/)"
+            if input_args.multi_bit:
+                return f"{long_run_filter} and test(~_multi_bit)"
+            return long_run_filter
         return "test(/^integer::server_key::radix_parallel::tests_long_run.*/)"
 
     if input_args.backend == "cpu":
