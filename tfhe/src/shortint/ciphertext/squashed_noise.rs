@@ -1,4 +1,3 @@
-use super::common::*;
 use crate::core_crypto::commons::parameters::LweSize;
 use crate::core_crypto::entities::lwe_ciphertext::LweCiphertextOwned;
 use crate::shortint::backward_compatibility::ciphertext::SquashedNoiseCiphertextVersions;
@@ -11,22 +10,18 @@ use tfhe_versionable::Versionize;
 #[must_use]
 pub struct SquashedNoiseCiphertext {
     ct: LweCiphertextOwned<u128>,
-    degree: Degree,
     message_modulus: MessageModulus,
     carry_modulus: CarryModulus,
 }
 
 impl SquashedNoiseCiphertext {
-    #[allow(dead_code)]
     pub(crate) fn new(
         ct: LweCiphertextOwned<u128>,
-        degree: Degree,
         message_modulus: MessageModulus,
         carry_modulus: CarryModulus,
     ) -> Self {
         Self {
             ct,
-            degree,
             message_modulus,
             carry_modulus,
         }
@@ -39,7 +34,6 @@ impl SquashedNoiseCiphertext {
     ) -> Self {
         Self {
             ct: LweCiphertextOwned::new(0, lwe_size, ciphertext_modulus),
-            degree: Degree::new(0),
             message_modulus,
             carry_modulus,
         }
@@ -53,19 +47,11 @@ impl SquashedNoiseCiphertext {
         &mut self.ct
     }
 
-    pub fn degree(&self) -> Degree {
-        self.degree
-    }
-
     pub fn message_modulus(&self) -> MessageModulus {
         self.message_modulus
     }
 
     pub fn carry_modulus(&self) -> CarryModulus {
         self.carry_modulus
-    }
-
-    pub fn set_degree(&mut self, new_degree: Degree) {
-        self.degree = new_degree;
     }
 }

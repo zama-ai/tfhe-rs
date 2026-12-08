@@ -145,8 +145,6 @@ squashing ap: Standard, server key ap: {:?})",
             );
         });
 
-        res.set_degree(ciphertext.degree);
-
         Ok(res)
     }
 }
