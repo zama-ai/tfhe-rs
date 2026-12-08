@@ -542,6 +542,22 @@ private:
       }
       break;
     }
+    case Kernel::MEMSET_ZERO: {
+      for (size_t i = 0; i < buf.at(0).size(); i++)
+        writes.push_back({buf[0][i], trivial(0)});
+      break;
+    }
+    case Kernel::BLOCKS_ROTATE_RIGHT:
+    case Kernel::BLOCKS_ROTATE_LEFT: {
+      bool right = r.kernel == Kernel::BLOCKS_ROTATE_RIGHT;
+      size_t n = buf.at(0).size();
+      uint64_t rot = r.args.at(0) % n;
+      for (size_t j = 0; j < n; j++) {
+        size_t src = right ? (j + n - rot) % n : (j + rot) % n;
+        writes.push_back({buf[0][j], read(buf[1].at(src))});
+      }
+      break;
+    }
     case Kernel::ADDITION: {
       for (size_t i = 0; i < buf.at(0).size(); i++)
         writes.push_back(

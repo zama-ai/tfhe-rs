@@ -39,6 +39,8 @@ namespace {
 
 // outputFlag (integer/integer.h), kept here so this tool needs no CUDA header.
 enum { FLAG_NONE = 0, FLAG_OVERFLOW = 1, FLAG_CARRY = 2 };
+// SHIFT_OR_ROTATE_TYPE (integer/integer.h), same reason.
+enum { LEFT_SHIFT = 0, RIGHT_SHIFT = 1 };
 
 /// add_and_propagate_single_carry, op args {requested_flag, uses_carry,
 /// num_blocks}; inputs {lhs, rhs[, carry_in]}; outputs {lhs[, carry_out]}.
@@ -73,10 +75,46 @@ void reference_add_and_propagate(OpInfo const &op, Values const &in,
     out[1].assign(1, carry_into_top != carry ? 1u : 0u);
 }
 
+/// logical_scalar_shift, op args {shift_type, shift, num_blocks}; inputs {in};
+/// outputs {in}. Zero-fills vacated positions on either side (no sign
+/// extension): the logical shift is bitwise-identical for unsigned shifts and
+/// for the signed left shift.
+void reference_logical_scalar_shift(OpInfo const &op, Values const &in,
+                                    Values &out) {
+  uint64_t msg = op.space.message_modulus;
+  uint64_t shift_type = op.args.at(0), shift = op.args.at(1);
+  uint64_t bits_per_block = 0;
+  while ((uint64_t(1) << (bits_per_block + 1)) <= msg)
+    bits_per_block++;
+
+  auto const &a = in.at(0);
+  out.resize(1);
+  auto &dst = out[0];
+  dst.assign(a.size(), 0);
+  uint64_t total_bits = bits_per_block * a.size();
+  if (shift >= total_bits)
+    return;
+  uint64_t block_mask = msg - 1;
+  // Reassemble, shift as one integer value, split back into blocks. The trace
+  // sweep caps num_blocks * bits_per_block at 64 so a single u64 suffices.
+  uint64_t v = 0;
+  for (size_t i = 0; i < a.size(); i++)
+    v |= (a[i] & block_mask) << (i * bits_per_block);
+  uint64_t full_mask =
+      total_bits == 64 ? ~uint64_t(0) : (uint64_t(1) << total_bits) - 1;
+  if (shift_type == LEFT_SHIFT)
+    v = (v << shift) & full_mask;
+  else // RIGHT_SHIFT
+    v = v >> shift;
+  for (size_t i = 0; i < a.size(); i++)
+    dst[i] = (v >> (i * bits_per_block)) & block_mask;
+}
+
 /// Writes the expected outputs of the op on `in` into `out`.
 using Reference = void (*)(OpInfo const &, Values const &, Values &);
 const std::map<std::string, Reference> kReferences = {
     {"add_and_propagate_single_carry", reference_add_and_propagate},
+    {"logical_scalar_shift", reference_logical_scalar_shift},
 };
 
 // ---------------------------------------------------------------------------

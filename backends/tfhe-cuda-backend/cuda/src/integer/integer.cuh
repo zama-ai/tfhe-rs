@@ -287,6 +287,8 @@ host_radix_blocks_rotate_right(CudaStreams streams, CudaRadixCiphertextFFI *dst,
   array_rotate_right(dst->degrees, src->degrees, rotations, num_blocks);
   array_rotate_right(dst->noise_levels, src->noise_levels, rotations,
                      num_blocks);
+  VERIFICATION_TRACE_HOOK(verification::record_blocks_rotate<Torus>(
+      __func__, true, dst, src, rotations, num_blocks));
 }
 
 // rotate radix ciphertext left with specific value
@@ -319,6 +321,8 @@ host_radix_blocks_rotate_left(CudaStreams streams, CudaRadixCiphertextFFI *dst,
   // Rotate degrees and noise to follow blocks
   array_rotate_left(dst->degrees, src->degrees, value, num_blocks);
   array_rotate_left(dst->noise_levels, src->noise_levels, value, num_blocks);
+  VERIFICATION_TRACE_HOOK(verification::record_blocks_rotate<Torus>(
+      __func__, false, dst, src, value, num_blocks));
 }
 
 /// @brief Reverses the order of the blocks of a radix ciphertext in place.
