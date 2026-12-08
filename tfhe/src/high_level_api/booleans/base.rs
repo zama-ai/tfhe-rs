@@ -2505,6 +2505,25 @@ impl ReRandomize for FheBool {
     }
 }
 
+/// GPU memory of `if_then_else` with `condition` and branches already on the GPU of `cuda_key`
+#[cfg(feature = "gpu")]
+fn if_then_else_size_on_gpu<T: CudaIntegerRadixCiphertext>(
+    cuda_key: &crate::high_level_api::CudaServerKey,
+    condition: &FheBool,
+    ct_then: &T,
+    ct_else: &T,
+) -> u64 {
+    let streams = &cuda_key.streams;
+    // if_then_else wraps a GPU copy of the condition block in a CudaBooleanBlock; the estimate
+    // counts it instead of making one
+    let condition = condition.ciphertext.on_gpu(streams);
+    cuda_key.key.key.get_ciphertext_size_on_gpu(&*condition)
+        + cuda_key
+            .key
+            .key
+            .get_if_then_else_size_on_gpu_from_branches(ct_then, ct_else, streams)
+}
+
 #[cfg(feature = "gpu")]
 impl<Id> IfThenElseSizeOnGpu<FheUint<Id>> for FheBool
 where
@@ -2514,15 +2533,12 @@ where
         global_state::with_internal_keys(|key| {
             if let InternalServerKey::Cuda(cuda_key) = key {
                 let streams = &cuda_key.streams;
-                // if_then_else wraps a GPU copy of the condition block in a CudaBooleanBlock;
-                // the estimate counts it instead of making one
-                let condition = self.ciphertext.on_gpu(streams);
-                cuda_key.key.key.get_ciphertext_size_on_gpu(&*condition)
-                    + cuda_key.key.key.get_if_then_else_size_on_gpu_from_branches(
-                        &*ct_then.ciphertext.on_gpu(streams),
-                        &*ct_else.ciphertext.on_gpu(streams),
-                        streams,
-                    )
+                if_then_else_size_on_gpu(
+                    cuda_key,
+                    self,
+                    &*ct_then.ciphertext.on_gpu(streams),
+                    &*ct_else.ciphertext.on_gpu(streams),
+                )
             } else {
                 0
             }
@@ -2539,15 +2555,12 @@ where
         global_state::with_internal_keys(|key| {
             if let InternalServerKey::Cuda(cuda_key) = key {
                 let streams = &cuda_key.streams;
-                // if_then_else wraps a GPU copy of the condition block in a CudaBooleanBlock;
-                // the estimate counts it instead of making one
-                let condition = self.ciphertext.on_gpu(streams);
-                cuda_key.key.key.get_ciphertext_size_on_gpu(&*condition)
-                    + cuda_key.key.key.get_if_then_else_size_on_gpu_from_branches(
-                        &*ct_then.ciphertext.on_gpu(streams),
-                        &*ct_else.ciphertext.on_gpu(streams),
-                        streams,
-                    )
+                if_then_else_size_on_gpu(
+                    cuda_key,
+                    self,
+                    &*ct_then.ciphertext.on_gpu(streams),
+                    &*ct_else.ciphertext.on_gpu(streams),
+                )
             } else {
                 0
             }
