@@ -7,7 +7,6 @@ use serde_json::{json, Value};
 const NAME: &str = "some_check";
 const LAYER: &str = "shortint";
 const PARAM_NAME: &str = "TEST_META_PARAM";
-const NO_BOUNDS_REASON: &str = "Unable to compute bounds, 0 fails measured";
 
 fn output(
     kind: TestKind,
@@ -189,14 +188,14 @@ fn test_pfail_with_zero_fails_ci_run_filter() {
             "fails": { "measured": "0", "expected": "15" },
             "pfail_with_test_precision": {
                 "value": { "measured": "0", "expected": 1.5e-5.to_string() },
-                "confidence_interval": { "reason": NO_BOUNDS_REASON },
+                "confidence_interval": null,
             },
             "equivalent_pfail_with_original_precision": {
                 "value": {
                     "measured": { "raw": "0", "log2": "-inf" },
                     "expected": pow2_json(-128),
                 },
-                "confidence_interval": { "reason": NO_BOUNDS_REASON },
+                "confidence_interval": null,
             },
         }),
     );

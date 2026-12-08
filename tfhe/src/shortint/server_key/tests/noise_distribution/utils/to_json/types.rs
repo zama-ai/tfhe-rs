@@ -5,8 +5,6 @@ use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 use std::fmt::Display;
 
-const NO_BOUNDS_REASON: &str = "Unable to compute bounds, 0 fails measured";
-
 fn as_string<T: Display, S: Serializer>(value: &T, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.collect_str(value)
 }
@@ -105,25 +103,14 @@ impl Interval {
 }
 
 #[derive(Serialize, Clone)]
-struct NoBounds {
-    reason: &'static str,
-}
-
-#[derive(Serialize, Clone)]
-#[serde(untagged)]
-enum ConfidenceInterval {
-    Bounded(Interval),
-    NoBounds(NoBounds),
-}
-
-#[derive(Serialize, Clone)]
 pub struct BoundedMeasurement {
     value: Measurement,
-    confidence_interval: ConfidenceInterval,
+    /// `None` when no bounds could be computed, e.g. a pfail with no fail measured.
+    confidence_interval: Option<Interval>,
 }
 
 impl BoundedMeasurement {
-    /// `bounds` is `(lower, upper)`, or `None` when no fail was measured.
+    /// `bounds` is `(lower, upper)`, or `None` when they cannot be computed.
     #[track_caller]
     pub fn new(measured: f64, expected: f64, bounds: Option<(f64, f64)>) -> Self {
         Self::build(measured, expected, bounds, false)
@@ -137,14 +124,8 @@ impl BoundedMeasurement {
 
     #[track_caller]
     fn build(measured: f64, expected: f64, bounds: Option<(f64, f64)>, with_log2: bool) -> Self {
-        let confidence_interval = match bounds {
-            Some((lower, upper)) => {
-                ConfidenceInterval::Bounded(Interval::new(lower, upper, with_log2))
-            }
-            None => ConfidenceInterval::NoBounds(NoBounds {
-                reason: NO_BOUNDS_REASON,
-            }),
-        };
+        let confidence_interval =
+            bounds.map(|(lower, upper)| Interval::new(lower, upper, with_log2));
         Self {
             value: Measurement {
                 measured: Value::new(measured, with_log2),
