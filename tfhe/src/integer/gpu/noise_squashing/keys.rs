@@ -2,7 +2,6 @@ use crate::core_crypto::gpu::CudaStreams;
 
 use crate::core_crypto::prelude::LweCiphertextCount;
 use crate::integer::gpu::ciphertext::boolean_value::CudaBooleanBlock;
-use crate::integer::gpu::ciphertext::info::{CudaBlockInfo, CudaRadixCiphertextInfo};
 use crate::integer::gpu::ciphertext::squashed_noise::{
     CudaSquashedNoiseBooleanBlock, CudaSquashedNoiseRadixCiphertext,
     CudaSquashedNoiseSignedRadixCiphertext,
@@ -49,8 +48,7 @@ impl CudaNoiseSquashingKey {
 
     /// Same as [Self::checked_squash_ciphertext_noise] but each block is squashed alone, where
     /// that one packs the blocks by pairs first. Packing needs empty carries, and the blocks of a
-    /// one time pad mask may hold data in theirs. As on CPU, each output block keeps the degree
-    /// of its input block.
+    /// one time pad mask may hold data in theirs.
     pub(crate) fn checked_squash_ciphertext_noise_without_packing(
         &self,
         ciphertext: &CudaRadixCiphertext,
@@ -92,16 +90,6 @@ impl CudaNoiseSquashingKey {
             false,
             streams,
         );
-
-        // The backend sets the degree of its identity LUT, the largest value of the block
-        for (output, input) in squashed_output
-            .info
-            .blocks
-            .iter_mut()
-            .zip(&ciphertext.info.blocks)
-        {
-            output.degree = input.degree;
-        }
 
         Ok(squashed_output)
     }
@@ -149,24 +137,7 @@ impl CudaNoiseSquashingKey {
 
         src_server_key.apply_noise_squashing(&mut squashed_output, ciphertext, self, true, streams);
 
-        let mut new_block_info = Vec::<CudaBlockInfo>::with_capacity(packed_size);
-        for (i, block) in squashed_output.info.blocks.iter().enumerate() {
-            let block_info = squashed_output.info.blocks[i];
-            new_block_info.push(CudaBlockInfo {
-                degree: block.degree,
-                message_modulus: block_info.message_modulus,
-                carry_modulus: block_info.carry_modulus,
-                atomic_pattern: block_info.atomic_pattern,
-                noise_level: block_info.noise_level,
-            });
-        }
-        CudaSquashedNoiseRadixCiphertext {
-            packed_d_blocks: squashed_output.packed_d_blocks,
-            info: CudaRadixCiphertextInfo {
-                blocks: new_block_info,
-            },
-            original_block_count,
-        }
+        squashed_output
     }
 
     /// Returns the GPU memory (in bytes) that squashing the noise of a radix ciphertext of

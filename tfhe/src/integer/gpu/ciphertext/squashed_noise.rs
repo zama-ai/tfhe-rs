@@ -6,16 +6,17 @@ use crate::core_crypto::prelude::{
 use crate::integer::ciphertext::{
     SquashedNoiseBooleanBlock, SquashedNoiseRadixCiphertext, SquashedNoiseSignedRadixCiphertext,
 };
-use crate::integer::gpu::ciphertext::info::{CudaBlockInfo, CudaRadixCiphertextInfo};
-use crate::shortint::ciphertext::{Degree, MaxDegree, NoiseLevel, SquashedNoiseCiphertext};
+use crate::shortint::ciphertext::SquashedNoiseCiphertext;
 use crate::shortint::parameters::CoreCiphertextModulus;
-use crate::shortint::{AtomicPatternKind, CarryModulus, MessageModulus, PBSOrder};
+use crate::shortint::{CarryModulus, MessageModulus};
 use crate::GpuIndex;
-use itertools::Itertools;
 
+/// No computation is done on squashed noise ciphertexts, so their blocks track no degree nor noise
+/// level, only the moduli needed to decode them, which all the blocks share
 pub struct CudaSquashedNoiseRadixCiphertext {
     pub packed_d_blocks: CudaLweCiphertextList<u128>,
-    pub info: CudaRadixCiphertextInfo,
+    pub message_modulus: MessageModulus,
+    pub carry_modulus: CarryModulus,
     pub original_block_count: usize,
 }
 
@@ -31,12 +32,6 @@ pub struct CudaSquashedNoiseBooleanBlock {
     pub ciphertext: CudaSquashedNoiseRadixCiphertext,
 }
 
-/// CPU squashed noise ciphertexts do not track their degree, the GPU block info is filled with
-/// the largest one
-fn max_degree(ct: &SquashedNoiseCiphertext) -> Degree {
-    Degree::new(MaxDegree::from_msg_carry_modulus(ct.message_modulus(), ct.carry_modulus()).get())
-}
-
 impl CudaSquashedNoiseRadixCiphertext {
     pub(crate) fn new_zero(
         lwe_size: LweSize,
@@ -47,17 +42,6 @@ impl CudaSquashedNoiseRadixCiphertext {
         original_block_count: usize,
         streams: &CudaStreams,
     ) -> Self {
-        let mut blocks_info = Vec::with_capacity(lwe_ciphertext_count.0);
-
-        for _ in 0..lwe_ciphertext_count.0 {
-            blocks_info.push(CudaBlockInfo {
-                degree: Degree::new(0u64),
-                message_modulus,
-                carry_modulus,
-                atomic_pattern: AtomicPatternKind::Standard(PBSOrder::KeyswitchBootstrap),
-                noise_level: NoiseLevel::ZERO,
-            });
-        }
         Self {
             packed_d_blocks: CudaLweCiphertextList::<u128>::new(
                 lwe_size.to_lwe_dimension(),
@@ -65,9 +49,8 @@ impl CudaSquashedNoiseRadixCiphertext {
                 ciphertext_modulus,
                 streams,
             ),
-            info: CudaRadixCiphertextInfo {
-                blocks: blocks_info,
-            },
+            message_modulus,
+            carry_modulus,
             original_block_count,
         }
     }
@@ -75,7 +58,8 @@ impl CudaSquashedNoiseRadixCiphertext {
     pub fn duplicate(&self, streams: &CudaStreams) -> Self {
         Self {
             packed_d_blocks: self.packed_d_blocks.duplicate(streams),
-            info: self.info.duplicate(),
+            message_modulus: self.message_modulus,
+            carry_modulus: self.carry_modulus,
             original_block_count: self.original_block_count,
         }
     }
@@ -93,14 +77,12 @@ impl CudaSquashedNoiseRadixCiphertext {
         lwe_ct_list_cpu
             .as_ref()
             .chunks(lwe_size.0)
-            .enumerate()
-            .for_each(|(i, block)| {
+            .for_each(|block| {
                 let block = LweCiphertextOwned::from_container(block.to_vec(), ct_modulus);
-                let info = self.info.blocks[i];
                 packed_blocks.push(SquashedNoiseCiphertext::new(
                     block,
-                    info.message_modulus,
-                    info.carry_modulus,
+                    self.message_modulus,
+                    self.carry_modulus,
                 ));
             });
         SquashedNoiseRadixCiphertext {
@@ -109,6 +91,7 @@ impl CudaSquashedNoiseRadixCiphertext {
         }
     }
 
+    /// The blocks are expected to share their moduli, the ones of the first block are kept
     pub(crate) fn from_cpu_blocks(
         blocks: &[SquashedNoiseCiphertext],
         streams: &CudaStreams,
@@ -132,25 +115,13 @@ impl CudaSquashedNoiseRadixCiphertext {
         );
         let packed_d_blocks = CudaLweCiphertextList::from_lwe_ciphertext_list(&h_ct, streams);
 
-        let info = CudaRadixCiphertextInfo {
-            blocks: blocks
-                .iter()
-                .map(|block| CudaBlockInfo {
-                    degree: max_degree(block),
-                    message_modulus: block.message_modulus(),
-                    carry_modulus: block.carry_modulus(),
-                    atomic_pattern: AtomicPatternKind::Standard(PBSOrder::KeyswitchBootstrap),
-                    noise_level: NoiseLevel::NOMINAL,
-                })
-                .collect(),
-        };
-
-        let original_block_count = blocks.len();
+        let first_block = blocks.first().unwrap();
 
         Self {
             packed_d_blocks,
-            info,
-            original_block_count,
+            message_modulus: first_block.message_modulus(),
+            carry_modulus: first_block.carry_modulus(),
+            original_block_count: blocks.len(),
         }
     }
 
@@ -163,15 +134,8 @@ impl CudaSquashedNoiseRadixCiphertext {
                 ct.lwe_ciphertext(),
                 streams,
             ),
-            info: CudaRadixCiphertextInfo {
-                blocks: vec![CudaBlockInfo {
-                    degree: max_degree(ct),
-                    message_modulus: ct.message_modulus(),
-                    carry_modulus: ct.carry_modulus(),
-                    atomic_pattern: AtomicPatternKind::Standard(PBSOrder::KeyswitchBootstrap),
-                    noise_level: NoiseLevel::NOMINAL,
-                }],
-            },
+            message_modulus: ct.message_modulus(),
+            carry_modulus: ct.carry_modulus(),
             original_block_count: 1,
         }
     }
@@ -180,47 +144,12 @@ impl CudaSquashedNoiseRadixCiphertext {
         ct: &SquashedNoiseRadixCiphertext,
         streams: &CudaStreams,
     ) -> Self {
-        let lwe_size = ct
-            .packed_blocks
-            .first()
-            .unwrap()
-            .lwe_ciphertext()
-            .lwe_size();
-        let ciphertext_modulus = ct
-            .packed_blocks
-            .first()
-            .unwrap()
-            .lwe_ciphertext()
-            .ciphertext_modulus();
-
-        let vec_lwe = ct
-            .packed_blocks
-            .iter()
-            .flat_map(|ct| ct.lwe_ciphertext().clone().into_container())
-            .collect_vec();
-        let lwe_list = LweCiphertextList::from_container(vec_lwe, lwe_size, ciphertext_modulus);
-        let packed_d_blocks = CudaLweCiphertextList::from_lwe_ciphertext_list(&lwe_list, streams);
-
-        let info = CudaRadixCiphertextInfo {
-            blocks: ct
-                .packed_blocks
-                .iter()
-                .map(|ct| CudaBlockInfo {
-                    degree: max_degree(ct),
-                    message_modulus: ct.message_modulus(),
-                    carry_modulus: ct.carry_modulus(),
-                    atomic_pattern: AtomicPatternKind::KeySwitch32,
-                    noise_level: NoiseLevel::NOMINAL,
-                })
-                .collect_vec(),
-        };
-
-        let original_block_count = ct.original_block_count;
-
+        let blocks = Self::from_cpu_blocks(&ct.packed_blocks, streams);
         Self {
-            packed_d_blocks,
-            info,
-            original_block_count,
+            packed_d_blocks: blocks.packed_d_blocks,
+            message_modulus: blocks.message_modulus,
+            carry_modulus: blocks.carry_modulus,
+            original_block_count: ct.original_block_count,
         }
     }
 
@@ -247,48 +176,13 @@ impl CudaSquashedNoiseSignedRadixCiphertext {
         ct: &SquashedNoiseSignedRadixCiphertext,
         streams: &CudaStreams,
     ) -> Self {
-        let lwe_size = ct
-            .packed_blocks
-            .first()
-            .unwrap()
-            .lwe_ciphertext()
-            .lwe_size();
-        let ciphertext_modulus = ct
-            .packed_blocks
-            .first()
-            .unwrap()
-            .lwe_ciphertext()
-            .ciphertext_modulus();
-
-        let vec_lwe = ct
-            .packed_blocks
-            .iter()
-            .flat_map(|ct| ct.lwe_ciphertext().clone().into_container())
-            .collect_vec();
-        let lwe_list = LweCiphertextList::from_container(vec_lwe, lwe_size, ciphertext_modulus);
-        let packed_d_blocks = CudaLweCiphertextList::from_lwe_ciphertext_list(&lwe_list, streams);
-
-        let info = CudaRadixCiphertextInfo {
-            blocks: ct
-                .packed_blocks
-                .iter()
-                .map(|ct| CudaBlockInfo {
-                    degree: max_degree(ct),
-                    message_modulus: ct.message_modulus(),
-                    carry_modulus: ct.carry_modulus(),
-                    atomic_pattern: AtomicPatternKind::KeySwitch32,
-                    noise_level: NoiseLevel::NOMINAL,
-                })
-                .collect_vec(),
-        };
-
-        let original_block_count = ct.original_block_count;
-
+        let blocks = CudaSquashedNoiseRadixCiphertext::from_cpu_blocks(&ct.packed_blocks, streams);
         Self {
             ciphertext: CudaSquashedNoiseRadixCiphertext {
-                packed_d_blocks,
-                info,
-                original_block_count,
+                packed_d_blocks: blocks.packed_d_blocks,
+                message_modulus: blocks.message_modulus,
+                carry_modulus: blocks.carry_modulus,
+                original_block_count: ct.original_block_count,
             },
         }
     }
