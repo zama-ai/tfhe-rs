@@ -70,11 +70,13 @@ where
             ms_input_variance: param_ms_input_variance,
         } = modulus_switch_noise_reduction_params;
 
+        let expected_lwe_size = lwe_dimension.to_lwe_size();
+
         ms_bound == param_ms_bound
             && ms_r_sigma_factor == param_ms_r_sigma_factor
             && ms_input_variance == param_ms_input_variance
+            && modulus_switch_zeros.lwe_size() == expected_lwe_size
             && modulus_switch_zeros.entity_count() == param_modulus_switch_zeros_count.0
-            && modulus_switch_zeros.lwe_size().to_lwe_dimension() == *lwe_dimension
     }
 }
 
@@ -156,11 +158,13 @@ where
             ms_input_variance: param_ms_input_variance,
         } = modulus_switch_noise_reduction_params;
 
+        let expected_lwe_size = lwe_dimension.to_lwe_size();
+
         ms_bound == param_ms_bound
             && ms_r_sigma_factor == param_ms_r_sigma_factor
             && ms_input_variance == param_ms_input_variance
+            && modulus_switch_zeros.lwe_size() == expected_lwe_size
             && modulus_switch_zeros.entity_count() == param_modulus_switch_zeros_count.0
-            && modulus_switch_zeros.lwe_size().to_lwe_dimension() == *lwe_dimension
     }
 }
 
@@ -429,5 +433,47 @@ impl<
             after_mod_switch,
             side_resources,
         );
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::core_crypto::prelude::{LweCiphertextCount, LweSize};
+
+    #[test]
+    fn test_non_conformant_key_zero_lwe_size() {
+        let modulus_switch_noise_reduction_params = ModulusSwitchNoiseReductionParams {
+            modulus_switch_zeros_count: LweCiphertextCount(0),
+            ms_bound: NoiseEstimationMeasureBound(1.0),
+            ms_r_sigma_factor: RSigmaFactor(1.0),
+            ms_input_variance: Variance(1e-10),
+        };
+        let params = ModulusSwitchNoiseReductionKeyConformanceParams {
+            modulus_switch_noise_reduction_params,
+            lwe_dimension: LweDimension(9),
+        };
+
+        let zeros = LweCiphertextListOwned::new(
+            0u64,
+            LweSize(10),
+            LweCiphertextCount(0),
+            CoreCiphertextModulus::new_native(),
+        );
+
+        // The constructor rejects a lwe size of 0, so the list is modified after creation
+        let mut json = serde_json::to_value(&zeros).unwrap();
+        json["lwe_size"] = serde_json::json!(0usize);
+        let modulus_switch_zeros: LweCiphertextListOwned<u64> =
+            serde_json::from_value(json).unwrap();
+
+        let key = ModulusSwitchNoiseReductionKey {
+            modulus_switch_zeros,
+            ms_bound: modulus_switch_noise_reduction_params.ms_bound,
+            ms_r_sigma_factor: modulus_switch_noise_reduction_params.ms_r_sigma_factor,
+            ms_input_variance: modulus_switch_noise_reduction_params.ms_input_variance,
+        };
+
+        assert!(!key.is_conformant(&params));
     }
 }

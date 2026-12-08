@@ -256,7 +256,7 @@ where
             ct_modulus,
         } = lwe_ct_parameters;
 
-        if !data.container_len().is_multiple_of(lwe_size.0) {
+        if *lwe_size != lwe_dim.to_lwe_size() || !data.container_len().is_multiple_of(lwe_size.0) {
             return false;
         }
 
@@ -264,7 +264,6 @@ where
 
         lwe_ciphertext_count_constraint.is_valid(lwe_ciphertext_count.0)
             && check_encrypted_content_respects_mod(data, *ct_modulus)
-            && *lwe_size == lwe_dim.to_lwe_size()
             && ciphertext_modulus == ct_modulus
     }
 }
@@ -452,6 +451,23 @@ mod test {
             lwe_ciphertext_count_constraint: ListSizeConstraint::exact_size(
                 list.lwe_ciphertext_count().0,
             ),
+            ct_modulus: modulus,
+        };
+
+        assert!(!list.is_conformant(&params));
+    }
+
+    #[test]
+    fn test_non_conformant_list_zero_lwe_size() {
+        let modulus = CiphertextModulus::new_native();
+
+        // An empty container is a multiple of any lwe size, including 0
+        let mut list = LweCiphertextList::new(0u64, LweSize(10), LweCiphertextCount(0), modulus);
+        list.lwe_size = LweSize(0);
+
+        let params = LweCiphertextListConformanceParams {
+            lwe_dim: LweDimension(9),
+            lwe_ciphertext_count_constraint: ListSizeConstraint::exact_size(0),
             ct_modulus: modulus,
         };
 
