@@ -1,6 +1,8 @@
 use crate::integer::keycache::KEY_CACHE;
 use crate::integer::ServerKey as IntegerServerKey;
-use crate::shortint::parameters::{TestParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128};
+use crate::shortint::parameters::{
+    AtomicPatternParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+};
 use crate::strings::ciphertext::{ClearString, FheString, GenericPattern};
 use crate::strings::client_key::ClientKey;
 use crate::strings::server_key::ServerKey;
@@ -23,7 +25,7 @@ fn to_lower_upper_case_test_parameterized() {
 #[allow(clippy::needless_pass_by_value)]
 fn to_lower_upper_case_test<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     #[allow(clippy::type_complexity)]
     let ops: [(
@@ -46,7 +48,7 @@ fn to_lower_upper_case_test_impl<P>(
     to_lower_upper_case_op: impl Fn(&ServerKey<&IntegerServerKey>, &FheString) -> FheString,
     clear_function: for<'a> fn(&'a str) -> String,
 ) where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sk = ServerKey::new(&sks);
@@ -89,7 +91,7 @@ fn eq_ignore_case_test_parameterized() {
 #[allow(clippy::needless_pass_by_value)]
 fn eq_ignore_case_test<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sk = ServerKey::new(&sks);

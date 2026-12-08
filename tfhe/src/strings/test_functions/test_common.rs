@@ -1,6 +1,8 @@
 use crate::integer::keycache::KEY_CACHE;
 use crate::integer::{BooleanBlock, ServerKey as IntegerServerKey};
-use crate::shortint::parameters::{TestParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128};
+use crate::shortint::parameters::{
+    AtomicPatternParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+};
 use crate::strings::ciphertext::{ClearString, FheString, GenericPattern, GenericPatternRef};
 use crate::strings::client_key::ClientKey;
 use crate::strings::server_key::{FheStringIsEmpty, FheStringLen, ServerKey};
@@ -12,7 +14,7 @@ fn test_encrypt_decrypt_parameterized() {
 
 fn test_encrypt_decrypt<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, _sks) = KEY_CACHE.get_from_params(param);
 
@@ -37,7 +39,7 @@ fn is_empty_test_parameterized() {
 #[allow(clippy::needless_pass_by_value)]
 fn is_empty_test<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sk = ServerKey::new(&sks);
@@ -90,7 +92,7 @@ fn len_test_parameterized() {
 #[allow(clippy::needless_pass_by_value)]
 fn len_test<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sk = ServerKey::new(&sks);
@@ -153,7 +155,7 @@ fn strip_test_parameterized() {
 #[allow(clippy::needless_pass_by_value)]
 fn strip_test<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     #[allow(clippy::type_complexity)]
     let ops: [(
@@ -190,7 +192,7 @@ fn strip_test_impl<P>(
     ) -> (FheString, BooleanBlock),
     clear_function: for<'a> fn(&'a str, &'a str) -> Option<&'a str>,
 ) where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sk = ServerKey::new(&sks);
@@ -257,7 +259,7 @@ fn comp_test_parameterized() {
 #[allow(clippy::needless_pass_by_value)]
 fn comp_test<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     #[allow(clippy::type_complexity)]
     let ops: [(
@@ -284,7 +286,7 @@ fn comp_test_impl<P>(
     comp_op: impl Fn(&ServerKey<&IntegerServerKey>, &FheString, GenericPatternRef<'_>) -> BooleanBlock,
     clear_function: fn(&str, &str) -> bool,
 ) where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sk = ServerKey::new(&sks);

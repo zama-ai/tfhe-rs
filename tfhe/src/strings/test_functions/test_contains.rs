@@ -1,6 +1,8 @@
 use crate::integer::keycache::KEY_CACHE;
 use crate::integer::{BooleanBlock, ServerKey as IntegerServerKey};
-use crate::shortint::parameters::{TestParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128};
+use crate::shortint::parameters::{
+    AtomicPatternParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+};
 use crate::strings::ciphertext::{ClearString, FheString, GenericPattern, GenericPatternRef};
 use crate::strings::client_key::ClientKey;
 use crate::strings::server_key::ServerKey;
@@ -13,7 +15,7 @@ fn contains_test_parameterized() {
 #[allow(clippy::needless_pass_by_value)]
 fn contains_test<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     #[allow(clippy::type_complexity)]
     let ops: [(
@@ -50,7 +52,7 @@ fn contains_test_impl<P>(
     ) -> BooleanBlock,
     clear_function: for<'a> fn(&'a str, &'a str) -> bool,
 ) where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sk = ServerKey::new(&sks);

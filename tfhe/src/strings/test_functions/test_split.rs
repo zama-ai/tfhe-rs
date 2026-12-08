@@ -1,6 +1,8 @@
 use crate::integer::keycache::KEY_CACHE;
 use crate::integer::{BooleanBlock, ServerKey as IntegerServerKey};
-use crate::shortint::parameters::{TestParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128};
+use crate::shortint::parameters::{
+    AtomicPatternParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+};
 use crate::strings::ciphertext::{
     ClearString, FheString, GenericPattern, GenericPatternRef, UIntArg,
 };
@@ -40,7 +42,7 @@ fn split_once_test_parameterized() {
 #[allow(clippy::needless_pass_by_value)]
 fn split_once_test<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     #[allow(clippy::type_complexity)]
     let ops: [(
@@ -77,7 +79,7 @@ fn split_once_test_impl<P>(
     ) -> (FheString, FheString, BooleanBlock),
     clear_function: for<'a> fn(&'a str, &'a str) -> Option<(&'a str, &'a str)>,
 ) where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sk = ServerKey::new(&sks);
@@ -148,7 +150,7 @@ fn split_test_parameterized() {
 #[allow(clippy::needless_pass_by_value)]
 fn split_test<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     #[allow(clippy::type_complexity)]
     let ops: [(
@@ -197,7 +199,7 @@ fn split_test_impl<P>(
     ) -> Box<dyn for<'b> FheStringIterator<&'b IntegerServerKey>>,
     clear_function: for<'a> fn(&'a str, &'a str) -> Box<dyn Iterator<Item = &'a str> + 'a>,
 ) where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sk = ServerKey::new(&sks);
@@ -276,7 +278,7 @@ fn splitn_test_parameterized() {
 #[allow(clippy::needless_pass_by_value)]
 fn splitn_test<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     #[allow(clippy::type_complexity)]
     let ops: [(
@@ -315,7 +317,7 @@ fn splitn_test_impl<P>(
     ) -> Box<dyn for<'b> FheStringIterator<&'b IntegerServerKey>>,
     clear_function: for<'a> fn(&'a str, &'a str, u16) -> Box<dyn Iterator<Item = &'a str> + 'a>,
 ) where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sk = ServerKey::new(&sks);

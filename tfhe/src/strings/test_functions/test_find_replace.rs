@@ -1,6 +1,8 @@
 use crate::integer::keycache::KEY_CACHE;
 use crate::integer::{BooleanBlock, RadixCiphertext, ServerKey as IntegerServerKey};
-use crate::shortint::parameters::{TestParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128};
+use crate::shortint::parameters::{
+    AtomicPatternParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+};
 use crate::strings::ciphertext::{
     ClearString, FheString, GenericPattern, GenericPatternRef, UIntArg,
 };
@@ -19,7 +21,7 @@ fn find_test_parameterized() {
 #[allow(clippy::needless_pass_by_value)]
 fn find_test<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     #[allow(clippy::type_complexity)]
     let ops: [(
@@ -50,7 +52,7 @@ fn find_test_impl<P>(
     ) -> (RadixCiphertext, BooleanBlock),
     clear_function: for<'a> fn(&'a str, &'a str) -> Option<usize>,
 ) where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sk = ServerKey::new(&sks);
@@ -118,7 +120,7 @@ fn replace_test_parameterized() {
 #[allow(clippy::needless_pass_by_value)]
 fn replace_test<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sk = ServerKey::new(&sks);
@@ -194,7 +196,7 @@ fn replacen_test_parameterized() {
 #[allow(clippy::needless_pass_by_value)]
 fn replacen_test<P>(param: P)
 where
-    P: Into<TestParameters>,
+    P: Into<AtomicPatternParameters>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sk = ServerKey::new(&sks);
