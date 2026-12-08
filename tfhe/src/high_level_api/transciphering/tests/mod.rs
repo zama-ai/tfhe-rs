@@ -353,37 +353,43 @@ fn test_case_one_time_pad_transcipher_from_shared_pad(client_key: &crate::Client
     )
     .unwrap();
 
-    // Out of order, and the same input twice
-    let fhe_c: FheUint8 = fhe_mask.transcipher(&input_c).unwrap();
-    let fhe_a: FheUint16 = fhe_mask.transcipher(&input_a).unwrap();
-    let fhe_b: FheBool = fhe_mask.transcipher(&input_b).unwrap();
-    let fhe_a_again: FheUint16 = fhe_mask.transcipher(&input_a).unwrap();
+    // A deserialized pad stays on the CPU, whatever the device of the server key
+    let cpu_held_mask: OneTimePadFheSecretMask =
+        bincode::deserialize(&bincode::serialize(&fhe_mask).unwrap()).unwrap();
 
-    let fhe_c: u8 = fhe_c.decrypt(client_key);
-    let fhe_a: u16 = fhe_a.decrypt(client_key);
-    let fhe_b: bool = fhe_b.decrypt(client_key);
-    let fhe_a_again: u16 = fhe_a_again.decrypt(client_key);
-    assert_eq!((fhe_a, fhe_b, fhe_c, fhe_a_again), (a, b, c, a));
+    for fhe_mask in [&fhe_mask, &cpu_held_mask] {
+        // Out of order, and the same input twice
+        let fhe_c: FheUint8 = fhe_mask.transcipher(&input_c).unwrap();
+        let fhe_a: FheUint16 = fhe_mask.transcipher(&input_a).unwrap();
+        let fhe_b: FheBool = fhe_mask.transcipher(&input_b).unwrap();
+        let fhe_a_again: FheUint16 = fhe_mask.transcipher(&input_a).unwrap();
 
-    // An input past the end of the pad, or starting inside a pad ciphertext, is refused
-    let past_end = StreamCiphertext::try_new(
-        IntegerStreamCiphertextKind::Unsigned,
-        StreamCipherKind::OneTimePad,
-        32,
-        8,
-        masked[3..4].to_vec(),
-    )
-    .unwrap();
-    assert!(fhe_mask.transcipher::<FheUint8>(&past_end).is_err());
-    let unaligned = StreamCiphertext::try_new(
-        IntegerStreamCiphertextKind::Unsigned,
-        StreamCipherKind::OneTimePad,
-        1,
-        8,
-        masked[3..4].to_vec(),
-    )
-    .unwrap();
-    assert!(fhe_mask.transcipher::<FheUint8>(&unaligned).is_err());
+        let fhe_c: u8 = fhe_c.decrypt(client_key);
+        let fhe_a: u16 = fhe_a.decrypt(client_key);
+        let fhe_b: bool = fhe_b.decrypt(client_key);
+        let fhe_a_again: u16 = fhe_a_again.decrypt(client_key);
+        assert_eq!((fhe_a, fhe_b, fhe_c, fhe_a_again), (a, b, c, a));
+
+        // An input past the end of the pad, or starting inside a pad ciphertext, is refused
+        let past_end = StreamCiphertext::try_new(
+            IntegerStreamCiphertextKind::Unsigned,
+            StreamCipherKind::OneTimePad,
+            32,
+            8,
+            masked[3..4].to_vec(),
+        )
+        .unwrap();
+        assert!(fhe_mask.transcipher::<FheUint8>(&past_end).is_err());
+        let unaligned = StreamCiphertext::try_new(
+            IntegerStreamCiphertextKind::Unsigned,
+            StreamCipherKind::OneTimePad,
+            1,
+            8,
+            masked[3..4].to_vec(),
+        )
+        .unwrap();
+        assert!(fhe_mask.transcipher::<FheUint8>(&unaligned).is_err());
+    }
 
     // The bytes must match the bit count
     assert!(StreamCiphertext::try_new(

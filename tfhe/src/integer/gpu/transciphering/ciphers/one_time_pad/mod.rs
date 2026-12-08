@@ -47,6 +47,7 @@ use crate::integer::gpu::transciphering::{
 use crate::integer::gpu::CudaServerKey;
 use crate::integer::RadixCiphertext;
 use crate::shortint::oprf::OprfSeed;
+use crate::shortint::Ciphertext;
 use crate::transciphering::{
     packed_squashed_layout, CompressedOneTimePadFheSecretMask,
     CompressedSquashedNoiseOneTimePadFheSecretMask, FheKeyStreamError, InsufficientKeystream,
@@ -185,22 +186,14 @@ impl CudaOneTimePadFheSecretMask {
         OneTimePadFheSecretMask::new(blocks, self.layout.clone())
     }
 
-    /// For a mask encrypted by a client or deserialized, both on CPU. The copy to the GPU reads
-    /// the LWE size in the first ciphertext, so the radix of an empty mask comes from sks.
+    /// For a mask encrypted by a client or deserialized, both on CPU
     pub fn from_cpu(
         mask: &OneTimePadFheSecretMask,
         sks: &CudaServerKey,
         streams: &CudaStreams,
     ) -> Self {
-        let secret_mask = if mask.ciphertexts().is_empty() {
-            sks.create_trivial_zero_radix(0, streams)
-        } else {
-            let radix = RadixCiphertext::from(mask.ciphertexts().to_vec());
-            CudaUnsignedRadixCiphertext::from_radix_ciphertext(&radix, streams)
-        };
-
         Self {
-            secret_mask,
+            secret_mask: ciphertexts_to_gpu(mask.ciphertexts().to_vec(), sks, streams),
             layout: mask.layout().clone(),
         }
     }
@@ -392,10 +385,152 @@ impl CudaOneTimePadFheSecretMask {
         )
     }
 
+    pub(crate) fn layout(&self) -> &KeyStreamLayout {
+        &self.layout
+    }
+
+    fn ciphertext_count(&self) -> usize {
+        self.secret_mask.as_ref().d_blocks.lwe_ciphertext_count().0
+    }
+
     /// Number of input bits this mask can encrypt
     fn bit_count(&self) -> u64 {
-        let ct_count = self.secret_mask.as_ref().d_blocks.lwe_ciphertext_count().0;
-        u64::try_from(ct_count).unwrap() * u64::from(self.layout.bits_per_ct().get())
+        u64::try_from(self.ciphertext_count()).unwrap() * u64::from(self.layout.bits_per_ct().get())
+    }
+}
+
+/// Mask or keystream ciphertexts of the CPU, as the blocks of a radix on GPU. The copy to the GPU
+/// reads the LWE size in the first ciphertext, so the radix of an empty list comes from sks.
+fn ciphertexts_to_gpu(
+    ciphertexts: Vec<Ciphertext>,
+    sks: &CudaServerKey,
+    streams: &CudaStreams,
+) -> CudaUnsignedRadixCiphertext {
+    if ciphertexts.is_empty() {
+        sks.create_trivial_zero_radix(0, streams)
+    } else {
+        let radix = RadixCiphertext::from(ciphertexts);
+        CudaUnsignedRadixCiphertext::from_radix_ciphertext(&radix, streams)
+    }
+}
+
+/// Mask a [CudaOneTimePadState] draws its keystream from. Whatever device holds the mask, a draw
+/// brings only the ciphertexts of the keystream to the GPUs of the server key.
+///
+/// ```text
+///   mask held by         a draw of n ciphertexts
+///   -------------------------------------------------------------
+///   the same GPU         copies n ciphertexts on the GPU
+///   another GPU          copies n ciphertexts from GPU to GPU
+///   the CPU              uploads n ciphertexts
+/// ```
+pub trait OneTimePadKeystreamSource {
+    fn layout(&self) -> &KeyStreamLayout;
+
+    /// Number of input bits the mask can encrypt
+    fn bit_count(&self) -> u64;
+
+    /// The n_bits bits of keystream starting at the bit position counter of the mask, on the GPUs
+    /// of streams. An invalid draw gets the same error on every device.
+    fn keystream_at(
+        &self,
+        counter: u64,
+        n_bits: usize,
+        sks: &CudaServerKey,
+        streams: &CudaStreams,
+    ) -> Result<CudaFheKeyStream, FheKeyStreamError>;
+}
+
+impl OneTimePadKeystreamSource for CudaOneTimePadFheSecretMask {
+    fn layout(&self) -> &KeyStreamLayout {
+        self.layout()
+    }
+
+    fn bit_count(&self) -> u64 {
+        self.bit_count()
+    }
+
+    /// A copy of the mask ciphertexts, made by the GPUs of streams. Checked in the CPU order, so
+    /// that an invalid draw gets the CPU error.
+    fn keystream_at(
+        &self,
+        counter: u64,
+        n_bits: usize,
+        sks: &CudaServerKey,
+        streams: &CudaStreams,
+    ) -> Result<CudaFheKeyStream, FheKeyStreamError> {
+        let layout = self.layout.clone();
+        let bits_per_ct = u64::from(layout.bits_per_ct().get());
+        if !counter.is_multiple_of(bits_per_ct) {
+            return Err(FheKeyStreamError::UnalignedCounter);
+        }
+
+        if n_bits == 0 {
+            let empty = sks.create_trivial_zero_radix(0, streams);
+            return CudaFheKeyStream::try_new(empty, layout);
+        }
+
+        let n_bits = u64::try_from(n_bits).unwrap();
+        if self.bit_count().saturating_sub(counter) < n_bits {
+            return Err(InsufficientKeystream.into());
+        }
+
+        // The counter is aligned, so the keystream starts with a whole mask ciphertext
+        let start = usize::try_from(counter / bits_per_ct).unwrap();
+        let n_cts = usize::try_from(n_bits.div_ceil(bits_per_ct)).unwrap();
+        let ct_range = start..start + n_cts;
+
+        let mask = self.secret_mask.as_ref();
+        let keystream = CudaUnsignedRadixCiphertext::new(
+            mask.d_blocks.get(streams, ct_range.clone()),
+            CudaRadixCiphertextInfo {
+                blocks: mask.info.blocks[ct_range].to_vec(),
+            },
+        );
+
+        CudaFheKeyStream::try_new(keystream, layout)
+    }
+}
+
+impl OneTimePadKeystreamSource for OneTimePadFheSecretMask {
+    fn layout(&self) -> &KeyStreamLayout {
+        self.layout()
+    }
+
+    fn bit_count(&self) -> u64 {
+        u64::try_from(self.ciphertexts().len()).unwrap()
+            * u64::from(self.layout().bits_per_ct().get())
+    }
+
+    fn keystream_at(
+        &self,
+        counter: u64,
+        n_bits: usize,
+        sks: &CudaServerKey,
+        streams: &CudaStreams,
+    ) -> Result<CudaFheKeyStream, FheKeyStreamError> {
+        let (ciphertexts, layout) = self.keystream_at(counter, n_bits)?.into_raw_parts();
+        CudaFheKeyStream::try_new(ciphertexts_to_gpu(ciphertexts, sks, streams), layout)
+    }
+}
+
+impl<S: OneTimePadKeystreamSource> OneTimePadKeystreamSource for &S {
+    fn layout(&self) -> &KeyStreamLayout {
+        S::layout(self)
+    }
+
+    fn bit_count(&self) -> u64 {
+        S::bit_count(self)
+    }
+
+    fn keystream_at(
+        &self,
+        counter: u64,
+        n_bits: usize,
+        sks: &CudaServerKey,
+        streams: &CudaStreams,
+    ) -> Result<CudaFheKeyStream, FheKeyStreamError> {
+        S::keystream_at(self, counter, n_bits, sks, streams)
     }
 }
 
@@ -511,17 +646,27 @@ impl CudaSquashedNoiseOneTimePadFheSecretMask {
 
 /// GPU counterpart of [OneTimePadFheState](crate::transciphering::OneTimePadFheState). Drawing
 /// keystream is a copy without PBS, the cost of the one time pad is in apply_keystream.
-pub struct CudaOneTimePadState {
-    secret_mask: CudaOneTimePadFheSecretMask,
+///
+/// M is the mask or a reference to it. A session owns its mask. Inputs encrypted with different
+/// parts of one mask each take a state that borrows it, set at their own position with
+/// [Self::new_at]. The borrowed mask may be on another GPU or on the CPU, see
+/// [OneTimePadKeystreamSource].
+pub struct CudaOneTimePadState<M = CudaOneTimePadFheSecretMask> {
+    secret_mask: M,
     /// In bits. May go past the end of the mask.
     current_counter: u64,
 }
 
-impl CudaOneTimePadState {
-    pub fn new(secret_mask: CudaOneTimePadFheSecretMask) -> Self {
+impl<M: OneTimePadKeystreamSource> CudaOneTimePadState<M> {
+    pub fn new(secret_mask: M) -> Self {
+        Self::new_at(secret_mask, 0)
+    }
+
+    /// State at the bit position counter of the mask, which may be past its end
+    pub fn new_at(secret_mask: M, counter: u64) -> Self {
         Self {
             secret_mask,
-            current_counter: 0,
+            current_counter: counter,
         }
     }
 
@@ -545,61 +690,59 @@ impl CudaOneTimePadState {
         output_layout: &TranscipheringOutputLayout,
         streams: &CudaStreams,
     ) -> Result<u64, TranscipherError> {
-        let layout = &self.secret_mask.layout;
-        let apply_keystream_size =
-            get_apply_keystream_size_on_gpu(sks, layout, input, output_layout, streams)?;
-
-        let bits_per_ct = usize::from(layout.bits_per_ct().get());
-        let keystream_size = sks.get_radix_size_on_gpu(input.n_bits().div_ceil(bits_per_ct));
-
-        Ok(keystream_size + apply_keystream_size)
+        get_one_time_pad_transcipher_size_on_gpu(
+            sks,
+            self.secret_mask.layout(),
+            input,
+            output_layout,
+            streams,
+        )
     }
 }
 
-impl CudaIntegerTranscipherer for CudaOneTimePadState {
+/// GPU memory that transciphering input with a mask of this layout allocates, the mask being on
+/// the GPU already: the copy of the mask ciphertexts, then what apply_keystream allocates. Shared
+/// by the session and the stateless transcipher of the high level API, whose mask may be on the
+/// CPU.
+///
+/// # Errors
+///
+/// Those of [get_apply_keystream_size_on_gpu]
+pub(crate) fn get_one_time_pad_transcipher_size_on_gpu(
+    sks: &CudaServerKey,
+    layout: &KeyStreamLayout,
+    input: &StreamCiphertext,
+    output_layout: &TranscipheringOutputLayout,
+    streams: &CudaStreams,
+) -> Result<u64, TranscipherError> {
+    let apply_keystream_size =
+        get_apply_keystream_size_on_gpu(sks, layout, input, output_layout, streams)?;
+
+    let bits_per_ct = usize::from(layout.bits_per_ct().get());
+    let keystream_size = sks.get_radix_size_on_gpu(input.n_bits().div_ceil(bits_per_ct));
+
+    Ok(keystream_size + apply_keystream_size)
+}
+
+impl<M: OneTimePadKeystreamSource> CudaIntegerTranscipherer for CudaOneTimePadState<M> {
     fn kind(&self) -> StreamCipherKind {
         StreamCipherKind::OneTimePad
     }
 
-    /// Checked in the CPU order, so that an invalid draw gets the CPU error.
     fn next_keystream_bits(
         &mut self,
         sks: &CudaServerKey,
         n_bits: usize,
         streams: &CudaStreams,
     ) -> Result<CudaFheKeyStream, FheKeyStreamError> {
-        let layout = self.secret_mask.layout.clone();
-        let bits_per_ct = u64::from(layout.bits_per_ct().get());
-        if !self.current_counter.is_multiple_of(bits_per_ct) {
-            return Err(FheKeyStreamError::UnalignedCounter);
-        }
+        let keystream =
+            self.secret_mask
+                .keystream_at(self.current_counter, n_bits, sks, streams)?;
 
-        if n_bits == 0 {
-            let empty = sks.create_trivial_zero_radix(0, streams);
-            return CudaFheKeyStream::try_new(empty, layout);
-        }
-
-        let n_bits = u64::try_from(n_bits).unwrap();
-        if self.remaining_bits() < n_bits {
-            return Err(InsufficientKeystream.into());
-        }
-
-        // The counter is aligned, so the keystream starts with a whole mask ciphertext
-        let start = usize::try_from(self.current_counter / bits_per_ct).unwrap();
-        let n_cts = usize::try_from(n_bits.div_ceil(bits_per_ct)).unwrap();
-        let ct_range = start..start + n_cts;
-
-        let mask = self.secret_mask.secret_mask.as_ref();
-        let keystream = CudaUnsignedRadixCiphertext::new(
-            mask.d_blocks.get(streams, ct_range.clone()),
-            CudaRadixCiphertextInfo {
-                blocks: mask.info.blocks[ct_range].to_vec(),
-            },
-        );
-
-        let keystream = CudaFheKeyStream::try_new(keystream, layout)?;
-
-        self.current_counter = self.current_counter.checked_add(n_bits).unwrap();
+        self.current_counter = self
+            .current_counter
+            .checked_add(u64::try_from(n_bits).unwrap())
+            .unwrap();
 
         Ok(keystream)
     }
@@ -616,8 +759,8 @@ impl CudaIntegerTranscipherer for CudaOneTimePadState {
         Ok(())
     }
 
-    /// The mask stays whole on the GPU, so going backward costs nothing and gives the same bits
-    /// again. A counter past the end of the mask is only an error when drawing keystream.
+    /// The mask stays whole on its device, so going backward costs nothing and gives the same
+    /// bits again. A counter past the end of the mask is only an error when drawing keystream.
     fn seek(
         &mut self,
         _sks: &CudaServerKey,

@@ -1119,14 +1119,17 @@ fn test_gpu_squash_noise_and_compression_size_estimates_cover_peak() {
 /// compressions, then a transciphering with it
 #[test]
 fn test_gpu_one_time_pad_size_estimates_cover_peak() {
+    use crate::high_level_api::transciphering::OneTimePadFheSecretMask;
     use crate::integer::gpu::transciphering::ciphers::one_time_pad::{
         CudaOneTimePadFheSecretMask, CudaOneTimePadState,
     };
     use crate::integer::gpu::transciphering::CudaIntegerTranscipherer;
     use crate::shortint::parameters::TranscipheringParameters;
     use crate::transciphering::{
-        KeyStreamLayout, OneTimePadPlainState, StreamCipher, TranscipheringOutputLayout,
+        KeyStreamLayout, OneTimePadPlainSecretMask, OneTimePadPlainState, StreamCipher,
+        TranscipheringOutputLayout,
     };
+    use crate::{Device, HlStreamCipher};
     use std::cell::RefCell;
 
     const MASK_BITS: u64 = 256;
@@ -1276,6 +1279,26 @@ fn test_gpu_one_time_pad_size_estimates_cover_peak() {
                 );
             }
         });
+
+        // The stateless transcipher of the high level API, which brings to the GPU of the server
+        // key only the ciphertexts that encrypt the input, wherever the pad is held
+        let plain_mask =
+            OneTimePadPlainSecretMask::new(vec![0x5a; (MASK_BITS / 8) as usize], MASK_BITS as usize);
+        let mut plain_state = OneTimePadPlainState::new(plain_mask.clone());
+        let input = plain_state.try_encrypt(0x1234_5678u32).unwrap();
+        let gpu_mask = OneTimePadFheSecretMask::try_encrypt(plain_mask, &ck).unwrap();
+        // Deserialized data stays on the CPU
+        let cpu_mask: OneTimePadFheSecretMask =
+            bincode::deserialize(&bincode::serialize(&gpu_mask).unwrap()).unwrap();
+        assert_eq!(gpu_mask.current_device(), Device::CudaGpu);
+        assert_eq!(cpu_mask.current_device(), Device::Cpu);
+        for (pad_location, mask) in [("pad on the GPU", &gpu_mask), ("pad on the CPU", &cpu_mask)] {
+            check(
+                &format!("one time pad stateless transcipher ({params}, {pad_location})"),
+                || mask.get_transcipher_size_on_gpu(&input).unwrap(),
+                || mask.transcipher::<FheUint32>(&input).unwrap(),
+            );
+        }
     }
 
     let failures = FAILURES.lock().unwrap();
