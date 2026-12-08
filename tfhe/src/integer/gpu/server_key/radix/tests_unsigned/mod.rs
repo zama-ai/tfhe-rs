@@ -96,7 +96,11 @@ impl GpuContext {
     /// Context with the GPU server key generated from `cks` on `streams`, shared by the single-
     /// and multi-device executors so that they are set up the same way.
     pub(crate) fn from_client_key(cks: &ClientKey, streams: CudaStreams) -> Self {
-        let sks = CudaServerKey::new(cks, &streams);
+        Self::from_shortint_client_key(cks.as_ref(), streams)
+    }
+
+    fn from_shortint_client_key(cks: &crate::shortint::ClientKey, streams: CudaStreams) -> Self {
+        let sks = CudaServerKey::from_shortint_client_key(cks, &streams);
         streams.synchronize();
         Self {
             streams,

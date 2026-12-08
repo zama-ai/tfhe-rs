@@ -1,16 +1,17 @@
 use crate::core_crypto::gpu::CudaStreams;
 use crate::integer::gpu::ciphertext::CudaUnsignedRadixCiphertext;
 use crate::integer::gpu::server_key::radix::tests_unsigned::{
-    create_gpu_parameterized_test, GpuFunctionExecutor,
+    create_gpu_parameterized_test, GpuContext, GpuFunctionExecutor,
 };
-use crate::integer::gpu::{gen_keys_radix_gpu, CudaServerKey};
+use crate::integer::gpu::CudaServerKey;
 use crate::integer::server_key::radix_parallel::tests_unsigned::test_kreyvium::{
     kreyvium_comparison_test, kreyvium_stateful_comparison_test, kreyvium_test_vector_1_test,
 };
-use crate::integer::{RadixCiphertext, RadixClientKey};
+use crate::integer::RadixCiphertext;
 use crate::shortint::parameters::{
     TestParameters, PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
 };
+use crate::shortint::ClientKey;
 
 create_gpu_parameterized_test!(integer_kreyvium_test_vector_1 {
     PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128
@@ -28,29 +29,46 @@ create_gpu_parameterized_test!(integer_kreyvium_batched_matches_single {
     PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128
 });
 
+pub(crate) fn kreyvium_executor<F>(
+    param: TestParameters,
+    func: F,
+) -> (ClientKey, GpuFunctionExecutor<F>) {
+    let cks = ClientKey::new(param);
+    let context = GpuContext::from_shortint_client_key(&cks, CudaStreams::new_multi_gpu());
+    let executor = GpuFunctionExecutor {
+        func,
+        context: Some(context),
+    };
+    (cks, executor)
+}
+
 fn integer_kreyvium_test_vector_1<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::kreyvium_generate_keystream);
-    kreyvium_test_vector_1_test(param, executor);
+    let (cks, executor) =
+        kreyvium_executor(param.into(), &CudaServerKey::kreyvium_generate_keystream);
+    kreyvium_test_vector_1_test(&cks, executor);
 }
 
 fn integer_kreyvium_comparison<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = GpuFunctionExecutor::new(&CudaServerKey::kreyvium_generate_keystream);
-    kreyvium_comparison_test(param, executor);
+    let (cks, executor) =
+        kreyvium_executor(param.into(), &CudaServerKey::kreyvium_generate_keystream);
+    kreyvium_comparison_test(&cks, executor);
 }
 
 fn integer_kreyvium_stateful_comparison<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor =
-        GpuFunctionExecutor::new((CudaServerKey::kreyvium_init, CudaServerKey::kreyvium_next));
-    kreyvium_stateful_comparison_test(param, executor);
+    let (cks, executor) = kreyvium_executor(
+        param.into(),
+        (CudaServerKey::kreyvium_init, CudaServerKey::kreyvium_next),
+    );
+    kreyvium_stateful_comparison_test(&cks, executor);
 }
 
 fn integer_kreyvium_batched_matches_single<P>(param: P)
@@ -73,7 +91,8 @@ where
 {
     let param = param.into();
     let streams = CudaStreams::new_multi_gpu();
-    let (cks, sks) = gen_keys_radix_gpu(param, 1, &streams);
+    let cks = ClientKey::new(param);
+    let sks = CudaServerKey::from_shortint_client_key(&cks, &streams);
 
     let num_steps = 64;
     let lanes: [([u64; 128], [u64; 128]); 2] = [
@@ -125,21 +144,14 @@ where
 }
 
 pub(crate) fn encrypt_bits(
-    cks: &RadixClientKey,
+    cks: &ClientKey,
     bits: &[u64],
     streams: &CudaStreams,
 ) -> CudaUnsignedRadixCiphertext {
-    let ct = RadixCiphertext::from(
-        bits.iter()
-            .map(|&bit| cks.encrypt_one_block(bit))
-            .collect::<Vec<_>>(),
-    );
+    let ct = RadixCiphertext::from(bits.iter().map(|&bit| cks.encrypt(bit)).collect::<Vec<_>>());
     CudaUnsignedRadixCiphertext::from_radix_ciphertext(&ct, streams)
 }
 
-pub(crate) fn decrypt_bits(cks: &RadixClientKey, ct: &RadixCiphertext) -> Vec<u64> {
-    ct.blocks
-        .iter()
-        .map(|block| cks.decrypt_one_block(block))
-        .collect()
+pub(crate) fn decrypt_bits(cks: &ClientKey, ct: &RadixCiphertext) -> Vec<u64> {
+    ct.blocks.iter().map(|block| cks.decrypt(block)).collect()
 }

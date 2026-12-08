@@ -13,12 +13,12 @@ use crate::integer::gpu::server_key::tests_unsigned::create_gpu_parameterized_te
 use crate::integer::gpu::transciphering::{
     apply_keystream, get_apply_keystream_size_on_gpu, CudaFheKeyStream, CudaIntegerTranscipherer,
 };
-use crate::integer::gpu::{gen_keys_radix_gpu, CudaServerKey};
-use crate::integer::{RadixCiphertext, RadixClientKey, ServerKey};
+use crate::integer::gpu::CudaServerKey;
+use crate::integer::RadixCiphertext;
 use crate::shortint::ciphertext::{Degree, NoiseLevel};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use crate::shortint::MessageModulus;
+use crate::shortint::{ClientKey, MessageModulus, ServerKey};
 use crate::transciphering::{
     apply_keystream as cpu_apply_keystream, FheKeyStream, FheKeyStreamError, KeyStreamLayout,
     OneTimePadPlainSecretMask, OneTimePadPlainState, StreamCipher, StreamCiphertext,
@@ -122,7 +122,7 @@ fn parts_name(parts: &[Part]) -> String {
 
 /// Encrypts the keystream bits with the degree of the layout, as a cipher would produce them
 fn encrypt_keystream(
-    cks: &RadixClientKey,
+    cks: &ClientKey,
     keystream_bits: &[u8],
     stream_layout: KeyStreamLayout,
     ct_count: usize,
@@ -131,11 +131,8 @@ fn encrypt_keystream(
     let bits_per_ct = usize::from(stream_layout.bits_per_ct().get());
     let blocks: Vec<_> = (0..ct_count)
         .map(|i| {
-            let mut ct = cks.as_ref().key.unchecked_encrypt(read_bits(
-                keystream_bits,
-                i * bits_per_ct,
-                bits_per_ct,
-            ));
+            let mut ct =
+                cks.unchecked_encrypt(read_bits(keystream_bits, i * bits_per_ct, bits_per_ct));
             ct.degree = stream_layout.expected_degree();
             ct
         })
@@ -149,7 +146,7 @@ fn encrypt_keystream(
 /// ct are random, as with a real mask.
 fn random_keystream(
     rng: &mut impl Rng,
-    cks: &RadixClientKey,
+    cks: &ClientKey,
     stream_layout: KeyStreamLayout,
     n_bits: usize,
     streams: &CudaStreams,
@@ -172,7 +169,7 @@ fn one_time_pad_encrypt(pad: Vec<u8>, plaintext: &[u8], n_bits: usize) -> Stream
 /// A random plaintext encrypted with a one time pad, and the FHE keystream of this pad
 fn one_time_pad_input(
     rng: &mut impl Rng,
-    cks: &RadixClientKey,
+    cks: &ClientKey,
     stream_layout: KeyStreamLayout,
     n_bits: usize,
     streams: &CudaStreams,
@@ -186,7 +183,7 @@ fn one_time_pad_input(
 
 /// Keys and seeded randomness shared by the cases of a test
 struct ApplyKeystreamFixture {
-    cks: RadixClientKey,
+    cks: ClientKey,
     sks: CudaServerKey,
     cpu_sks: ServerKey,
     streams: CudaStreams,
@@ -197,8 +194,8 @@ struct ApplyKeystreamFixture {
 impl ApplyKeystreamFixture {
     fn new(param: impl Into<TestParameters>) -> Self {
         let streams = CudaStreams::new_multi_gpu();
-        let (cks, sks) = gen_keys_radix_gpu(param.into(), 1, &streams);
-        let cpu_sks = ServerKey::new_radix_server_key(&cks);
+        let (cks, cpu_sks) = crate::shortint::gen_keys(param.into());
+        let sks = CudaServerKey::from_shortint_client_key(&cks, &streams);
         let seed: u64 = rand::thread_rng().gen();
 
         Self {
@@ -264,7 +261,7 @@ impl ApplyKeystreamFixture {
         )
         .unwrap();
         let cpu_output =
-            cpu_apply_keystream(&cpu_sks.key, &cpu_keystream, &input, output_layout).unwrap();
+            cpu_apply_keystream(cpu_sks, &cpu_keystream, &input, output_layout).unwrap();
 
         let mut start = 0;
         let mut expected_blocks = Vec::new();
@@ -279,7 +276,7 @@ impl ApplyKeystreamFixture {
         assert_eq!(output.blocks.len(), expected_blocks.len(), "{ctx}");
         for (i, (ct, (expected, width))) in output.blocks.iter().zip(expected_blocks).enumerate() {
             assert_eq!(
-                cks.as_ref().key.decrypt_message_and_carry(ct),
+                cks.decrypt_message_and_carry(ct),
                 expected,
                 "{ctx}: block {i}"
             );
@@ -294,8 +291,8 @@ impl ApplyKeystreamFixture {
         assert_eq!(output.blocks.len(), cpu_output.len(), "{ctx}");
         for (i, (ct, cpu_ct)) in output.blocks.iter().zip(&cpu_output).enumerate() {
             assert_eq!(
-                cks.as_ref().key.decrypt_message_and_carry(ct),
-                cks.as_ref().key.decrypt_message_and_carry(cpu_ct),
+                cks.decrypt_message_and_carry(ct),
+                cks.decrypt_message_and_carry(cpu_ct),
                 "{ctx}: block {i}"
             );
             assert_eq!(ct.degree, cpu_ct.degree, "{ctx}: block {i}");
@@ -465,7 +462,8 @@ where
     P: Into<TestParameters>,
 {
     let streams = CudaStreams::new_multi_gpu();
-    let (cks, sks) = gen_keys_radix_gpu(param.into(), 1, &streams);
+    let cks = ClientKey::new(param.into());
+    let sks = CudaServerKey::from_shortint_client_key(&cks, &streams);
     let msg_mod = sks.message_modulus;
     let seed: u64 = rand::thread_rng().gen();
     let mut rng = StdRng::seed_from_u64(seed);
@@ -532,7 +530,7 @@ where
     // A keystream layout with more bits per ct than the plaintext space of its cts is rejected
     // when the keystream is built, as on CPU
     let eight_bits = KeyStreamLayout::try_new(nz(8)).unwrap();
-    let mut ct = cks.as_ref().key.unchecked_encrypt(0);
+    let mut ct = cks.unchecked_encrypt(0);
     ct.degree = eight_bits.expected_degree();
     let stream = CudaUnsignedRadixCiphertext::from_radix_ciphertext(
         &RadixCiphertext::from(vec![ct]),
@@ -559,7 +557,7 @@ where
     let (_, input, _) = one_time_pad_input(&mut rng, &cks, single_bit(), 8, &streams);
     let blocks: Vec<_> = (0..8)
         .map(|_| {
-            let mut ct = cks.as_ref().key.unchecked_encrypt(0);
+            let mut ct = cks.unchecked_encrypt(0);
             let lwe_size = LweSize(ct.ct.lwe_size().0 - 1);
             ct.ct = LweCiphertext::new(0, lwe_size, ct.ct.ciphertext_modulus());
             ct.degree = single_bit().expected_degree();
