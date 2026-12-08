@@ -319,6 +319,9 @@ void cuda_memcpy_with_size_tracking_async_gpu_to_gpu(
   if (size == 0 || !gpu_memory_allocated)
     return;
 
+  GPU_ASSERT(dest != src,
+             "Cuda error: gpu-to-gpu memcpy source and destination alias");
+
   int src_gpu_index = validate_device_ptr(src);
   int dest_gpu_index = validate_device_ptr(dest);
   cuda_set_device(gpu_index);

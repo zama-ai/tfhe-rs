@@ -132,9 +132,12 @@ void copy_radix_ciphertext_slice_async(
   in_ptr = &in_ptr[input_start_lwe_index * lwe_size];
   auto num_blocks = input_end_lwe_index - input_start_lwe_index;
 
-  cuda_memcpy_async_gpu_to_gpu(out_ptr, in_ptr,
-                               safe_mul_sizeof<Torus>(num_blocks, lwe_size),
-                               stream, gpu_index);
+  // Skip the memcpy when source and destination slices alias.
+  if (out_ptr != in_ptr) {
+    cuda_memcpy_async_gpu_to_gpu(out_ptr, in_ptr,
+                                 safe_mul_sizeof<Torus>(num_blocks, lwe_size),
+                                 stream, gpu_index);
+  }
   for (uint i = 0; i < num_blocks; i++) {
     output_radix->degrees[i + output_start_lwe_index] =
         input_radix->degrees[i + input_start_lwe_index];
