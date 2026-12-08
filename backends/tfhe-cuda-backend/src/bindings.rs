@@ -3286,6 +3286,9 @@ unsafe extern "C" {
     pub fn cuda_fft16x16x4_is_supported_async(gpu_index: u32) -> bool;
 }
 unsafe extern "C" {
+    pub fn cuda_pbs_64_supports_polynomial_size_async(polynomial_size: u32) -> bool;
+}
+unsafe extern "C" {
     pub fn cuda_convert_lwe_programmable_bootstrap_key_64_async(
         stream: *mut ffi::c_void,
         gpu_index: u32,
