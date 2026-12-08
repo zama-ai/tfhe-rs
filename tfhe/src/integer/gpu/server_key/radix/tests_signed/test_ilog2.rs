@@ -1,11 +1,12 @@
+use super::legacy_default_tests::{
+    legacy_signed_default_checked_ilog2_test, legacy_signed_default_ilog2_test,
+    legacy_signed_default_leading_ones_test, legacy_signed_default_leading_zeros_test,
+    legacy_signed_default_trailing_ones_test, legacy_signed_default_trailing_zeros_test,
+};
 use crate::integer::gpu::server_key::radix::tests_unsigned::{
     create_gpu_parameterized_test, GpuFunctionExecutor,
 };
 use crate::integer::gpu::CudaServerKey;
-use crate::integer::server_key::radix_parallel::tests_signed::test_ilog2::{
-    default_checked_ilog2_test, default_ilog2_test, default_leading_ones_test,
-    default_leading_zeros_test, default_trailing_ones_test, default_trailing_zeros_test,
-};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
 
@@ -21,7 +22,7 @@ where
     P: Into<TestParameters>,
 {
     let executor = GpuFunctionExecutor::new(&CudaServerKey::trailing_zeros);
-    default_trailing_zeros_test(param, executor);
+    legacy_signed_default_trailing_zeros_test(param, executor);
 }
 
 fn integer_signed_default_trailing_ones<P>(param: P)
@@ -29,7 +30,7 @@ where
     P: Into<TestParameters>,
 {
     let executor = GpuFunctionExecutor::new(&CudaServerKey::trailing_ones);
-    default_trailing_ones_test(param, executor);
+    legacy_signed_default_trailing_ones_test(param, executor);
 }
 
 fn integer_signed_default_leading_zeros<P>(param: P)
@@ -37,7 +38,7 @@ where
     P: Into<TestParameters>,
 {
     let executor = GpuFunctionExecutor::new(&CudaServerKey::leading_zeros);
-    default_leading_zeros_test(param, executor);
+    legacy_signed_default_leading_zeros_test(param, executor);
 }
 
 fn integer_signed_default_leading_ones<P>(param: P)
@@ -45,7 +46,7 @@ where
     P: Into<TestParameters>,
 {
     let executor = GpuFunctionExecutor::new(&CudaServerKey::leading_ones);
-    default_leading_ones_test(param, executor);
+    legacy_signed_default_leading_ones_test(param, executor);
 }
 
 fn integer_signed_default_ilog2<P>(param: P)
@@ -53,7 +54,7 @@ where
     P: Into<TestParameters>,
 {
     let executor = GpuFunctionExecutor::new(&CudaServerKey::ilog2);
-    default_ilog2_test(param, executor);
+    legacy_signed_default_ilog2_test(param, executor);
 }
 
 fn integer_signed_default_checked_ilog2<P>(param: P)
@@ -61,5 +62,5 @@ where
     P: Into<TestParameters>,
 {
     let executor = GpuFunctionExecutor::new(&CudaServerKey::checked_ilog2);
-    default_checked_ilog2_test(param, executor);
+    legacy_signed_default_checked_ilog2_test(param, executor);
 }
