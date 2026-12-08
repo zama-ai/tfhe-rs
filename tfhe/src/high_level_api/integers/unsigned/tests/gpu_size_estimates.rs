@@ -1116,7 +1116,7 @@ fn test_gpu_squash_noise_and_compression_size_estimates_cover_peak() {
 }
 
 /// One time pad: the generation of the mask for each layout, its noise squashing and its
-/// compressions, then a transciphering with it
+/// compression, then a transciphering with it, and the decompression
 #[test]
 fn test_gpu_one_time_pad_size_estimates_cover_peak() {
     use crate::high_level_api::transciphering::OneTimePadFheSecretMask;
@@ -1301,6 +1301,13 @@ fn test_gpu_one_time_pad_size_estimates_cover_peak() {
                 || mask.transcipher::<FheUint32>(&input).unwrap(),
             );
         }
+
+        let stored = gpu_mask.compress().unwrap();
+        check(
+            &format!("one time pad high level decompress ({params})"),
+            || stored.get_decompress_size_on_gpu().unwrap(),
+            || stored.decompress().unwrap(),
+        );
     }
 
     let failures = FAILURES.lock().unwrap();
