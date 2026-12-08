@@ -450,3 +450,28 @@ fn test_scalar_validation() {
         "Scalar equal to r should reduce to zero"
     );
 }
+
+#[test]
+fn test_fp_modulus_wrapper_matches_arkworks() {
+    use ark_ff::PrimeField;
+
+    let mut modulus = zk_cuda_backend::Fp::default();
+    // SAFETY: `modulus` is a valid, stack-allocated Fp with repr(C) layout. The FFI function only
+    // writes to it.
+    unsafe { zk_cuda_backend::bindings::fp_modulus_wrapper(&mut modulus) };
+    assert_eq!(modulus.limb, crate::curve_446::Fq::MODULUS.0);
+}
+
+#[test]
+#[should_panic(expected = "bases and scalars must have the same length")]
+fn test_g1_msm_gpu_length_mismatch() {
+    let gen = G1::GENERATOR.normalize();
+    let _ = crate::gpu::g1_msm_gpu(&[gen, gen], &[Zp::ONE], 0);
+}
+
+#[test]
+#[should_panic(expected = "bases and scalars must have the same length")]
+fn test_g2_msm_gpu_length_mismatch() {
+    let gen = G2::GENERATOR.normalize();
+    let _ = crate::gpu::g2_msm_gpu(&[gen, gen], &[Zp::ONE], 0);
+}

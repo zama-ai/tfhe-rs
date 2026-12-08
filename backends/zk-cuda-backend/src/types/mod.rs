@@ -62,6 +62,37 @@ impl Fp {
     pub fn from_bigint(bigint: &[u64; FP_LIMBS]) -> Self {
         Self { limb: *bigint }
     }
+
+    /// Returns true when the value is below the base field modulus p.
+    pub(crate) fn is_reduced(&self) -> bool {
+        // Limbs are little-endian: compare from the most significant limb.
+        self.limb.iter().rev().lt(fp_modulus().limb.iter().rev())
+    }
+}
+
+/// Base field modulus p in normal form, read once from C++.
+pub(crate) fn fp_modulus() -> &'static Fp {
+    static FP_MODULUS: std::sync::OnceLock<Fp> = std::sync::OnceLock::new();
+    FP_MODULUS.get_or_init(|| {
+        let mut modulus = Fp::default();
+        // SAFETY: `modulus` is a valid, stack-allocated Fp with repr(C) layout. The FFI
+        // function only writes to it.
+        unsafe { crate::bindings::fp_modulus_wrapper(&mut modulus) };
+        modulus
+    })
+}
+
+/// Returns an error if `gpu_index` is not below the number of GPUs.
+pub(crate) fn check_gpu_index(gpu_index: u32) -> Result<(), String> {
+    // SAFETY: cuda_get_number_of_gpus has no preconditions.
+    let num_gpus = unsafe { tfhe_cuda_common::cuda_bind::cuda_get_number_of_gpus() };
+    if u32::try_from(num_gpus).is_ok_and(|num_gpus| gpu_index < num_gpus) {
+        Ok(())
+    } else {
+        Err(format!(
+            "GPU MSM: gpu_index {gpu_index} is not below the number of GPUs ({num_gpus})"
+        ))
+    }
 }
 
 /// Convert an Fp value to a decimal string.
@@ -156,6 +187,18 @@ mod tests {
         0x25ed2192b203c1fe,
     ];
 
+    fn g2_generator() -> G2Affine {
+        let x = Fp2 {
+            c0: Fp::new(G2_GENERATOR_X_C0),
+            c1: Fp::new(G2_GENERATOR_X_C1),
+        };
+        let y = Fp2 {
+            c0: Fp::new(G2_GENERATOR_Y_C0),
+            c1: Fp::new(G2_GENERATOR_Y_C1),
+        };
+        G2Affine::new(x, y, false)
+    }
+
     #[test]
     fn g1_infinity_is_at_infinity() {
         assert!(G1Affine::infinity().is_infinity());
@@ -178,13 +221,19 @@ mod tests {
 
     #[test]
     fn g1_msm_empty_returns_infinity() {
-        let result = G1Projective::msm(&[], &[], std::ptr::null_mut(), 0, false).unwrap();
+        let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
+        let result = G1Projective::msm(&[], &[], stream, 0, false);
+        unsafe { tfhe_cuda_common::cuda_bind::cuda_destroy_stream(stream, 0) };
+        let result = result.unwrap();
         assert!(result.to_affine().is_infinity());
     }
 
     #[test]
     fn g2_msm_empty_returns_infinity() {
-        let result = G2Projective::msm(&[], &[], std::ptr::null_mut(), 0, false).unwrap();
+        let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
+        let result = G2Projective::msm(&[], &[], stream, 0, false);
+        unsafe { tfhe_cuda_common::cuda_bind::cuda_destroy_stream(stream, 0) };
+        let result = result.unwrap();
         assert!(result.to_affine().is_infinity());
     }
 
@@ -207,15 +256,7 @@ mod tests {
 
     #[test]
     fn g2_msm_one_times_generator() {
-        let x = Fp2 {
-            c0: Fp::new(G2_GENERATOR_X_C0),
-            c1: Fp::new(G2_GENERATOR_X_C1),
-        };
-        let y = Fp2 {
-            c0: Fp::new(G2_GENERATOR_Y_C0),
-            c1: Fp::new(G2_GENERATOR_Y_C1),
-        };
-        let gen = G2Affine::new(x, y, false);
+        let gen = g2_generator();
         let one = Scalar::from_u64(1);
 
         let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
@@ -226,5 +267,105 @@ mod tests {
         let normalized = result.from_montgomery_normalized();
         let affine_result = G2Affine::new(normalized.X(), normalized.Y(), false);
         assert_eq!(affine_result, gen);
+    }
+
+    #[test]
+    fn fp_is_reduced_limits() {
+        let p = *fp_modulus();
+        let mut p_minus_one = p;
+        p_minus_one.limb[0] -= 1;
+        println!("p = {p:?}");
+        assert!(Fp::default().is_reduced(), "0 must be accepted");
+        assert!(p_minus_one.is_reduced(), "p - 1 must be accepted");
+        assert!(!p.is_reduced(), "p must be rejected");
+    }
+
+    #[test]
+    fn g1_msm_rejects_coordinate_not_below_modulus() {
+        let point = G1Affine::new(*fp_modulus(), Fp::new(G1_GENERATOR_Y), false);
+        let one = Scalar::from_u64(1);
+
+        let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
+        let result = G1Projective::msm(&[point], &[one], stream, 0, false);
+        unsafe { tfhe_cuda_common::cuda_bind::cuda_destroy_stream(stream, 0) };
+
+        let err = result.expect_err("expected an error for x = p");
+        assert!(err.contains("field modulus"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn g2_msm_rejects_coordinate_not_below_modulus() {
+        let gen = g2_generator();
+        let y = Fp2 {
+            c0: gen.y().c0,
+            c1: *fp_modulus(),
+        };
+        let point = G2Affine::new(gen.x(), y, false);
+        let one = Scalar::from_u64(1);
+
+        let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
+        let result = G2Projective::msm(&[point], &[one], stream, 0, false);
+        unsafe { tfhe_cuda_common::cuda_bind::cuda_destroy_stream(stream, 0) };
+
+        let err = result.expect_err("expected an error for y.c1 = p");
+        assert!(err.contains("field modulus"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn msm_rejects_gpu_index_not_below_gpu_count() {
+        let g1_gen = G1Affine::new(Fp::new(G1_GENERATOR_X), Fp::new(G1_GENERATOR_Y), false);
+        let g2_gen = g2_generator();
+        let one = Scalar::from_u64(1);
+        let num_gpus = unsafe { tfhe_cuda_common::cuda_bind::cuda_get_number_of_gpus() };
+        let gpu_index = u32::try_from(num_gpus).unwrap();
+        println!("gpu_index = {gpu_index}");
+
+        let stream = unsafe { tfhe_cuda_common::cuda_bind::cuda_create_stream_ffi(0) };
+        let mut results = Vec::new();
+        // The empty input must also be rejected, although it needs no computation.
+        for num_points in [0, 1] {
+            let g1_points = &[g1_gen][..num_points];
+            let g2_points = &[g2_gen][..num_points];
+            let scalars = &[one][..num_points];
+            let g1_result = G1Projective::msm(g1_points, scalars, stream, gpu_index, false);
+            let g2_result = G2Projective::msm(g2_points, scalars, stream, gpu_index, false);
+            let g1_case = format!("G1, num_points = {num_points}");
+            let g2_case = format!("G2, num_points = {num_points}");
+            results.push((g1_case, g1_result.map(|_| ())));
+            results.push((g2_case, g2_result.map(|_| ())));
+        }
+        unsafe { tfhe_cuda_common::cuda_bind::cuda_destroy_stream(stream, 0) };
+
+        for (case, result) in results {
+            let Err(err) = result else {
+                panic!("{case}: expected an error for an invalid gpu_index");
+            };
+            assert!(err.contains("gpu_index"), "{case}: unexpected error: {err}");
+        }
+    }
+
+    #[test]
+    fn msm_rejects_null_stream() {
+        let g1_gen = G1Affine::new(Fp::new(G1_GENERATOR_X), Fp::new(G1_GENERATOR_Y), false);
+        let g2_gen = g2_generator();
+        let one = Scalar::from_u64(1);
+        let stream = std::ptr::null_mut();
+
+        // The empty input must also be rejected, although it needs no computation.
+        for num_points in [0, 1] {
+            println!("num_points = {num_points}");
+            let g1_points = &[g1_gen][..num_points];
+            let g2_points = &[g2_gen][..num_points];
+            let scalars = &[one][..num_points];
+            let g1_result = G1Projective::msm(g1_points, scalars, stream, 0, false).map(|_| ());
+            let g2_result = G2Projective::msm(g2_points, scalars, stream, 0, false).map(|_| ());
+            for result in [g1_result, g2_result] {
+                let err = result.expect_err("expected an error for a null stream");
+                assert!(
+                    err.contains("stream pointer is null"),
+                    "unexpected error: {err}"
+                );
+            }
+        }
     }
 }
