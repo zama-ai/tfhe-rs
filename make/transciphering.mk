@@ -107,3 +107,12 @@ bench_otp_transciphering: install_rs_check_toolchain
 		--bench transciphering-otp \
 		--features=integer,internal-keycache \
 		-p tfhe-benchmark -- $(BENCH_FILTER)
+
+.PHONY: bench_otp_transciphering_gpu # Run criterion benches for the GPU one-time-pad transciphering flow (pad worker, unmask and cold unmask)
+bench_otp_transciphering_gpu: install_rs_check_toolchain
+	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_OP_FLAVOR=$(BENCH_OP_FLAVOR) \
+	__TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) \
+	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
+		--bench transciphering-otp \
+		--features=integer,gpu,internal-keycache \
+		-p tfhe-benchmark --profile release_lto_off -- $(BENCH_FILTER)

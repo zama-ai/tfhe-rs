@@ -52,6 +52,7 @@ on:
           - hlapi_protocol_multi_group
           - hlapi_dex
           - hlapi_noise_squash
+          - otp_transciphering
       op_flavor:
         description: "Operations set to run"
         type: choice
