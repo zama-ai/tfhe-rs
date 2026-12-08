@@ -451,6 +451,29 @@ const _: () = {
 };
 #[repr(C)]
 #[derive(Debug, Copy, Clone)]
+pub struct CudaSquashedRadixCiphertextFFI {
+    pub ptr: *mut ffi::c_void,
+    pub num_radix_blocks: u32,
+    pub max_num_radix_blocks: u32,
+    pub lwe_dimension: u32,
+}
+#[allow(clippy::unnecessary_operation, clippy::identity_op)]
+const _: () = {
+    ["Size of CudaSquashedRadixCiphertextFFI"]
+        [::std::mem::size_of::<CudaSquashedRadixCiphertextFFI>() - 24usize];
+    ["Alignment of CudaSquashedRadixCiphertextFFI"]
+        [::std::mem::align_of::<CudaSquashedRadixCiphertextFFI>() - 8usize];
+    ["Offset of field: CudaSquashedRadixCiphertextFFI::ptr"]
+        [::std::mem::offset_of!(CudaSquashedRadixCiphertextFFI, ptr) - 0usize];
+    ["Offset of field: CudaSquashedRadixCiphertextFFI::num_radix_blocks"]
+        [::std::mem::offset_of!(CudaSquashedRadixCiphertextFFI, num_radix_blocks) - 8usize];
+    ["Offset of field: CudaSquashedRadixCiphertextFFI::max_num_radix_blocks"]
+        [::std::mem::offset_of!(CudaSquashedRadixCiphertextFFI, max_num_radix_blocks) - 12usize];
+    ["Offset of field: CudaSquashedRadixCiphertextFFI::lwe_dimension"]
+        [::std::mem::offset_of!(CudaSquashedRadixCiphertextFFI, lwe_dimension) - 16usize];
+};
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
 pub struct CudaScalarDivisorFFI {
     pub chosen_multiplier_has_at_least_one_set: *const u64,
     pub decomposed_chosen_multiplier: *const u64,
@@ -1502,7 +1525,7 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn cuda_apply_noise_squashing_async(
         streams: CudaStreamsFFI,
-        output_radix_lwe: *mut CudaRadixCiphertextFFI,
+        output_radix_lwe: *mut CudaSquashedRadixCiphertextFFI,
         input_radix_lwe: *const CudaRadixCiphertextFFI,
         mem_ptr: *mut i8,
         ksks: *const *mut ffi::c_void,

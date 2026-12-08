@@ -1068,10 +1068,6 @@ impl CudaServerKey {
         let mut input_degrees = input.info.blocks.iter().map(|b| b.degree.0).collect();
         let mut input_noise_levels = input.info.blocks.iter().map(|b| b.noise_level.0).collect();
 
-        // The backend writes the metadata of the output blocks, which squashed noise ciphertexts
-        // do not track
-        let mut output_degrees = vec![0_u64; num_output_blocks];
-        let mut output_noise_levels = vec![0_u64; num_output_blocks];
         let input_slice = input.d_blocks.0.d_vec.as_slice(.., 0).unwrap();
         let mut output_slice = output.packed_d_blocks.0.d_vec.as_mut_slice(.., 0).unwrap();
         let d_bootstrapping_key = &squashing_key.bootstrapping_key;
@@ -1092,8 +1088,6 @@ impl CudaServerKey {
             cuda_backend_noise_squashing(
                 streams,
                 &mut output_slice,
-                &mut output_degrees,
-                &mut output_noise_levels,
                 &input_slice,
                 &mut input_degrees,
                 &mut input_noise_levels,

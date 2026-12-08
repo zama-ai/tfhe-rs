@@ -200,6 +200,19 @@ fn prepare_cuda_radix_ffi_from_slice_mut<T: UnsignedInteger>(
     }
 }
 
+fn prepare_cuda_squashed_radix_ffi_from_slice_mut<T: UnsignedInteger>(
+    input: &CudaSliceMut<T>,
+    num_radix_blocks: u32,
+    lwe_dimension: u32,
+) -> CudaSquashedRadixCiphertextFFI {
+    CudaSquashedRadixCiphertextFFI {
+        ptr: input.ptrs[0],
+        num_radix_blocks,
+        max_num_radix_blocks: num_radix_blocks,
+        lwe_dimension,
+    }
+}
+
 unsafe fn update_noise_degree(
     radix_ct: &mut CudaRadixCiphertext,
     cuda_ffi_radix_ct: &CudaRadixCiphertextFFI,
@@ -6667,8 +6680,6 @@ pub(crate) unsafe fn cuda_backend_extend_radix_with_trivial_zero_blocks_msb(
 pub(crate) unsafe fn cuda_backend_noise_squashing<T: UnsignedInteger, KST: UnsignedInteger>(
     streams: &CudaStreams,
     output: &mut CudaSliceMut<T>,
-    output_degrees: &mut Vec<u64>,
-    output_noise_levels: &mut Vec<u64>,
     input: &CudaSlice<u64>,
     input_degrees: &mut Vec<u64>,
     input_noise_levels: &mut Vec<u64>,
@@ -6714,10 +6725,8 @@ pub(crate) unsafe fn cuda_backend_noise_squashing<T: UnsignedInteger, KST: Unsig
     );
 
     let mut mem_ptr: *mut i8 = std::ptr::null_mut();
-    let mut cuda_ffi_output = prepare_cuda_radix_ffi_from_slice_mut(
+    let mut cuda_ffi_output = prepare_cuda_squashed_radix_ffi_from_slice_mut(
         output,
-        output_degrees,
-        output_noise_levels,
         num_blocks,
         bsk_params.big_lwe_dimension,
     );
