@@ -90,6 +90,7 @@ pub(crate) fn compute_key_to_cpu(
         compute_key.carry_modulus,
         compute_key.max_noise_level,
     ))
+    .expect("Invalid radix server key parameters")
 }
 
 /// Convert an expanded (standard-domain) noise squashing key to its CPU (Fourier-domain) form.

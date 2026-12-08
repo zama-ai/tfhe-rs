@@ -203,12 +203,12 @@ impl IntegerClientKey {
         let mut engine = crate::shortint::engine::ShortintEngine::new_from_seeder(&mut seeder);
         let cks = engine.new_client_key(config.block_parameters);
 
+        let key = crate::integer::ClientKey::try_from(cks).expect("Invalid radix parameters");
+
         let previous_engine =
             crate::shortint::engine::ShortintEngine::with_thread_local_mut(|local_engine| {
                 std::mem::replace(local_engine, engine)
             });
-
-        let key = crate::integer::ClientKey::from(cks);
 
         let compression_key = config
             .compression_parameters

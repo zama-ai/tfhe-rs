@@ -29,8 +29,8 @@ impl IntegerKeyCache {
         let keys = cache.get_from_param(params);
         let (client_key, server_key) = (keys.client_key(), keys.server_key());
 
-        let client_key = ClientKey::from(client_key.clone());
-        let server_key = ServerKey::from_raw_parts(server_key.clone());
+        let client_key = ClientKey::try_from(client_key.clone()).unwrap();
+        let server_key = ServerKey::from_raw_parts(server_key.clone()).unwrap();
 
         // For cargo nextest which runs in separate processes we load keys once per process, this
         // allows to remove the copy loaded in the keycache to avoid OOM errors, the nice effect of

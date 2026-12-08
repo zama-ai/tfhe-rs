@@ -256,7 +256,7 @@ impl CompressedXofKeySet {
                     computation_parameters.carry_modulus(),
                     computation_parameters.max_noise_level(),
                 ),
-            )
+            )?
         };
 
         let noise_squashing_bs_key =
