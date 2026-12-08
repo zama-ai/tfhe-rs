@@ -156,7 +156,9 @@ impl Display for CheckError {
 impl std::error::Error for CheckError {}
 
 #[derive(Clone, Debug, PartialEq, Versionize)]
-#[versionize(convert = "SerializableShortintBootstrappingKey<InputScalar, ABox<[tfhe_fft::c64]>>")]
+#[versionize(
+    try_convert = "SerializableShortintBootstrappingKey<InputScalar, ABox<[tfhe_fft::c64]>>"
+)]
 pub enum ShortintBootstrappingKey<InputScalar>
 where
     InputScalar: UnsignedInteger,
@@ -267,39 +269,47 @@ where
     }
 }
 
-impl<InputScalar> From<SerializableShortintBootstrappingKey<InputScalar, ABox<[tfhe_fft::c64]>>>
+impl<InputScalar> TryFrom<SerializableShortintBootstrappingKey<InputScalar, ABox<[tfhe_fft::c64]>>>
     for ShortintBootstrappingKey<InputScalar>
 where
     InputScalar: UnsignedInteger,
 {
-    fn from(
+    type Error = crate::Error;
+
+    fn try_from(
         value: SerializableShortintBootstrappingKey<InputScalar, ABox<[tfhe_fft::c64]>>,
-    ) -> Self {
+    ) -> Result<Self, Self::Error> {
         match value {
             SerializableShortintBootstrappingKey::Classic {
                 bsk,
                 modulus_switch_noise_reduction_key,
-            } => Self::Classic {
+            } => Ok(Self::Classic {
                 bsk,
                 modulus_switch_noise_reduction_key,
-            },
+            }),
             SerializableShortintBootstrappingKey::MultiBit {
                 fourier_bsk,
                 deterministic_execution,
             } => {
-                let thread_count = ShortintEngine::get_thread_count_for_multi_bit_pbs(
+                if fourier_bsk.glwe_size().0 == 0 {
+                    return Err(crate::error!(
+                        "Invalid multi bit bootstrapping key: glwe_size cannot be 0"
+                    ));
+                }
+
+                let thread_count = ShortintEngine::try_get_thread_count_for_multi_bit_pbs(
                     fourier_bsk.input_lwe_dimension(),
                     fourier_bsk.glwe_size().to_glwe_dimension(),
                     fourier_bsk.polynomial_size(),
                     fourier_bsk.decomposition_base_log(),
                     fourier_bsk.decomposition_level_count(),
                     fourier_bsk.grouping_factor(),
-                );
-                Self::MultiBit {
+                )?;
+                Ok(Self::MultiBit {
                     fourier_bsk,
                     thread_count,
                     deterministic_execution,
-                }
+                })
             }
         }
     }
@@ -314,7 +324,7 @@ where
         D: serde::Deserializer<'de>,
     {
         let deser_sk = SerializableShortintBootstrappingKey::deserialize(deserializer)?;
-        Ok(Self::from(deser_sk))
+        Self::try_from(deser_sk).map_err(serde::de::Error::custom)
     }
 }
 

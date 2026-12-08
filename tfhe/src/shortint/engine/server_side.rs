@@ -6,6 +6,7 @@ use crate::core_crypto::commons::parameters::{
 };
 use crate::core_crypto::commons::traits::{CastInto, Container, UnsignedInteger};
 use crate::core_crypto::entities::*;
+use crate::error;
 use crate::shortint::atomic_pattern::compressed::CompressedAtomicPatternServerKey;
 use crate::shortint::atomic_pattern::AtomicPatternServerKey;
 use crate::shortint::parameters::KeySwitch32PBSParameters;
@@ -35,6 +36,25 @@ impl ShortintEngine {
         pbs_level: DecompositionLevelCount,
         grouping_factor: LweBskGroupingFactor,
     ) -> ThreadCount {
+        Self::try_get_thread_count_for_multi_bit_pbs(
+            lwe_dimension,
+            glwe_dimension,
+            polynomial_size,
+            pbs_base_log,
+            pbs_level,
+            grouping_factor,
+        )
+        .unwrap_or_else(|err| todo!("{err}"))
+    }
+
+    pub(crate) fn try_get_thread_count_for_multi_bit_pbs(
+        lwe_dimension: LweDimension,
+        glwe_dimension: GlweDimension,
+        polynomial_size: PolynomialSize,
+        pbs_base_log: DecompositionBaseLog,
+        pbs_level: DecompositionLevelCount,
+        grouping_factor: LweBskGroupingFactor,
+    ) -> Result<ThreadCount, crate::Error> {
         // TODO
         // Will be used later when we dynamically compute thread counts, put them in the public
         // signature of the function for now
@@ -48,14 +68,14 @@ impl ShortintEngine {
 
         // For now optimal threads for m6i.metal across 1_1, 2_2, 3_3 and 4_4 params
         match grouping_factor.0 {
-            2 => ThreadCount(5),
-            3 => ThreadCount(7),
-            4 => ThreadCount(9),
-            _ => {
-                todo!(
-                    "Currently shortint only supports grouping factor 2, 3 and 4 for multi bit PBS"
-                )
-            }
+            2 => Ok(ThreadCount(5)),
+            3 => Ok(ThreadCount(7)),
+            4 => Ok(ThreadCount(9)),
+            _ => Err(error!(
+                "Currently shortint only supports grouping factor 2, 3 and 4 for multi bit PBS, \
+                got {}",
+                grouping_factor.0
+            )),
         }
     }
 
