@@ -32,7 +32,7 @@ use crate::shortint::parameters::{
 use crate::{
     set_server_key, ClientKey, CompressedCiphertextList, CompressedCiphertextListBuilder,
     CompressedServerKey, Config, ConfigBuilder, FheBool, FheInt128, FheInt32, FheInt8, FheUint128,
-    FheUint16, FheUint160, FheUint2, FheUint256, FheUint32, FheUint64, FheUint8, GpuIndex, Seed,
+    FheUint16, FheUint160, FheUint256, FheUint32, FheUint64, FheUint8, GpuIndex, Seed,
 };
 use std::ffi::c_void;
 
@@ -662,29 +662,21 @@ fn check_coprocessor_bool_and_u160(ck: &ClientKey, t: &Templates) {
             || x.eq(s),
         );
     }
-    // fhevm FheIfThenElse on booleans: runs select on the FheBool branches, reserves the FheUint2
-    // estimate (fhevm casts the branches inside its estimate; done before the check here)
-    let mut x2: FheUint2 = x.clone().cast_into();
-    let mut y2: FheUint2 = y.clone().cast_into();
-    x2.move_to_current_device();
-    y2.move_to_current_device();
     check(
-        "FheBool select (fhevm estimate)",
-        || x.get_if_then_else_size_on_gpu(&x2, &y2),
+        "FheBool select",
+        || x.get_if_then_else_size_on_gpu(&x, &y),
         || x.select(&x, &y),
     );
-    // fhevm FheRand on booleans: reserves the FheUint2 estimate
     check(
-        "FheBool rand (fhevm estimate)",
-        FheUint2::get_generate_oblivious_pseudo_random_size_on_gpu,
+        "FheBool rand",
+        FheBool::get_generate_oblivious_pseudo_random_size_on_gpu,
         || FheBool::generate_oblivious_pseudo_random(Seed(1)),
     );
     check_casts!("FheBool", x);
-    // fhevm FheTrivialEncrypt to FheBool: reserves the size of the FheBool cast to FheUint2
-    // (one block; fhevm casts inside its estimate, done before the check here)
+    // fhevm FheTrivialEncrypt: reserves the size of the output ciphertext
     check(
         "FheBool trivial encrypt (fhevm estimate)",
-        || x2.get_size_on_gpu(),
+        || x.get_size_on_gpu(),
         || FheBool::try_encrypt_trivial(true).unwrap(),
     );
 
