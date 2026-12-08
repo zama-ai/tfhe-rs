@@ -86,6 +86,39 @@ impl FheBool {
         Self::new(ciphertext, tag, ReRandomizationMetadata::default())
     }
 
+    #[cfg(feature = "gpu")]
+    /// Returns the amount of memory required to execute generate_oblivious_pseudo_random
+    ///
+    /// ```rust
+    /// use tfhe::core_crypto::gpu::check_valid_cuda_malloc_assert_oom;
+    /// use tfhe::{generate_keys, set_server_key, ConfigBuilder, FheBool, GpuIndex};
+    ///
+    /// let config = ConfigBuilder::default().build();
+    /// let (client_key, server_key) = generate_keys(config);
+    ///
+    /// set_server_key(server_key);
+    ///
+    /// let size = FheBool::get_generate_oblivious_pseudo_random_size_on_gpu();
+    ///
+    /// check_valid_cuda_malloc_assert_oom(size, GpuIndex::new(0));
+    /// ```
+    pub fn get_generate_oblivious_pseudo_random_size_on_gpu() -> u64 {
+        global_state::with_internal_keys(|key| {
+            if let InternalServerKey::Cuda(cuda_key) = key {
+                // The GPU path generates a bounded radix of 1 block
+                cuda_key
+                    .oprf_key()
+                    .get_par_generate_oblivious_pseudo_random_unsigned_integer_bounded_size_on_gpu(
+                        1,
+                        cuda_key.pbs_key(),
+                        &cuda_key.streams,
+                    )
+            } else {
+                0
+            }
+        })
+    }
+
     /// Generates an encrypted boolean taken uniformly using the given seed.
     /// The encrypted value is oblivious to the server.
     /// It can be useful to make server random generation deterministic.

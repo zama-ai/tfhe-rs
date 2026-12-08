@@ -39,7 +39,7 @@ use crate::integer::hpu::ciphertext::HpuRadixCiphertext;
 #[cfg(feature = "gpu")]
 use crate::prelude::{
     BitAndSizeOnGpu, BitNotSizeOnGpu, BitOrSizeOnGpu, BitXorSizeOnGpu, FheEqSizeOnGpu,
-    IfThenElseSizeOnGpu, RerandSizeOnGpu,
+    IfThenElseSizeOnGpu, RerandSizeOnGpu, SizeOnGpu,
 };
 #[cfg(feature = "hpu")]
 use tfhe_hpu_backend::prelude::*;
@@ -2561,6 +2561,42 @@ where
                     &*ct_then.ciphertext.on_gpu(streams),
                     &*ct_else.ciphertext.on_gpu(streams),
                 )
+            } else {
+                0
+            }
+        })
+    }
+}
+
+#[cfg(feature = "gpu")]
+impl IfThenElseSizeOnGpu<Self> for FheBool {
+    fn get_if_then_else_size_on_gpu(&self, ct_then: &Self, ct_else: &Self) -> u64 {
+        global_state::with_internal_keys(|key| {
+            if let InternalServerKey::Cuda(cuda_key) = key {
+                let streams = &cuda_key.streams;
+                if_then_else_size_on_gpu(
+                    cuda_key,
+                    self,
+                    &*ct_then.ciphertext.on_gpu(streams),
+                    &*ct_else.ciphertext.on_gpu(streams),
+                )
+            } else {
+                0
+            }
+        })
+    }
+}
+
+#[cfg(feature = "gpu")]
+impl SizeOnGpu for FheBool {
+    fn get_size_on_gpu(&self) -> u64 {
+        global_state::with_internal_keys(|key| {
+            if let InternalServerKey::Cuda(cuda_key) = key {
+                let streams = &cuda_key.streams;
+                cuda_key
+                    .key
+                    .key
+                    .get_ciphertext_size_on_gpu(&*self.ciphertext.on_gpu(streams))
             } else {
                 0
             }
