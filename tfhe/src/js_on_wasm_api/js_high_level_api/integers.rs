@@ -1454,11 +1454,11 @@ macro_rules! define_expander_get_method {
 #[cfg(feature = "extended-types")]
 define_expander_get_method!(
     unsigned: { 24, 40, 48, 56, 72, 80, 88, 96, 104, 112, 120, 136, 144, 152, 168, 176, 184,
-                192, 200, 208, 216, 224, 232, 240, 248, 256 }
+                192, 200, 208, 216, 224, 232, 240, 248 }
 );
 
 define_expander_get_method!(
-    unsigned: { 2, 4, 6, 8, 10, 12, 14, 16, 32, 64, 128, 160, 512, 1024, 2048 }
+    unsigned: { 2, 4, 6, 8, 10, 12, 14, 16, 32, 64, 128, 160, 256, 512, 1024, 2048 }
 );
 
 #[cfg(feature = "extended-types")]
