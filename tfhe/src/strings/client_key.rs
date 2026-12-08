@@ -81,19 +81,6 @@ impl<T> ClientKey<T>
 where
     T: Borrow<IntegerClientKey>,
 {
-    #[cfg(test)]
-    pub fn trivial_encrypt_ascii(&self, str: &str, padding: Option<u32>) -> FheString {
-        let ck = self.inner.borrow();
-
-        super::ciphertext::trivial_encrypt_ascii(
-            &ck.key,
-            &crate::shortint::ClientKey::create_trivial,
-            self.num_ascii_blocks,
-            str,
-            padding,
-        )
-    }
-
     /// Encrypts an ASCII string, optionally padding it with the specified amount of 0s, and returns
     /// an [`FheString`].
     ///
@@ -177,20 +164,6 @@ where
         }
 
         String::from_utf8(bytes).unwrap()
-    }
-
-    #[cfg(test)]
-    pub fn trivial_encrypt_u16(&self, val: u16, max: Option<u16>) -> EncU16 {
-        let ck = self.inner.borrow();
-
-        if let Some(max_val) = max {
-            assert!(val <= max_val, "val cannot be greater than max")
-        }
-
-        EncU16 {
-            cipher: ck.create_trivial_radix(val, 8),
-            max,
-        }
     }
 
     /// Encrypts a u16 value. It also takes an optional `max` value to restrict the range

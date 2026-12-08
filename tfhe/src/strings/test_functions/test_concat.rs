@@ -29,8 +29,8 @@ where
                 for rhs in TEST_CASES_CONCAT {
                     let expected_result = str.to_owned() + rhs;
 
-                    let enc_lhs = FheString::new_trivial(&cks, str, Some(str_pad));
-                    let enc_rhs = FheString::new_trivial(&cks, rhs, Some(rhs_pad));
+                    let enc_lhs = FheString::new_trivial(&sks, str, Some(str_pad));
+                    let enc_rhs = FheString::new_trivial(&sks, rhs, Some(rhs_pad));
 
                     let result = sk.concat(&enc_lhs, &enc_rhs);
 
@@ -78,9 +78,9 @@ where
                 for max in n..n + 2 {
                     let expected_result = str.repeat(n as usize);
 
-                    let enc_str = FheString::new_trivial(&cks, str, Some(str_pad));
+                    let enc_str = FheString::new_trivial(&sks, str, Some(str_pad));
 
-                    let enc_n = UIntArg::Enc(cks.trivial_encrypt_u16(n, Some(max)));
+                    let enc_n = UIntArg::Enc(sk.trivial_encrypt_u16(n, Some(max)));
 
                     let clear_n = UIntArg::Clear(n);
 

@@ -108,7 +108,7 @@ where
                     let enc_str = FheString::new(&cks, str, Some(str_pad));
 
                     let enc_rhs =
-                        GenericPattern::Enc(FheString::new_trivial(&cks, rhs, Some(rhs_pad)));
+                        GenericPattern::Enc(FheString::new_trivial(&sks, rhs, Some(rhs_pad)));
                     let clear_rhs = GenericPattern::Clear(ClearString::new(rhs.to_string()));
 
                     for rhs in [enc_rhs, clear_rhs] {
@@ -130,7 +130,7 @@ where
             let expected_result = str.eq_ignore_ascii_case(rhs);
 
             let enc_str = FheString::new(&cks, str, Some(str_pad));
-            let enc_rhs = GenericPattern::Enc(FheString::new_trivial(&cks, rhs, Some(rhs_pad)));
+            let enc_rhs = GenericPattern::Enc(FheString::new_trivial(&sks, rhs, Some(rhs_pad)));
             let clear_rhs = GenericPattern::Clear(ClearString::new(rhs.to_string()));
 
             for rhs in [enc_rhs, clear_rhs] {

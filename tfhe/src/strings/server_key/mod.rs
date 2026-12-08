@@ -9,6 +9,8 @@ use crate::integer::bigint::static_unsigned::StaticUnsignedBigInt;
 use crate::integer::prelude::*;
 use crate::integer::{BooleanBlock, RadixCiphertext, ServerKey as IntegerServerKey};
 use crate::strings::ciphertext::{FheAsciiChar, FheString};
+#[cfg(test)]
+use crate::strings::client_key::EncU16;
 use crate::strings::N;
 use rayon::prelude::*;
 use std::borrow::Borrow;
@@ -95,6 +97,20 @@ impl<T: Borrow<IntegerServerKey> + Sync> ServerKey<T> {
             str,
             padding,
         )
+    }
+
+    /// Creates a trivial encryption of `val`, which may be bounded by `max`
+    ///
+    /// # Panics
+    ///
+    /// If `val` is greater than `max`
+    #[cfg(test)]
+    pub(super) fn trivial_encrypt_u16(&self, val: u16, max: Option<u16>) -> EncU16 {
+        if let Some(max_val) = max {
+            assert!(val <= max_val, "val cannot be greater than max")
+        }
+
+        EncU16::new(self.inner.borrow().create_trivial_radix(val, 8), max)
     }
 
     // If an iterator is longer than the other, the "excess" characters are ignored. This function

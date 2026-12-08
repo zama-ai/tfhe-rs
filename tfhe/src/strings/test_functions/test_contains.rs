@@ -66,9 +66,9 @@ fn contains_test_impl<P>(
                 for pat in ["", "a", "abc"] {
                     let expected_result = clear_function(str, pat);
 
-                    let enc_lhs = FheString::new_trivial(&cks, str, Some(str_pad));
+                    let enc_lhs = FheString::new_trivial(&sks, str, Some(str_pad));
                     let enc_rhs =
-                        GenericPattern::Enc(FheString::new_trivial(&cks, pat, Some(pat_pad)));
+                        GenericPattern::Enc(FheString::new_trivial(&sks, pat, Some(pat_pad)));
                     let clear_rhs = GenericPattern::Clear(ClearString::new(pat.to_string()));
 
                     for rhs in [enc_rhs, clear_rhs] {

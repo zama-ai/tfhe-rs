@@ -51,7 +51,7 @@ where
         for pad in 0..3 {
             let expected_result = str.is_empty();
 
-            let enc_str = FheString::new_trivial(&cks, str, Some(pad));
+            let enc_str = FheString::new_trivial(&sks, str, Some(pad));
 
             let result = sk.is_empty(&enc_str);
 
@@ -104,7 +104,7 @@ where
         for pad in 0..3 {
             let expected_result = str.len();
 
-            let enc_str = FheString::new_trivial(&cks, str, Some(pad));
+            let enc_str = FheString::new_trivial(&sks, str, Some(pad));
 
             let result = sk.len(&enc_str);
 
@@ -213,9 +213,9 @@ fn strip_test_impl<P>(
                     let expected_result =
                         clear_function(str, pat).map_or((str, false), |str| (str, true));
 
-                    let enc_lhs = FheString::new_trivial(&cks, str, Some(str_pad));
+                    let enc_lhs = FheString::new_trivial(&sks, str, Some(str_pad));
                     let enc_rhs =
-                        GenericPattern::Enc(FheString::new_trivial(&cks, pat, Some(pat_pad)));
+                        GenericPattern::Enc(FheString::new_trivial(&sks, pat, Some(pat_pad)));
                     let clear_rhs = GenericPattern::Clear(ClearString::new(pat.to_string()));
 
                     for rhs in [enc_rhs, clear_rhs] {
@@ -306,9 +306,9 @@ fn comp_test_impl<P>(
                 for rhs in TEST_CASES_COMP {
                     let expected_result = clear_function(str, rhs);
 
-                    let enc_lhs = FheString::new_trivial(&cks, str, Some(str_pad));
+                    let enc_lhs = FheString::new_trivial(&sks, str, Some(str_pad));
                     let enc_rhs =
-                        GenericPattern::Enc(FheString::new_trivial(&cks, rhs, Some(rhs_pad)));
+                        GenericPattern::Enc(FheString::new_trivial(&sks, rhs, Some(rhs_pad)));
                     let clear_rhs = GenericPattern::Clear(ClearString::new(rhs.to_string()));
 
                     for rhs in [enc_rhs, clear_rhs] {

@@ -66,9 +66,9 @@ fn find_test_impl<P>(
                 for pat in PATTERN_FIND {
                     let expected_result = clear_function(str, pat);
 
-                    let enc_lhs = FheString::new_trivial(&cks, str, Some(str_pad));
+                    let enc_lhs = FheString::new_trivial(&sks, str, Some(str_pad));
                     let enc_rhs =
-                        GenericPattern::Enc(FheString::new_trivial(&cks, pat, Some(pat_pad)));
+                        GenericPattern::Enc(FheString::new_trivial(&sks, pat, Some(pat_pad)));
                     let clear_rhs = GenericPattern::Clear(ClearString::new(pat.to_string()));
 
                     for rhs in [enc_rhs, clear_rhs] {
@@ -136,16 +136,16 @@ where
                         for to in ["", " ", "a", "abc"] {
                             let expected_result = str.replace(from, to);
 
-                            let enc_str = FheString::new_trivial(&cks, str, Some(str_pad));
+                            let enc_str = FheString::new_trivial(&sks, str, Some(str_pad));
                             let enc_from = GenericPattern::Enc(FheString::new_trivial(
-                                &cks,
+                                &sks,
                                 from,
                                 Some(from_pad),
                             ));
                             let clear_from =
                                 GenericPattern::Clear(ClearString::new(from.to_string()));
 
-                            let enc_to = FheString::new_trivial(&cks, to, Some(to_pad));
+                            let enc_to = FheString::new_trivial(&sks, to, Some(to_pad));
 
                             for from in [enc_from, clear_from] {
                                 let result = sk.replace(&enc_str, from.as_ref(), &enc_to);
@@ -171,11 +171,11 @@ where
         for from in ["a", "c"] {
             let expected_result = str.replace(from, to);
 
-            let enc_str = FheString::new_trivial(&cks, str, Some(str_pad));
-            let enc_from = GenericPattern::Enc(FheString::new_trivial(&cks, from, Some(from_pad)));
+            let enc_str = FheString::new_trivial(&sks, str, Some(str_pad));
+            let enc_from = GenericPattern::Enc(FheString::new_trivial(&sks, from, Some(from_pad)));
             let clear_from = GenericPattern::Clear(ClearString::new(from.to_string()));
 
-            let enc_to = FheString::new_trivial(&cks, to, Some(to_pad));
+            let enc_to = FheString::new_trivial(&sks, to, Some(to_pad));
 
             for from in [enc_from, clear_from] {
                 let result = sk.replace(&enc_str, from.as_ref(), &enc_to);
@@ -214,19 +214,19 @@ where
                                 for max in n..n + 2 {
                                     let expected_result = str.replacen(from, to, n as usize);
 
-                                    let enc_str = FheString::new_trivial(&cks, str, Some(str_pad));
+                                    let enc_str = FheString::new_trivial(&sks, str, Some(str_pad));
                                     let enc_from = GenericPattern::Enc(FheString::new_trivial(
-                                        &cks,
+                                        &sks,
                                         from,
                                         Some(from_pad),
                                     ));
                                     let clear_from =
                                         GenericPattern::Clear(ClearString::new(from.to_string()));
 
-                                    let enc_to = FheString::new_trivial(&cks, to, Some(to_pad));
+                                    let enc_to = FheString::new_trivial(&sks, to, Some(to_pad));
 
                                     let clear_n = UIntArg::Clear(n);
-                                    let enc_n = UIntArg::Enc(cks.trivial_encrypt_u16(n, Some(max)));
+                                    let enc_n = UIntArg::Enc(sk.trivial_encrypt_u16(n, Some(max)));
 
                                     for from in [enc_from, clear_from] {
                                         for n in [&clear_n, &enc_n] {
@@ -259,11 +259,11 @@ where
         for from in ["a", "c"] {
             let expected_result = str.replacen(from, to, n as usize);
 
-            let enc_str = FheString::new_trivial(&cks, str, Some(str_pad));
-            let enc_from = GenericPattern::Enc(FheString::new_trivial(&cks, from, Some(from_pad)));
+            let enc_str = FheString::new_trivial(&sks, str, Some(str_pad));
+            let enc_from = GenericPattern::Enc(FheString::new_trivial(&sks, from, Some(from_pad)));
             let clear_from = GenericPattern::Clear(ClearString::new(from.to_string()));
 
-            let enc_to = FheString::new_trivial(&cks, to, Some(to_pad));
+            let enc_to = FheString::new_trivial(&sks, to, Some(to_pad));
 
             let clear_n = UIntArg::Clear(n);
             let enc_n = UIntArg::Enc(cks.encrypt_u16(n, Some(max)));

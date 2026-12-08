@@ -92,8 +92,8 @@ fn split_once_test_impl<P>(
             for (str, pat) in TEST_CASES_SPLIT {
                 let expected = clear_function(str, pat);
 
-                let enc_lhs = FheString::new_trivial(&cks, str, Some(str_pad));
-                let enc_rhs = GenericPattern::Enc(FheString::new_trivial(&cks, pat, Some(pat_pad)));
+                let enc_lhs = FheString::new_trivial(&sks, str, Some(str_pad));
+                let enc_rhs = GenericPattern::Enc(FheString::new_trivial(&sks, pat, Some(pat_pad)));
                 let clear_rhs = GenericPattern::Clear(ClearString::new(pat.to_string()));
 
                 for rhs in [enc_rhs, clear_rhs] {
@@ -215,8 +215,8 @@ fn split_test_impl<P>(
                     .chain(once(None))
                     .collect();
 
-                let enc_lhs = FheString::new_trivial(&cks, str, Some(str_pad));
-                let enc_rhs = GenericPattern::Enc(FheString::new_trivial(&cks, pat, Some(pat_pad)));
+                let enc_lhs = FheString::new_trivial(&sks, str, Some(str_pad));
+                let enc_rhs = GenericPattern::Enc(FheString::new_trivial(&sks, pat, Some(pat_pad)));
                 let clear_rhs = GenericPattern::Clear(ClearString::new(pat.to_string()));
 
                 for rhs in [enc_rhs, clear_rhs] {
@@ -335,13 +335,13 @@ fn splitn_test_impl<P>(
                             .chain(once(None))
                             .collect();
 
-                        let enc_lhs = FheString::new_trivial(&cks, str, Some(str_pad));
+                        let enc_lhs = FheString::new_trivial(&sks, str, Some(str_pad));
                         let enc_rhs =
-                            GenericPattern::Enc(FheString::new_trivial(&cks, pat, Some(pat_pad)));
+                            GenericPattern::Enc(FheString::new_trivial(&sks, pat, Some(pat_pad)));
                         let clear_rhs = GenericPattern::Clear(ClearString::new(pat.to_string()));
 
                         let clear_n = UIntArg::Clear(n);
-                        let enc_n = UIntArg::Enc(cks.trivial_encrypt_u16(n, Some(max)));
+                        let enc_n = UIntArg::Enc(sk.trivial_encrypt_u16(n, Some(max)));
 
                         for rhs in [enc_rhs, clear_rhs] {
                             for n in [clear_n.clone(), enc_n.clone()] {

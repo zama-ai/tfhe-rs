@@ -122,12 +122,8 @@ impl FheAsciiChar {
 
 impl FheString {
     #[cfg(test)]
-    pub fn new_trivial<T: Borrow<IntegerClientKey>>(
-        client_key: &ClientKey<T>,
-        str: &str,
-        padding: Option<u32>,
-    ) -> Self {
-        client_key.trivial_encrypt_ascii(str, padding)
+    pub fn new_trivial(server_key: &IntegerServerKey, str: &str, padding: Option<u32>) -> Self {
+        ServerKey::new(server_key).trivial_encrypt_ascii(str, padding)
     }
 
     /// Constructs a new `FheString` from a plaintext string, a [`ClientKey`] and an optional
