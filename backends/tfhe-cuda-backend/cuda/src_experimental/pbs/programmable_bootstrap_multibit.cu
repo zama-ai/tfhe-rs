@@ -2,24 +2,12 @@
 #include "checked_arithmetic.h"
 #include "pbs/programmable_bootstrap_multibit.h"
 #include "polynomial/dispatch.cuh"
-#include "programmable_bootstrap_cg_multibit.cuh"
 #include "programmable_bootstrap_multibit.cuh"
 #include <type_traits>
 
 #if (CUDA_ARCH >= 900)
 #include "programmable_bootstrap_tbc_multibit.cuh"
 #endif
-
-bool has_support_to_cuda_programmable_bootstrap_cg_multi_bit(
-    CudaLweBootstrapKeyParamsFFI bsk_params, uint32_t num_samples,
-    uint32_t max_shared_memory) {
-  if (bsk_params.pbs_type != PBS_TYPE::MULTI_BIT)
-    PANIC("Cuda error (multi-bit PBS): the bootstrap key parameters are not "
-          "multi-bit (pbs_type %u).",
-          bsk_params.pbs_type)
-  return supports_cooperative_groups_on_multibit_programmable_bootstrap<
-      uint64_t>(bsk_params, num_samples, max_shared_memory);
-}
 
 template <typename Torus>
 bool has_support_to_cuda_programmable_bootstrap_tbc_multi_bit(
@@ -30,31 +18,12 @@ bool has_support_to_cuda_programmable_bootstrap_tbc_multi_bit(
     return false;
 
   DISPATCH_POLY_SIZE(
-      bsk_params.polynomial_size, AmortizedDegreePolicy,
+      bsk_params.polynomial_size, MultibitPBSDegreePolicy,
       return supports_thread_block_clusters_on_multibit_programmable_bootstrap<
           Torus, Params>(num_samples, bsk_params, max_shared_memory));
 #else
   return false;
 #endif
-}
-
-template <typename Torus>
-void cuda_cg_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_async(
-    void *stream, uint32_t gpu_index, Torus *lwe_array_out,
-    Torus const *lwe_output_indexes, Torus const *lut_vector,
-    Torus const *lut_vector_indexes, Torus const *lwe_array_in,
-    Torus const *lwe_input_indexes, Torus const *bootstrapping_key,
-    pbs_buffer<Torus, MULTI_BIT> *pbs_buffer,
-    const CudaLweBootstrapKeyParamsFFI &bsk_params, uint32_t num_samples,
-    uint32_t num_many_lut, uint32_t lut_stride) {
-
-  DISPATCH_POLY_SIZE(bsk_params.polynomial_size, AmortizedDegreePolicy,
-                     host_cg_multi_bit_programmable_bootstrap<Torus, Params>(
-                         static_cast<cudaStream_t>(stream), gpu_index,
-                         lwe_array_out, lwe_output_indexes, lut_vector,
-                         lut_vector_indexes, lwe_array_in, lwe_input_indexes,
-                         bootstrapping_key, pbs_buffer, bsk_params, num_samples,
-                         num_many_lut, lut_stride));
 }
 
 template <typename Torus>
@@ -67,7 +36,7 @@ void cuda_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_async(
     const CudaLweBootstrapKeyParamsFFI &bsk_params, uint32_t num_samples,
     uint32_t num_many_lut, uint32_t lut_stride) {
 
-  DISPATCH_POLY_SIZE(bsk_params.polynomial_size, AmortizedDegreePolicy,
+  DISPATCH_POLY_SIZE(bsk_params.polynomial_size, MultibitPBSDegreePolicy,
                      host_multi_bit_programmable_bootstrap<Torus, Params>(
                          static_cast<cudaStream_t>(stream), gpu_index,
                          lwe_array_out, lwe_output_indexes, lut_vector,
@@ -120,17 +89,6 @@ void cuda_multi_bit_programmable_bootstrap_64_async(
 #else
     PANIC("Cuda error (multi-bit PBS): TBC pbs is not supported.")
 #endif
-  case PBS_VARIANT::CG:
-    cuda_cg_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_async<
-        uint64_t>(stream, gpu_index, static_cast<uint64_t *>(lwe_array_out),
-                  static_cast<const uint64_t *>(lwe_output_indexes),
-                  static_cast<const uint64_t *>(lut_vector),
-                  static_cast<const uint64_t *>(lut_vector_indexes),
-                  static_cast<const uint64_t *>(lwe_array_in),
-                  static_cast<const uint64_t *>(lwe_input_indexes),
-                  static_cast<const uint64_t *>(bootstrapping_key), pbs_buf,
-                  bsk_params, num_samples, num_many_lut, lut_stride);
-    break;
   case PBS_VARIANT::DEFAULT:
     cuda_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_async<uint64_t>(
         stream, gpu_index, static_cast<uint64_t *>(lwe_array_out),
@@ -296,26 +254,13 @@ void cuda_multi_bit_programmable_bootstrap_tbc_64_generic_async(
 }
 
 template <typename Torus>
-uint64_t scratch_cuda_cg_multi_bit_programmable_bootstrap(
-    void *stream, uint32_t gpu_index, pbs_buffer<Torus, MULTI_BIT> **buffer,
-    const CudaLweBootstrapKeyParamsFFI &bsk_params,
-    uint32_t input_lwe_ciphertext_count, bool allocate_gpu_memory) {
-
-  DISPATCH_POLY_SIZE(
-      bsk_params.polynomial_size, AmortizedDegreePolicy,
-      return scratch_cg_multi_bit_programmable_bootstrap<Torus, Params>(
-          static_cast<cudaStream_t>(stream), gpu_index, buffer, bsk_params,
-          input_lwe_ciphertext_count, allocate_gpu_memory));
-}
-
-template <typename Torus>
 uint64_t scratch_cuda_multi_bit_programmable_bootstrap(
     void *stream, uint32_t gpu_index, pbs_buffer<Torus, MULTI_BIT> **buffer,
     const CudaLweBootstrapKeyParamsFFI &bsk_params,
     uint32_t input_lwe_ciphertext_count, bool allocate_gpu_memory) {
 
   DISPATCH_POLY_SIZE(
-      bsk_params.polynomial_size, AmortizedDegreePolicy,
+      bsk_params.polynomial_size, MultibitPBSDegreePolicy,
       return scratch_multi_bit_programmable_bootstrap<Torus, Params>(
           static_cast<cudaStream_t>(stream), gpu_index, buffer, bsk_params,
           input_lwe_ciphertext_count, allocate_gpu_memory));
@@ -326,15 +271,12 @@ PBS_VARIANT get_multi_bit_pbs_variant<uint64_t>(
     uint32_t gpu_index, const CudaLweBootstrapKeyParamsFFI &bsk_params,
     uint32_t num_samples) {
   // Use TBC when the GPU and the parameters support it (sm_90 and later),
-  // otherwise CG when it is supported, otherwise the default variant.
+  // otherwise the default variant.
 #if (CUDA_ARCH >= 900)
   if (has_support_to_cuda_programmable_bootstrap_tbc_multi_bit<uint64_t>(
           num_samples, bsk_params, cuda_get_max_shared_memory(gpu_index)))
     return PBS_VARIANT::TBC;
 #endif
-  if (supports_cooperative_groups_on_multibit_programmable_bootstrap<uint64_t>(
-          bsk_params, num_samples, cuda_get_max_shared_memory(gpu_index)))
-    return PBS_VARIANT::CG;
   return PBS_VARIANT::DEFAULT;
 }
 
@@ -350,18 +292,11 @@ uint64_t scratch_cuda_multi_bit_programmable_bootstrap_64_async(
   switch (get_multi_bit_pbs_variant<uint64_t>(gpu_index, bsk_params,
                                               input_lwe_ciphertext_count)) {
 #if (CUDA_ARCH >= 900)
-  // On H100s we should be using TBC until num_samples < num_sms / 2.
-  // After that we switch to CG until not supported anymore.
-  // At this point we return to TBC.
   case PBS_VARIANT::TBC:
     return scratch_cuda_tbc_multi_bit_programmable_bootstrap<uint64_t>(
         stream, gpu_index, (pbs_buffer<uint64_t, MULTI_BIT> **)buffer,
         bsk_params, input_lwe_ciphertext_count, allocate_gpu_memory);
 #endif
-  case PBS_VARIANT::CG:
-    return scratch_cuda_cg_multi_bit_programmable_bootstrap<uint64_t>(
-        stream, gpu_index, (pbs_buffer<uint64_t, MULTI_BIT> **)buffer,
-        bsk_params, input_lwe_ciphertext_count, allocate_gpu_memory);
   default:
     return scratch_cuda_multi_bit_programmable_bootstrap<uint64_t>(
         stream, gpu_index, (pbs_buffer<uint64_t, MULTI_BIT> **)buffer,
@@ -481,19 +416,6 @@ void cuda_multi_bit_programmable_bootstrap_noise_tests_64_async(
 #else
     PANIC("Cuda error (multi-bit PBS): TBC pbs is not supported.")
 #endif
-  case PBS_VARIANT::CG:
-    host_cg_multi_bit_programmable_bootstrap_noise_tests<uint64_t,
-                                                         Degree<2048>>(
-        static_cast<cudaStream_t>(stream), gpu_index,
-        static_cast<uint64_t *>(lwe_array_out),
-        static_cast<const uint64_t *>(lwe_output_indexes),
-        static_cast<const uint64_t *>(lut_vector),
-        static_cast<const uint64_t *>(lut_vector_indexes),
-        static_cast<const uint64_t *>(lwe_array_in),
-        static_cast<const uint64_t *>(lwe_input_indexes),
-        static_cast<const uint64_t *>(bootstrapping_key), pbs_buf, bsk_params,
-        num_samples, num_many_lut, lut_stride);
-    break;
   case PBS_VARIANT::DEFAULT:
     host_multi_bit_programmable_bootstrap_noise_tests<uint64_t, Degree<2048>>(
         static_cast<cudaStream_t>(stream), gpu_index,
@@ -620,22 +542,6 @@ cuda_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_async<uint64_t>(
     const CudaLweBootstrapKeyParamsFFI &bsk_params, uint32_t num_samples,
     uint32_t num_many_lut, uint32_t lut_stride);
 
-template uint64_t scratch_cuda_cg_multi_bit_programmable_bootstrap<uint64_t>(
-    void *stream, uint32_t gpu_index,
-    pbs_buffer<uint64_t, MULTI_BIT> **pbs_buffer,
-    const CudaLweBootstrapKeyParamsFFI &bsk_params,
-    uint32_t input_lwe_ciphertext_count, bool allocate_gpu_memory);
-
-template void
-cuda_cg_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_async<uint64_t>(
-    void *stream, uint32_t gpu_index, uint64_t *lwe_array_out,
-    uint64_t const *lwe_output_indexes, uint64_t const *lut_vector,
-    uint64_t const *lut_vector_indexes, uint64_t const *lwe_array_in,
-    uint64_t const *lwe_input_indexes, uint64_t const *bootstrapping_key,
-    pbs_buffer<uint64_t, MULTI_BIT> *pbs_buffer,
-    const CudaLweBootstrapKeyParamsFFI &bsk_params, uint32_t num_samples,
-    uint32_t num_many_lut, uint32_t lut_stride);
-
 template bool
 has_support_to_cuda_programmable_bootstrap_tbc_multi_bit<uint64_t>(
     uint32_t num_samples, const CudaLweBootstrapKeyParamsFFI &bsk_params,
@@ -649,7 +555,7 @@ uint64_t scratch_cuda_tbc_multi_bit_programmable_bootstrap(
     uint32_t input_lwe_ciphertext_count, bool allocate_gpu_memory) {
 
   DISPATCH_POLY_SIZE(
-      bsk_params.polynomial_size, AmortizedDegreePolicy,
+      bsk_params.polynomial_size, MultibitPBSDegreePolicy,
       return scratch_tbc_multi_bit_programmable_bootstrap<Torus, Params>(
           static_cast<cudaStream_t>(stream), gpu_index, buffer, bsk_params,
           input_lwe_ciphertext_count, allocate_gpu_memory));
@@ -692,7 +598,7 @@ void cuda_tbc_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_async(
           lwe_input_indexes, bootstrapping_key, pbs_buffer, bsk_params,
           num_samples, num_many_lut, lut_stride);
   } else {
-    DISPATCH_POLY_SIZE(bsk_params.polynomial_size, AmortizedDegreePolicy,
+    DISPATCH_POLY_SIZE(bsk_params.polynomial_size, MultibitPBSDegreePolicy,
                        host_tbc_multi_bit_programmable_bootstrap<Torus, Params>(
                            static_cast<cudaStream_t>(stream), gpu_index,
                            lwe_array_out, lwe_output_indexes, lut_vector,
@@ -742,7 +648,7 @@ void cuda_tbc_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_generic_asy
           num_samples, num_many_lut, lut_stride);
   } else {
     DISPATCH_POLY_SIZE(
-        bsk_params.polynomial_size, AmortizedDegreePolicy,
+        bsk_params.polynomial_size, MultibitPBSDegreePolicy,
         host_tbc_multi_bit_programmable_bootstrap_generic<Torus, Params>(
             static_cast<cudaStream_t>(stream), gpu_index, lwe_array_out,
             lwe_output_indexes, lut_vector, lut_vector_indexes, lwe_array_in,

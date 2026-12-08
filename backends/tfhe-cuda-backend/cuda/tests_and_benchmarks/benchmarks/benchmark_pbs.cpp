@@ -212,38 +212,6 @@ BENCHMARK_DEFINE_F(MultiBitBootstrap_u64, TbcMultiBit)
 }
 #endif
 
-BENCHMARK_DEFINE_F(MultiBitBootstrap_u64, CgMultiBit)
-(benchmark::State &st) {
-  if (!has_support_to_cuda_programmable_bootstrap_cg_multi_bit(
-          bsk_params(), input_lwe_ciphertext_count,
-          cuda_get_max_shared_memory(gpu_index))) {
-    st.SkipWithError("Configuration not supported for fast operation");
-    return;
-  }
-
-  scratch_cuda_cg_multi_bit_programmable_bootstrap<uint64_t>(
-      stream, gpu_index, (pbs_buffer<uint64_t, MULTI_BIT> **)&buffer,
-      bsk_params(), input_lwe_ciphertext_count, true);
-  uint32_t num_many_lut = 1;
-  uint32_t lut_stride = 0;
-  for (auto _ : st) {
-    // Execute PBS
-    cuda_cg_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_async<
-        uint64_t>(stream, gpu_index, d_lwe_ct_out_array,
-                  (const uint64_t *)d_lwe_output_indexes,
-                  (const uint64_t *)d_lut_pbs_identity,
-                  (const uint64_t *)d_lut_pbs_indexes,
-                  (const uint64_t *)d_lwe_ct_in_array,
-                  (const uint64_t *)d_lwe_input_indexes,
-                  (const uint64_t *)d_bsk,
-                  (pbs_buffer<uint64_t, MULTI_BIT> *)buffer, bsk_params(),
-                  input_lwe_ciphertext_count, num_many_lut, lut_stride);
-    cuda_synchronize_stream(stream, gpu_index);
-  }
-
-  cleanup_cuda_multi_bit_programmable_bootstrap_64(stream, gpu_index, &buffer);
-}
-
 BENCHMARK_DEFINE_F(MultiBitBootstrap_u64, DefaultMultiBit)
 (benchmark::State &st) {
   scratch_cuda_multi_bit_programmable_bootstrap<uint64_t>(
@@ -400,12 +368,6 @@ BENCHMARK_REGISTER_F(MultiBitBootstrap_u64, TbcMultiBit)
                 "pbs_base_log", "pbs_level", "input_lwe_ciphertext_count",
                 "grouping_factor"});
 #endif
-
-BENCHMARK_REGISTER_F(MultiBitBootstrap_u64, CgMultiBit)
-    ->Apply(MultiBitPBSBenchmarkGenerateParams)
-    ->ArgNames({"lwe_dimension", "glwe_dimension", "polynomial_size",
-                "pbs_base_log", "pbs_level", "input_lwe_ciphertext_count",
-                "grouping_factor"});
 
 BENCHMARK_REGISTER_F(MultiBitBootstrap_u64, DefaultMultiBit)
     ->Apply(MultiBitPBSBenchmarkGenerateParams)

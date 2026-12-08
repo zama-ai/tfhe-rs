@@ -3369,13 +3369,6 @@ unsafe extern "C" {
     );
 }
 unsafe extern "C" {
-    pub fn has_support_to_cuda_programmable_bootstrap_cg_multi_bit(
-        bsk_params: CudaLweBootstrapKeyParamsFFI,
-        num_samples: u32,
-        max_shared_memory: u32,
-    ) -> bool;
-}
-unsafe extern "C" {
     pub fn cuda_convert_lwe_multi_bit_programmable_bootstrap_key_64_async(
         stream: *mut ffi::c_void,
         gpu_index: u32,

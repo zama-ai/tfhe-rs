@@ -318,10 +318,6 @@ TEST_P(ClassicalPbsBufferReuseTest_u64, shared_buffer_matches_own_buffer) {
         // message_modulus, carry_modulus, number_of_inputs, repetitions,
         // samples
 
-        // V1_4_PARAM_MESSAGE_1_CARRY_1_KS_PBS_TUNIFORM_2M128
-        (ClassicalProgrammableBootstrapTestParams){
-            879, 4, 512, new_t_uniform(46), new_t_uniform(17), 23, 1, 2, 2, 10,
-            1, 1},
         // V1_6_PARAM_GPU_MESSAGE_1_CARRY_1_KS_PBS_TUNIFORM_2M128
         (ClassicalProgrammableBootstrapTestParams){
             759, 1, 2048, new_t_uniform(50), new_t_uniform(17), 23, 1, 2, 2, 10,

@@ -1,5 +1,4 @@
 #include "polynomial/dispatch.cuh"
-#include "programmable_bootstrap_cg_multibit.cuh"
 #include "programmable_bootstrap_multibit_128.cuh"
 
 template <typename InputTorus>
@@ -17,22 +16,6 @@ uint64_t scratch_cuda_multi_bit_programmable_bootstrap_128_async(
           input_lwe_ciphertext_count, allocate_gpu_memory));
 }
 
-template <typename InputTorus>
-uint64_t scratch_cuda_cg_multi_bit_programmable_bootstrap_128(
-    void *stream, uint32_t gpu_index,
-    pbs_buffer<__uint128_t, MULTI_BIT> **buffer,
-    const CudaLweBootstrapKeyParamsFFI &bsk_params,
-    uint32_t input_lwe_ciphertext_count, bool allocate_gpu_memory) {
-
-  // AmortizedDegree for 4096 avoids register exhaustion in 128-bit multibit PBS
-  DISPATCH_POLY_SIZE(
-      bsk_params.polynomial_size, Multibit128DegreePolicy,
-      return scratch_cg_multi_bit_programmable_bootstrap_128<InputTorus,
-                                                             Params>(
-          static_cast<cudaStream_t>(stream), gpu_index, buffer, bsk_params,
-          input_lwe_ciphertext_count, allocate_gpu_memory));
-}
-
 uint64_t scratch_cuda_multi_bit_programmable_bootstrap_128_async(
     void *stream, uint32_t gpu_index, int8_t **buffer,
     CudaLweBootstrapKeyParamsFFI bsk_params,
@@ -42,21 +25,10 @@ uint64_t scratch_cuda_multi_bit_programmable_bootstrap_128_async(
           "multi-bit (pbs_type %u).",
           bsk_params.pbs_type)
 
-  bool supports_cg =
-      supports_cooperative_groups_on_multibit_programmable_bootstrap_128<
-          __uint128_t>(bsk_params, input_lwe_ciphertext_count,
-                       cuda_get_max_shared_memory(gpu_index));
-
-  if (supports_cg)
-    return scratch_cuda_cg_multi_bit_programmable_bootstrap_128<uint64_t>(
-        stream, gpu_index,
-        reinterpret_cast<pbs_buffer<__uint128_t, MULTI_BIT> **>(buffer),
-        bsk_params, input_lwe_ciphertext_count, allocate_gpu_memory);
-  else
-    return scratch_cuda_multi_bit_programmable_bootstrap_128_async<uint64_t>(
-        stream, gpu_index,
-        reinterpret_cast<pbs_buffer<__uint128_t, MULTI_BIT> **>(buffer),
-        bsk_params, input_lwe_ciphertext_count, allocate_gpu_memory);
+  return scratch_cuda_multi_bit_programmable_bootstrap_128_async<uint64_t>(
+      stream, gpu_index,
+      reinterpret_cast<pbs_buffer<__uint128_t, MULTI_BIT> **>(buffer),
+      bsk_params, input_lwe_ciphertext_count, allocate_gpu_memory);
 }
 
 template <typename InputTorus>
@@ -73,26 +45,6 @@ void cuda_multi_bit_programmable_bootstrap_128_async(
   DISPATCH_POLY_SIZE(
       bsk_params.polynomial_size, Multibit128DegreePolicy,
       host_multi_bit_programmable_bootstrap_128<InputTorus, Params>(
-          static_cast<cudaStream_t>(stream), gpu_index, lwe_array_out,
-          lwe_output_indexes, lut_vector, lwe_array_in, lwe_input_indexes,
-          bootstrapping_key, pbs_buffer, bsk_params, num_samples, num_many_lut,
-          lut_stride));
-}
-
-template <typename InputTorus>
-void cuda_cg_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_128_async(
-    void *stream, uint32_t gpu_index, __uint128_t *lwe_array_out,
-    InputTorus const *lwe_output_indexes, __uint128_t const *lut_vector,
-    InputTorus const *lwe_array_in, InputTorus const *lwe_input_indexes,
-    __uint128_t const *bootstrapping_key,
-    pbs_buffer<__uint128_t, MULTI_BIT> *pbs_buffer,
-    const CudaLweBootstrapKeyParamsFFI &bsk_params, uint32_t num_samples,
-    uint32_t num_many_lut, uint32_t lut_stride) {
-
-  // AmortizedDegree for 4096 avoids register exhaustion in 128-bit multibit PBS
-  DISPATCH_POLY_SIZE(
-      bsk_params.polynomial_size, Multibit128DegreePolicy,
-      host_cg_multi_bit_programmable_bootstrap_128<InputTorus, Params>(
           static_cast<cudaStream_t>(stream), gpu_index, lwe_array_out,
           lwe_output_indexes, lut_vector, lwe_array_in, lwe_input_indexes,
           bootstrapping_key, pbs_buffer, bsk_params, num_samples, num_many_lut,
@@ -117,16 +69,6 @@ void cuda_multi_bit_programmable_bootstrap_128_async(
   auto *buffer =
       reinterpret_cast<pbs_buffer<__uint128_t, MULTI_BIT> *>(mem_ptr);
   switch (buffer->pbs_variant) {
-  case PBS_VARIANT::CG:
-    cuda_cg_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_128_async<
-        uint64_t>(stream, gpu_index, static_cast<__uint128_t *>(lwe_array_out),
-                  static_cast<const uint64_t *>(lwe_output_indexes),
-                  static_cast<const __uint128_t *>(lut_vector),
-                  static_cast<const uint64_t *>(lwe_array_in),
-                  static_cast<const uint64_t *>(lwe_input_indexes),
-                  static_cast<const __uint128_t *>(bootstrapping_key), buffer,
-                  bsk_params, num_samples, num_many_lut, lut_stride);
-    break;
   case PBS_VARIANT::DEFAULT:
     cuda_multi_bit_programmable_bootstrap_128_async<uint64_t>(
         stream, gpu_index, static_cast<__uint128_t *>(lwe_array_out),
@@ -203,18 +145,6 @@ void cuda_multi_bit_programmable_bootstrap_noise_tests_128_async(
   auto *pbs_buf =
       reinterpret_cast<pbs_buffer<__uint128_t, MULTI_BIT> *>(buffer);
   switch (pbs_buf->pbs_variant) {
-  case PBS_VARIANT::CG:
-    host_cg_multi_bit_programmable_bootstrap_noise_tests_128<uint64_t,
-                                                             Degree<2048>>(
-        static_cast<cudaStream_t>(stream), gpu_index,
-        static_cast<__uint128_t *>(lwe_array_out),
-        static_cast<const uint64_t *>(lwe_output_indexes),
-        static_cast<const __uint128_t *>(lut_vector),
-        static_cast<const uint64_t *>(lwe_array_in),
-        static_cast<const uint64_t *>(lwe_input_indexes),
-        static_cast<const __uint128_t *>(bootstrapping_key), pbs_buf,
-        bsk_params, num_samples, num_many_lut, lut_stride);
-    break;
   case PBS_VARIANT::DEFAULT:
     host_multi_bit_programmable_bootstrap_noise_tests_128<uint64_t,
                                                           Degree<2048>>(

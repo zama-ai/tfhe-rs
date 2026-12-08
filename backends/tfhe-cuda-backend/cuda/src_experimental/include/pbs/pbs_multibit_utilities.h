@@ -43,22 +43,6 @@ void cuda_tbc_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_async(
 #endif
 
 template <typename Torus>
-uint64_t scratch_cuda_cg_multi_bit_programmable_bootstrap(
-    void *stream, uint32_t gpu_index, pbs_buffer<Torus, MULTI_BIT> **pbs_buffer,
-    const CudaLweBootstrapKeyParamsFFI &bsk_params,
-    uint32_t input_lwe_ciphertext_count, bool allocate_gpu_memory);
-
-template <typename Torus>
-void cuda_cg_multi_bit_programmable_bootstrap_lwe_ciphertext_vector_async(
-    void *stream, uint32_t gpu_index, Torus *lwe_array_out,
-    Torus const *lwe_output_indexes, Torus const *lut_vector,
-    Torus const *lut_vector_indexes, Torus const *lwe_array_in,
-    Torus const *lwe_input_indexes, Torus const *bootstrapping_key,
-    pbs_buffer<Torus, MULTI_BIT> *pbs_buffer,
-    const CudaLweBootstrapKeyParamsFFI &bsk_params, uint32_t num_samples,
-    uint32_t num_many_lut, uint32_t lut_stride);
-
-template <typename Torus>
 uint64_t scratch_cuda_multi_bit_programmable_bootstrap(
     void *stream, uint32_t gpu_index, pbs_buffer<Torus, MULTI_BIT> **pbs_buffer,
     const CudaLweBootstrapKeyParamsFFI &bsk_params,
@@ -87,12 +71,6 @@ template <typename Torus>
 uint64_t get_buffer_size_partial_sm_multibit_programmable_bootstrap_step_one(
     uint32_t polynomial_size);
 template <typename Torus>
-uint64_t get_buffer_size_full_sm_cg_multibit_programmable_bootstrap(
-    uint32_t polynomial_size);
-template <typename Torus>
-uint64_t get_buffer_size_partial_sm_cg_multibit_programmable_bootstrap(
-    uint32_t polynomial_size);
-template <typename Torus>
 uint64_t get_buffer_size_sm_dsm_plus_tbc_multibit_programmable_bootstrap(
     uint32_t polynomial_size);
 template <typename Torus>
@@ -117,7 +95,6 @@ struct pbs_buffer<Torus, PBS_TYPE::MULTI_BIT> : public pbs_buffer_base {
   int8_t *d_mem_keybundle = nullptr;
   int8_t *d_mem_acc_step_one = nullptr;
   int8_t *d_mem_acc_step_two = nullptr;
-  int8_t *d_mem_acc_cg = nullptr;
   int8_t *d_mem_acc_tbc = nullptr;
   uint64_t lwe_chunk_size;
   fft_element_type *keybundle_fft = nullptr;
@@ -248,27 +225,6 @@ public:
           stream, gpu_index, size_tracker, allocate_gpu_memory);
   }
 
-  pbs_buffer(cudaStream_t stream, uint32_t gpu_index,
-             const CudaLweBootstrapKeyParamsFFI &bsk_params,
-             uint32_t input_lwe_ciphertext_count, uint64_t lwe_chunk_size,
-             pbs_variant_tag<PBS_VARIANT::CG>, bool allocate_gpu_memory,
-             uint64_t &size_tracker)
-      : pbs_buffer(stream, gpu_index, bsk_params, input_lwe_ciphertext_count,
-                   lwe_chunk_size, allocate_gpu_memory, size_tracker) {
-    pbs_variant = PBS_VARIANT::CG;
-
-    uint64_t full_sm_cg_accumulate =
-        get_buffer_size_full_sm_cg_multibit_programmable_bootstrap<Torus>(
-            polynomial_size);
-    uint64_t partial_sm_cg_accumulate =
-        get_buffer_size_partial_sm_cg_multibit_programmable_bootstrap<Torus>(
-            polynomial_size);
-
-    d_mem_acc_cg = allocate_accumulator_scratch(
-        accumulator_block_count(), partial_sm_cg_accumulate,
-        full_sm_cg_accumulate, stream, gpu_index, size_tracker);
-  }
-
 #if CUDA_ARCH >= 900
   // Used by the 64-bit PBS only; there is no 128-bit multi-bit TBC kernel.
   // Constructors of a class template are instantiated only when called.
@@ -306,8 +262,6 @@ public:
     cuda_drop_with_size_tracking_async(d_mem_acc_step_one, stream, gpu_index,
                                        gpu_memory_allocated);
     cuda_drop_with_size_tracking_async(d_mem_acc_step_two, stream, gpu_index,
-                                       gpu_memory_allocated);
-    cuda_drop_with_size_tracking_async(d_mem_acc_cg, stream, gpu_index,
                                        gpu_memory_allocated);
     cuda_drop_with_size_tracking_async(d_mem_acc_tbc, stream, gpu_index,
                                        gpu_memory_allocated);
