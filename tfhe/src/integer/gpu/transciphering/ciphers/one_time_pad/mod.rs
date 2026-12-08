@@ -47,7 +47,7 @@ use crate::integer::gpu::transciphering::{
 use crate::integer::gpu::CudaServerKey;
 use crate::integer::RadixCiphertext;
 use crate::shortint::oprf::OprfSeed;
-use crate::shortint::Ciphertext;
+use crate::shortint::{CarryModulus, Ciphertext, MessageModulus};
 use crate::transciphering::{
     packed_squashed_layout, CompressedOneTimePadFheSecretMask,
     CompressedSquashedNoiseOneTimePadFheSecretMask, FheKeyStreamError, InsufficientKeystream,
@@ -535,8 +535,8 @@ impl<S: OneTimePadKeystreamSource> OneTimePadKeystreamSource for &S {
 }
 
 /// Squashed blocks of a mask without ciphertext. The backend cannot squash an empty list, and a
-/// mask squashed on CPU has no ciphertext to take the LWE size from. Nothing reads this size in
-/// an empty list.
+/// mask squashed on CPU has no ciphertext to take the LWE size from. Nothing reads this size nor
+/// these moduli in an empty list.
 fn empty_squashed_blocks(streams: &CudaStreams) -> CudaSquashedNoiseRadixCiphertext {
     CudaSquashedNoiseRadixCiphertext {
         packed_d_blocks: CudaLweCiphertextList::new(
@@ -545,7 +545,8 @@ fn empty_squashed_blocks(streams: &CudaStreams) -> CudaSquashedNoiseRadixCiphert
             CiphertextModulus::new_native(),
             streams,
         ),
-        info: CudaRadixCiphertextInfo { blocks: Vec::new() },
+        message_modulus: MessageModulus(0),
+        carry_modulus: CarryModulus(0),
         original_block_count: 0,
     }
 }
@@ -602,7 +603,7 @@ impl CudaSquashedNoiseOneTimePadFheSecretMask {
         streams: &CudaStreams,
     ) -> crate::Result<CompressedSquashedNoiseOneTimePadFheSecretMask> {
         // As on CPU, an empty mask is compressed into an empty list
-        let ciphertexts = if self.secret_mask.info.blocks.is_empty() {
+        let ciphertexts = if self.is_empty() {
             &[]
         } else {
             slice::from_ref(&self.secret_mask)
@@ -630,17 +631,21 @@ impl CudaSquashedNoiseOneTimePadFheSecretMask {
         comp_key: &CudaNoiseSquashingCompressionKey,
         streams: &CudaStreams,
     ) -> u64 {
-        let blocks = &self.secret_mask;
-        let Some(first) = blocks.info.blocks.first() else {
+        if self.is_empty() {
             return 0;
-        };
+        }
+        let blocks = &self.secret_mask;
         comp_key.get_compression_size_on_gpu(
             blocks.packed_d_blocks.lwe_ciphertext_count().0 as u32,
             blocks.packed_d_blocks.ciphertext_modulus(),
-            first.message_modulus,
-            first.carry_modulus,
+            blocks.message_modulus,
+            blocks.carry_modulus,
             streams,
         )
+    }
+
+    fn is_empty(&self) -> bool {
+        self.secret_mask.packed_d_blocks.lwe_ciphertext_count().0 == 0
     }
 }
 

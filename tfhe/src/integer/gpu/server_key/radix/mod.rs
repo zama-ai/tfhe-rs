@@ -1068,6 +1068,8 @@ impl CudaServerKey {
         let mut input_degrees = input.info.blocks.iter().map(|b| b.degree.0).collect();
         let mut input_noise_levels = input.info.blocks.iter().map(|b| b.noise_level.0).collect();
 
+        // The backend writes the metadata of the output blocks, which squashed noise ciphertexts
+        // do not track
         let mut output_degrees = vec![0_u64; num_output_blocks];
         let mut output_noise_levels = vec![0_u64; num_output_blocks];
         let input_slice = input.d_blocks.0.d_vec.as_slice(.., 0).unwrap();
@@ -1106,11 +1108,6 @@ impl CudaServerKey {
                 self.message_modulus,
                 self.carry_modulus,
             );
-        }
-
-        for (i, info) in output.info.blocks.iter_mut().enumerate() {
-            info.degree = Degree(output_degrees[i]);
-            info.noise_level = NoiseLevel(output_noise_levels[i]);
         }
     }
 

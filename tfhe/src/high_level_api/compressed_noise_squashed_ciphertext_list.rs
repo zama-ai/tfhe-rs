@@ -425,13 +425,11 @@ impl HlSquashedNoiseExpandable for SquashedNoiseFheInt {}
 #[cfg(feature = "gpu")]
 mod gpu {
     use super::create_error_message;
-    use crate::core_crypto::gpu::lwe_ciphertext_list::CudaLweCiphertextList;
     use crate::high_level_api::booleans::InnerSquashedNoiseBoolean;
     use crate::high_level_api::integers::signed::InnerSquashedNoiseSignedRadixCiphertext;
     use crate::high_level_api::integers::unsigned::InnerSquashedNoiseRadixCiphertext;
     use crate::high_level_api::SquashedNoiseCiphertextState;
     use crate::integer::ciphertext::DataKind;
-    use crate::integer::gpu::ciphertext::info::CudaRadixCiphertextInfo;
     use crate::integer::gpu::ciphertext::squashed_noise::{
         CudaSquashedNoiseBooleanBlock, CudaSquashedNoiseRadixCiphertext,
         CudaSquashedNoiseSignedRadixCiphertext,
@@ -442,14 +440,13 @@ mod gpu {
 
     impl CudaSquashedNoiseExpandable for SquashedNoiseFheBool {
         fn from_expanded_blocks(
-            blocks: CudaLweCiphertextList<u128>,
-            info: CudaRadixCiphertextInfo,
+            blocks: CudaSquashedNoiseRadixCiphertext,
             kind: DataKind,
         ) -> crate::Result<Self> {
             if kind != DataKind::Boolean {
                 return Err(create_error_message(DataKind::Boolean, kind));
             }
-            CudaSquashedNoiseBooleanBlock::from_expanded_blocks(blocks, info, kind).map(|v| {
+            CudaSquashedNoiseBooleanBlock::from_expanded_blocks(blocks, kind).map(|v| {
                 Self::new(
                     InnerSquashedNoiseBoolean::Cuda(v),
                     SquashedNoiseCiphertextState::PostDecompression,
@@ -461,8 +458,7 @@ mod gpu {
 
     impl CudaSquashedNoiseExpandable for SquashedNoiseFheUint {
         fn from_expanded_blocks(
-            blocks: CudaLweCiphertextList<u128>,
-            info: CudaRadixCiphertextInfo,
+            blocks: CudaSquashedNoiseRadixCiphertext,
             kind: DataKind,
         ) -> crate::Result<Self> {
             if !matches!(kind, DataKind::Unsigned(_)) {
@@ -471,7 +467,7 @@ mod gpu {
                     kind,
                 ));
             }
-            CudaSquashedNoiseRadixCiphertext::from_expanded_blocks(blocks, info, kind).map(|v| {
+            CudaSquashedNoiseRadixCiphertext::from_expanded_blocks(blocks, kind).map(|v| {
                 Self::new(
                     InnerSquashedNoiseRadixCiphertext::Cuda(v),
                     SquashedNoiseCiphertextState::PostDecompression,
@@ -482,8 +478,7 @@ mod gpu {
     }
     impl CudaSquashedNoiseExpandable for SquashedNoiseFheInt {
         fn from_expanded_blocks(
-            blocks: CudaLweCiphertextList<u128>,
-            info: CudaRadixCiphertextInfo,
+            blocks: CudaSquashedNoiseRadixCiphertext,
             kind: DataKind,
         ) -> crate::Result<Self> {
             if !matches!(kind, DataKind::Signed(_)) {
@@ -492,15 +487,13 @@ mod gpu {
                     kind,
                 ));
             }
-            CudaSquashedNoiseSignedRadixCiphertext::from_expanded_blocks(blocks, info, kind).map(
-                |v| {
-                    Self::new(
-                        InnerSquashedNoiseSignedRadixCiphertext::Cuda(v),
-                        SquashedNoiseCiphertextState::PostDecompression,
-                        Tag::default(),
-                    )
-                },
-            )
+            CudaSquashedNoiseSignedRadixCiphertext::from_expanded_blocks(blocks, kind).map(|v| {
+                Self::new(
+                    InnerSquashedNoiseSignedRadixCiphertext::Cuda(v),
+                    SquashedNoiseCiphertextState::PostDecompression,
+                    Tag::default(),
+                )
+            })
         }
     }
 }
