@@ -10,6 +10,7 @@ use crate::integer::server_key::radix_parallel::tests_unsigned::test_kv_store::{
     default_kv_store_contains_value_test, default_kv_store_get_update_test,
     default_kv_store_map_test, GET_UPDATE_STORE_SIZES,
 };
+#[cfg(feature = "gpu-experimental-pbs")]
 use crate::shortint::parameters::test_params::TEST_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
 use crate::shortint::parameters::{TestParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128};
 
