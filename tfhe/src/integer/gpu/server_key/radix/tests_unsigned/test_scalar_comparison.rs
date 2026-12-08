@@ -1,3 +1,6 @@
+use super::legacy_default_tests::{
+    legacy_default_scalar_comparison_test, legacy_default_scalar_minmax_test,
+};
 use crate::core_crypto::gpu::CudaStreams;
 use crate::integer::gpu::ciphertext::CudaUnsignedRadixCiphertext;
 use crate::integer::gpu::server_key::radix::tests_unsigned::{
@@ -5,8 +8,7 @@ use crate::integer::gpu::server_key::radix::tests_unsigned::{
 };
 use crate::integer::gpu::{gen_keys_gpu, CudaServerKey};
 use crate::integer::server_key::radix_parallel::tests_unsigned::test_scalar_comparison::{
-    test_default_scalar_function, test_default_scalar_minmax, test_scalar_minmax_out_of_range,
-    test_unchecked_scalar_function, test_unchecked_scalar_minmax,
+    test_scalar_minmax_out_of_range, test_unchecked_scalar_function, test_unchecked_scalar_minmax,
 };
 use crate::integer::U256;
 use crate::shortint::parameters::test_params::*;
@@ -37,7 +39,7 @@ macro_rules! define_gpu_scalar_comparison_test_functions {
             fn [<integer_default_scalar_ $comparison_name $clear_type:lower>]<P>(param: P) where P: Into<TestParameters> {
                 let num_tests = 1;
                 let executor = GpuFunctionExecutor::new(&CudaServerKey::[<scalar_ $comparison_name>]);
-                test_default_scalar_function(
+                legacy_default_scalar_comparison_test(
                     param,
                     num_tests,
                     executor,
@@ -78,7 +80,7 @@ where
     P: Into<TestParameters>,
 {
     let executor = GpuFunctionExecutor::new(CudaServerKey::scalar_min);
-    test_default_scalar_minmax(params, 2, executor, std::cmp::min::<U256>);
+    legacy_default_scalar_minmax_test(params, 2, executor, std::cmp::min::<U256>);
 }
 
 fn integer_scalar_max_u256<P>(params: P)
@@ -86,7 +88,7 @@ where
     P: Into<TestParameters>,
 {
     let executor = GpuFunctionExecutor::new(CudaServerKey::scalar_max);
-    test_default_scalar_minmax(params, 2, executor, std::cmp::max::<U256>);
+    legacy_default_scalar_minmax_test(params, 2, executor, std::cmp::max::<U256>);
 }
 
 // The goal of this function is to ensure that scalar comparisons

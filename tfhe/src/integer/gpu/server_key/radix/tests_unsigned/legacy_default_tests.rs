@@ -11,6 +11,8 @@
 //!
 //! Once the rotations are aligned, point the GPU wrappers at the harness tests and the CPU
 //! unchecked tests, fixing the GPU operations the harness catches, and delete this file.
+use crate::core_crypto::prelude::UnsignedNumeric;
+use crate::integer::block_decomposition::{DecomposableInto, RecomposableFrom};
 use crate::integer::keycache::KEY_CACHE;
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
 use crate::integer::server_key::radix_parallel::tests_unsigned::{
@@ -20,7 +22,9 @@ use crate::integer::server_key::radix_parallel::tests_unsigned::{
 };
 use crate::integer::{BooleanBlock, ClientKey, RadixCiphertext, RadixClientKey};
 use crate::shortint::parameters::*;
+use rand::distributions::Standard;
 use rand::prelude::*;
+use std::ops::AddAssign;
 use std::sync::Arc;
 
 pub(crate) fn legacy_default_scalar_rotate_right_test<P, T>(param: P, mut executor: T)
@@ -744,5 +748,135 @@ where
         let result = executor.execute((&condition, &two, &two));
         assert!(result.block_carries_are_empty());
         assert_eq!(cks.decrypt::<u64>(&result), 2);
+    }
+}
+
+pub(crate) fn legacy_default_scalar_comparison_test<P, T, ClearF, Scalar>(
+    param: P,
+    num_test: usize,
+    mut executor: T,
+    clear_fn: ClearF,
+) where
+    P: Into<TestParameters>,
+    Scalar: UnsignedNumeric
+        + AddAssign<Scalar>
+        + DecomposableInto<u64>
+        + RecomposableFrom<u64>
+        + From<bool>,
+    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, Scalar), BooleanBlock>,
+    ClearF: Fn(Scalar, Scalar) -> Scalar,
+    Standard: Distribution<Scalar>,
+{
+    let (cks, sks) = KEY_CACHE.get_from_params(param);
+    let num_block = Scalar::BITS.div_ceil(cks.parameters().message_modulus().0.ilog2() as usize);
+    assert_eq!(
+        Scalar::BITS as u32 % cks.parameters().message_modulus().0.ilog2(),
+        0,
+        "bit width must be a multiple of number of bit in a block"
+    );
+
+    let mut rng = rand::thread_rng();
+
+    let sks = Arc::new(sks);
+    let cks = RadixClientKey::from((cks, num_block));
+
+    executor.setup(&cks, sks.clone());
+
+    for _ in 0..num_test {
+        let mut clear_0 = rng.gen::<Scalar>();
+        let clear_1 = rng.gen::<Scalar>();
+
+        let mut ct_0 = cks.encrypt(clear_0);
+
+        // Raise the degree, so as to ensure worst case path in operations
+        while ct_0.block_carries_are_empty() {
+            let clear_2 = rng.gen::<Scalar>();
+            let ct_2 = cks.encrypt(clear_2);
+            sks.unchecked_add_assign(&mut ct_0, &ct_2);
+            clear_0 += clear_2;
+        }
+
+        // Sanity decryption checks
+        {
+            let a: Scalar = cks.decrypt(&ct_0);
+            assert_eq!(a, clear_0);
+        }
+
+        assert!(!ct_0.block_carries_are_empty());
+        let encrypted_result = executor.execute((&ct_0, clear_1));
+
+        // Sanity decryption checks
+        {
+            let a: Scalar = cks.decrypt(&ct_0);
+            assert_eq!(a, clear_0);
+        }
+
+        let decrypted_result: Scalar = cks.decrypt_bool(&encrypted_result).into();
+
+        let expected_result = clear_fn(clear_0, clear_1);
+        assert_eq!(decrypted_result, expected_result);
+    }
+}
+
+pub(crate) fn legacy_default_scalar_minmax_test<P, T, ClearF, Scalar>(
+    param: P,
+    num_test: usize,
+    mut executor: T,
+    clear_fn: ClearF,
+) where
+    P: Into<TestParameters>,
+    Scalar: UnsignedNumeric + AddAssign<Scalar> + DecomposableInto<u64> + RecomposableFrom<u64>,
+    T: for<'a> FunctionExecutor<(&'a RadixCiphertext, Scalar), RadixCiphertext>,
+    ClearF: Fn(Scalar, Scalar) -> Scalar,
+    Standard: Distribution<Scalar>,
+{
+    let (cks, sks) = KEY_CACHE.get_from_params(param);
+    let num_block = Scalar::BITS.div_ceil(cks.parameters().message_modulus().0.ilog2() as usize);
+    assert_eq!(
+        Scalar::BITS as u32 % cks.parameters().message_modulus().0.ilog2(),
+        0,
+        "bit width must be a multiple of number of bit in a block"
+    );
+
+    let mut rng = rand::thread_rng();
+
+    let sks = Arc::new(sks);
+    let cks = RadixClientKey::from((cks, num_block));
+
+    executor.setup(&cks, sks.clone());
+
+    for _ in 0..num_test {
+        let mut clear_0 = rng.gen::<Scalar>();
+        let clear_1 = rng.gen::<Scalar>();
+
+        let mut ct_0 = cks.encrypt(clear_0);
+
+        // Raise the degree, so as to ensure worst case path in operations
+        while ct_0.block_carries_are_empty() {
+            let clear_2 = rng.gen::<Scalar>();
+            let ct_2 = cks.encrypt(clear_2);
+            sks.unchecked_add_assign(&mut ct_0, &ct_2);
+            clear_0 += clear_2;
+        }
+
+        // Sanity decryption checks
+        {
+            let a: Scalar = cks.decrypt(&ct_0);
+            assert_eq!(a, clear_0);
+        }
+
+        assert!(!ct_0.block_carries_are_empty());
+        let encrypted_result = executor.execute((&ct_0, clear_1));
+
+        // Sanity decryption checks
+        {
+            let a: Scalar = cks.decrypt(&ct_0);
+            assert_eq!(a, clear_0);
+        }
+
+        let decrypted_result: Scalar = cks.decrypt(&encrypted_result);
+
+        let expected_result = clear_fn(clear_0, clear_1);
+        assert_eq!(decrypted_result, expected_result);
     }
 }
