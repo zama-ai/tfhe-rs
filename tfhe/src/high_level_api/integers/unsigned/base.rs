@@ -1297,7 +1297,11 @@ where
                         ),
                     ))
                 } else {
-                    Err(crate::Error::new("Output type does not have enough bits to represent all possible output values".to_string()))
+                    Err(crate::Error::new(
+                        "Output type does not have enough bits to represent \
+                        all possible output values"
+                            .to_string(),
+                    ))
                 }
             }
             #[cfg(feature = "gpu")]
@@ -1333,7 +1337,11 @@ where
                         ),
                     ))
                 } else {
-                    Err(crate::Error::new("Output type does not have enough bits to represent all possible output values".to_string()))
+                    Err(crate::Error::new(
+                        "Output type does not have enough bits to represent \
+                        all possible output values"
+                            .to_string(),
+                    ))
                 }
             }
             #[cfg(feature = "hpu")]
@@ -1457,7 +1465,11 @@ where
                         ReRandomizationMetadata::default(),
                     ))
                 } else {
-                    Err(crate::Error::new("Output type does not have enough bits to represent all possible output values".to_string()))
+                    Err(crate::Error::new(
+                        "Output type does not have enough bits to represent \
+                        all possible output values"
+                            .to_string(),
+                    ))
                 }
             }
             #[cfg(feature = "gpu")]
@@ -1487,7 +1499,11 @@ where
                         ReRandomizationMetadata::default(),
                     ))
                 } else {
-                    Err(crate::Error::new("Output type does not have enough bits to represent all possible output values".to_string()))
+                    Err(crate::Error::new(
+                        "Output type does not have enough bits to represent \
+                        all possible output values"
+                            .to_string(),
+                    ))
                 }
             }
             #[cfg(feature = "hpu")]
@@ -1991,7 +2007,7 @@ where
                         key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                     self.ciphertext
                         .as_cpu_mut()
-                        .re_randomize(rerand_key, seed)?;
+                        .re_randomize(rerand_key, key.pbs_key(), seed)?;
                 }
                 #[cfg(feature = "gpu")]
                 InternalServerKey::Cuda(cuda_key) => {

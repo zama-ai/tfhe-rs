@@ -1,7 +1,7 @@
 //! Update the random elements (mask and noise) of a ciphertext without changing its plaintext value
 //!
 //! This works by generating encrypted zeros using a public key, that will be added to the input
-//! ciphertexts
+//! ciphertexts. Ciphertexts encrypted under the compute keys are then bootstrapped.
 
 use crate::core_crypto::algorithms::lwe_encryption::re_randomization::rerand_encrypt_lwe_compact_ciphertext_list_with_compact_public_key;
 use crate::core_crypto::algorithms::{keyswitch_lwe_ciphertext, lwe_ciphertext_add_assign};
@@ -11,10 +11,11 @@ use crate::core_crypto::commons::parameters::{LweCiphertextCount, PlaintextCount
 use crate::core_crypto::commons::traits::*;
 use crate::core_crypto::entities::{LweCiphertext, LweCompactCiphertextList, PlaintextList};
 use crate::core_crypto::prelude::lwe_compact_ciphertext_list_add_assign;
+use crate::shortint::atomic_pattern::AtomicPattern;
 use crate::shortint::ciphertext::NoiseLevel;
 use crate::shortint::key_switching_key::KeySwitchingKeyMaterialView;
 use crate::shortint::oprf::{OprfSeed, RandomBitsRleLeBytes};
-use crate::shortint::{Ciphertext, CompactPublicKey, PBSOrder};
+use crate::shortint::{Ciphertext, CompactPublicKey, PBSOrder, ServerKey};
 
 use rayon::prelude::*;
 use shake::{ExtendableOutput, Update, XofReader};
@@ -274,6 +275,59 @@ impl ReRandomizationSeedGen {
     }
 }
 
+/// Checks that `ct` can be re-randomized then bootstrapped by `server_key` without changing the
+/// value it encrypts.
+fn check_ciphertext_can_be_re_randomized(
+    ct: &Ciphertext,
+    server_key: &ServerKey,
+) -> crate::Result<()> {
+    if ct.noise_level() > NoiseLevel::NOMINAL {
+        return Err(crate::error!(
+            "Tried to re-randomize a Ciphertext with non-nominal NoiseLevel.",
+        ));
+    }
+
+    if ct.atomic_pattern != server_key.atomic_pattern.kind() {
+        return Err(crate::error!(
+            "Mismatched AtomicPatternKind between Ciphertext being re-randomized \
+            and provided ServerKey.",
+        ));
+    }
+
+    // The identity lookup table is built for the encoding of the server key
+    if ct.message_modulus != server_key.message_modulus
+        || ct.carry_modulus != server_key.carry_modulus
+    {
+        return Err(crate::error!(
+            "Mismatched MessageModulus or CarryModulus between Ciphertext being re-randomized \
+            and provided ServerKey.",
+        ));
+    }
+
+    if ct.ct.lwe_size() != server_key.ciphertext_lwe_dimension().to_lwe_size() {
+        return Err(crate::error!(
+            "Mismatched LweSize between Ciphertext being re-randomized and provided ServerKey.",
+        ));
+    }
+
+    if ct.ct.ciphertext_modulus() != server_key.ciphertext_modulus {
+        return Err(crate::error!(
+            "Mismatched CiphertextModulus between Ciphertext being re-randomized \
+            and provided ServerKey.",
+        ));
+    }
+
+    // A value above the max degree overflows in the padding bit, the bootstrap would not return it
+    if server_key.max_degree().validate(ct.degree).is_err() {
+        return Err(crate::error!(
+            "Tried to re-randomize a Ciphertext whose Degree exceeds \
+            the MaxDegree of the provided ServerKey.",
+        ));
+    }
+
+    Ok(())
+}
+
 impl CompactPublicKey {
     pub(crate) fn prepare_cpk_zero_for_rerand(
         &self,
@@ -320,24 +374,35 @@ impl CompactPublicKey {
     /// Re-randomize a list of ciphertexts using the provided seed and compact public key
     ///
     /// The key and seed are used to generate encryptions of zero that will be added to the input
-    /// ciphertexts.
+    /// ciphertexts. Each ciphertext is then bootstrapped by `server_key` with an identity lookup
+    /// table: the outputs have the noise of a bootstrap output and keep the degree of the inputs.
+    ///
+    /// If one of the ciphertexts cannot be re-randomized with the provided keys, an error is
+    /// returned and no ciphertext is modified.
     pub fn re_randomize_ciphertexts(
         &self,
         cts: &mut [Ciphertext],
         key_switching_key_material: Option<&KeySwitchingKeyMaterialView>,
+        server_key: &ServerKey,
         seed: ReRandomizationSeed,
     ) -> crate::Result<()> {
         match key_switching_key_material {
-            Some(key_switching_key_material) => {
-                self.re_randomize_ciphertexts_with_keyswitch(cts, key_switching_key_material, seed)
-            }
-            None => self.re_randomize_ciphertexts_without_keyswitch(cts, seed),
+            Some(key_switching_key_material) => self.re_randomize_ciphertexts_with_keyswitch(
+                cts,
+                server_key,
+                key_switching_key_material,
+                seed,
+            ),
+            None => self.re_randomize_ciphertexts_without_keyswitch(cts, server_key, seed),
         }
     }
 
+    /// See [`Self::re_randomize_ciphertexts`], the encryptions of zero are keyswitched with
+    /// `key_switching_key_material` before they are added to the ciphertexts.
     pub fn re_randomize_ciphertexts_with_keyswitch(
         &self,
         cts: &mut [Ciphertext],
+        server_key: &ServerKey,
         key_switching_key_material: &KeySwitchingKeyMaterialView,
         seed: ReRandomizationSeed,
     ) -> crate::Result<()> {
@@ -356,10 +421,9 @@ impl CompactPublicKey {
                 let err = "Mismatched LweSize between Ciphertext being re-randomized and provided \
                 KeySwitchingKeyMaterialView.";
                 return Err(crate::error!("{}", err));
-            } else if ct.noise_level() > NoiseLevel::NOMINAL {
-                let err = "Tried to re-randomize a Ciphertext with non-nominal NoiseLevel.";
-                return Err(crate::error!("{}", err));
             }
+
+            check_ciphertext_can_be_re_randomized(ct, server_key)?;
         }
 
         if ksk_pbs_order != PBSOrder::KeyswitchBootstrap {
@@ -393,6 +457,8 @@ impl CompactPublicKey {
 
         let zero_lwes = encryption_of_zero.expand_into_lwe_ciphertext_list();
 
+        let identity_lut = server_key.generate_lookup_table(|x| x);
+
         cts.par_iter_mut()
             .zip(zero_lwes.par_iter())
             .for_each(|(ct, lwe_randomizer_cpk)| {
@@ -419,14 +485,25 @@ impl CompactPublicKey {
                 // We take ciphertexts whose noise level is Nominal or less i.e. Zero, so we can
                 // unconditionally set the noise
                 ct.set_noise_level_to_nominal();
+
+                // The identity does not change the encrypted value: the input degree still bounds
+                // it and is tighter than the degree of the lookup table, which is
+                // the max degree.
+                let input_degree = ct.degree;
+                server_key.apply_lookup_table_assign(ct, &identity_lut);
+                ct.degree = input_degree;
             });
 
         Ok(())
     }
 
+    /// See [`Self::re_randomize_ciphertexts`], the encryptions of zero are added to the
+    /// ciphertexts without a keyswitch: the compact public key must have been generated from the
+    /// secret key the ciphertexts are encrypted under.
     pub fn re_randomize_ciphertexts_without_keyswitch(
         &self,
         cts: &mut [Ciphertext],
+        server_key: &ServerKey,
         seed: ReRandomizationSeed,
     ) -> crate::Result<()> {
         let key_lwe_size = self.key.lwe_dimension().to_lwe_size();
@@ -436,10 +513,9 @@ impl CompactPublicKey {
                 let err = "Mismatched LweSize between Ciphertexts \
                     being re-randomized and provided CompactPublicKey";
                 return Err(crate::error!("{}", err));
-            } else if ct.noise_level() > NoiseLevel::NOMINAL {
-                let err = "Tried to re-randomize a Ciphertext with non-nominal NoiseLevel.";
-                return Err(crate::error!("{}", err));
             }
+
+            check_ciphertext_can_be_re_randomized(ct, server_key)?;
         }
 
         let encryption_of_zero =
@@ -447,14 +523,23 @@ impl CompactPublicKey {
 
         let zero_lwes = encryption_of_zero.expand_into_lwe_ciphertext_list();
 
-        cts.iter_mut()
-            .zip(zero_lwes.iter())
+        let identity_lut = server_key.generate_lookup_table(|x| x);
+
+        cts.par_iter_mut()
+            .zip(zero_lwes.par_iter())
             .for_each(|(ct, lwe_randomizer_cpk)| {
                 lwe_ciphertext_add_assign(&mut ct.ct, &lwe_randomizer_cpk);
 
                 // We take ciphertexts whose noise level is Nominal or less i.e. Zero, so we can
                 // unconditionally set the noise
                 ct.set_noise_level_to_nominal();
+
+                // The identity does not change the encrypted value: the input degree still bounds
+                // it and is tighter than the degree of the lookup table, which is
+                // the max degree.
+                let input_degree = ct.degree;
+                server_key.apply_lookup_table_assign(ct, &identity_lut);
+                ct.degree = input_degree;
             });
 
         Ok(())
@@ -489,17 +574,39 @@ impl CompactPublicKey {
 }
 
 #[cfg(test)]
-mod test {
+pub(crate) mod test {
 
     use rand::Rng;
 
     use super::*;
+    use crate::core_crypto::commons::parameters::LweSize;
+    use crate::shortint::ciphertext::Degree;
+    use crate::shortint::client_key::ClientKey;
     use crate::shortint::key_switching_key::{KeySwitchingKeyBuildHelper, KeySwitchingKeyMaterial};
     use crate::shortint::parameters::test_params::*;
     use crate::shortint::parameters::{
-        AtomicPatternParameters, CompactPublicKeyEncryptionParameters, ReRandomizationParameters,
+        AtomicPatternKind, AtomicPatternParameters, CarryModulus, CiphertextModulus,
+        CompactPublicKeyEncryptionParameters, MessageModulus, ReRandomizationParameters,
     };
     use crate::shortint::{gen_keys, CompactPrivateKey, KeySwitchingKeyView};
+
+    #[track_caller]
+    pub(crate) fn assert_re_randomization_properties(
+        client_key: &ClientKey,
+        input: &Ciphertext,
+        re_randomized: &Ciphertext,
+        expected_clear: u64,
+    ) {
+        let dec_rerand = client_key.decrypt_message_and_carry(re_randomized);
+        let dec_input = client_key.decrypt_message_and_carry(input);
+
+        assert_eq!(dec_input, dec_rerand);
+        assert_eq!(dec_rerand, expected_clear);
+
+        assert_ne!(re_randomized.ct.as_ref(), input.ct.as_ref());
+        assert_eq!(re_randomized.degree, input.degree);
+        assert_eq!(re_randomized.noise_level(), NoiseLevel::NOMINAL);
+    }
 
     /// Test the case where we rerand more ciphertexts that what can be stored in one cpk lwe
     /// Test the trivial case
@@ -519,6 +626,14 @@ mod test {
     #[test]
     fn test_rerand_with_derived_cpk_ci_run_filter() {
         let compute_params = TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+        let rerand_params = ReRandomizationParameters::DerivedCPKWithoutKeySwitch;
+
+        test_rerand_impl(compute_params.into(), None, rerand_params);
+    }
+
+    #[test]
+    fn test_rerand_with_derived_cpk_ks32_ci_run_filter() {
+        let compute_params = TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128;
         let rerand_params = ReRandomizationParameters::DerivedCPKWithoutKeySwitch;
 
         test_rerand_impl(compute_params.into(), None, rerand_params);
@@ -590,8 +705,19 @@ mod test {
             re_rand_context.add_bytes(&nonce);
             let mut seeder = re_rand_context.finalize();
 
-            pubk.re_randomize_ciphertexts(&mut cts, ksk_material.as_ref(), seeder.next_seed())
-                .unwrap();
+            let inputs = cts.clone();
+
+            pubk.re_randomize_ciphertexts(
+                &mut cts,
+                ksk_material.as_ref(),
+                &sks,
+                seeder.next_seed(),
+            )
+            .unwrap();
+
+            for ((ct, input), &clear) in cts.iter().zip(inputs.iter()).zip(&clears) {
+                assert_re_randomization_properties(&cks, input, ct, clear);
+            }
 
             cts.par_chunks_exact(2)
                 .zip(clears.par_chunks_exact(2))
@@ -605,7 +731,7 @@ mod test {
 
         {
             let random_clear = rand::random::<u64>() % cks.parameters().message_modulus().0;
-            let mut trivial = sks.create_trivial(random_clear);
+            let trivial = sks.create_trivial(random_clear);
 
             let nonce: [u8; 256 / 8] = core::array::from_fn(|_| rand::random());
             let mut re_rand_context = ReRandomizationContext::new(*b"TFHE_Rrd", *b"TFHE_Enc");
@@ -616,21 +742,136 @@ mod test {
 
             let mut seeder = re_rand_context.finalize();
 
+            let mut not_trivial = trivial.clone();
+
             pubk.re_randomize_ciphertexts(
-                core::slice::from_mut(&mut trivial),
+                core::slice::from_mut(&mut not_trivial),
                 ksk_material.as_ref(),
+                &sks,
                 seeder.next_seed(),
             )
             .unwrap();
 
-            let not_trivial = trivial;
-
             // non trivial ct should have a non zero mask
             assert!(not_trivial.ct.get_mask().as_ref().iter().any(|&x| x != 0));
-            assert_eq!(not_trivial.noise_level(), NoiseLevel::NOMINAL);
+            assert_re_randomization_properties(&cks, &trivial, &not_trivial, random_clear);
+        }
 
-            let dec = cks.decrypt(&not_trivial);
-            assert_eq!(dec, random_clear);
+        // The bootstrap must return any value of the plaintext space, carry included, and must not
+        // loosen the degree, whatever it is
+        {
+            let max_degree = sks.max_degree().get();
+
+            let mut clears = Vec::new();
+            let mut cts = Vec::new();
+            for degree in [0, 1, message_modulus.0 - 1, max_degree] {
+                for clear in 0..=degree {
+                    let mut ct = cks.unchecked_encrypt(clear);
+                    ct.degree = Degree::new(degree);
+
+                    clears.push(clear);
+                    cts.push(ct);
+                }
+            }
+
+            let mut re_rand_context = ReRandomizationContext::new(*b"TFHE_Rrd", *b"TFHE_Enc");
+            re_rand_context.add_ciphertext_iterator(&cts);
+            re_rand_context.add_bytes(b"carry");
+            let mut seeder = re_rand_context.finalize();
+
+            let inputs = cts.clone();
+
+            pubk.re_randomize_ciphertexts(
+                &mut cts,
+                ksk_material.as_ref(),
+                &sks,
+                seeder.next_seed(),
+            )
+            .unwrap();
+
+            for ((ct, input), clear) in cts.iter().zip(inputs.iter()).zip(clears.iter()) {
+                assert_re_randomization_properties(&cks, input, ct, *clear);
+            }
+        }
+
+        // A ciphertext that the server key cannot bootstrap to the same value must make the call
+        // fail without modifying any ciphertext
+        {
+            let valid = cks.encrypt(1);
+            let lwe_size = valid.ct.lwe_size();
+            let invalid = |update: &dyn Fn(&mut Ciphertext)| {
+                let mut ct = valid.clone();
+                update(&mut ct);
+                ct
+            };
+
+            let other_atomic_pattern = match sks.atomic_pattern.kind() {
+                AtomicPatternKind::Standard(_) => AtomicPatternKind::KeySwitch32,
+                AtomicPatternKind::KeySwitch32 => {
+                    AtomicPatternKind::Standard(PBSOrder::KeyswitchBootstrap)
+                }
+            };
+            let other_ciphertext_modulus = CiphertextModulus::try_new_power_of_2(63).unwrap();
+            let other_lwe_size = invalid(&|ct| {
+                ct.ct = LweCiphertext::new(0, LweSize(lwe_size.0 + 1), ct.ct.ciphertext_modulus())
+            });
+
+            let invalid_cts = [
+                (sks.unchecked_add(&valid, &valid), "non-nominal NoiseLevel"),
+                (
+                    invalid(&|ct| ct.degree = Degree::new(sks.max_degree().get() + 1)),
+                    "Degree exceeds",
+                ),
+                (
+                    invalid(&|ct| ct.atomic_pattern = other_atomic_pattern),
+                    "Mismatched AtomicPatternKind",
+                ),
+                (
+                    invalid(&|ct| ct.message_modulus = MessageModulus(message_modulus.0 * 2)),
+                    "Mismatched MessageModulus or CarryModulus",
+                ),
+                (
+                    invalid(&|ct| ct.carry_modulus = CarryModulus(ct.carry_modulus.0 * 2)),
+                    "Mismatched MessageModulus or CarryModulus",
+                ),
+                (other_lwe_size.clone(), "Mismatched LweSize"),
+                (
+                    invalid(&|ct| {
+                        ct.ct = LweCiphertext::new(0, lwe_size, other_ciphertext_modulus)
+                    }),
+                    "Mismatched CiphertextModulus",
+                ),
+            ];
+
+            let mut seeder = ReRandomizationContext::new(*b"TFHE_Rrd", *b"TFHE_Enc").finalize();
+
+            for (invalid_ct, expected_error) in invalid_cts {
+                let mut cts = vec![valid.clone(), invalid_ct, valid.clone()];
+                let inputs = cts.clone();
+
+                let error = pubk
+                    .re_randomize_ciphertexts(
+                        &mut cts,
+                        ksk_material.as_ref(),
+                        &sks,
+                        seeder.next_seed(),
+                    )
+                    .unwrap_err();
+
+                assert!(
+                    error.to_string().contains(expected_error),
+                    "expected an error containing {expected_error:?}, got {error}"
+                );
+                assert_eq!(cts, inputs);
+            }
+
+            // For a wrong LweSize the call above fails on the check against the keys used to
+            // generate the encryptions of zero, which comes before the one against the server key
+            let error = check_ciphertext_can_be_re_randomized(&other_lwe_size, &sks).unwrap_err();
+            assert!(
+                error.to_string().contains("provided ServerKey"),
+                "unexpected error: {error}"
+            );
         }
     }
 

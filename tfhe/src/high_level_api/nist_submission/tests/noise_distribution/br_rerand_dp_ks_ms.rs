@@ -9,7 +9,9 @@ use crate::shortint::parameters::{
     ReRandomizationParameters,
 };
 use crate::shortint::public_key::compact::{CompactPrivateKey, CompactPublicKey};
-use crate::shortint::server_key::tests::noise_distribution::br_rerand_dp_ks_ms::br_rerand_dp_ks_any_ms;
+use crate::shortint::server_key::tests::noise_distribution::br_rerand_dp_ks_ms::{
+    br_rerand_dp_ks_any_ms, SCALAR_MUL_AFTER_RERAND,
+};
 use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulation::{
     DynLwe, NoiseSimulationGenericBootstrapKey, NoiseSimulationGlwe, NoiseSimulationLwe,
     NoiseSimulationLweKeyswitchKey, NoiseSimulationModulus, NoiseSimulationModulusSwitchConfig,
@@ -391,8 +393,6 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
         .matches_shortint_server_key_modulus_switch_config(modulus_switch_config));
     assert!(noise_simulation_bsk.matches_actual_shortint_server_key(&sks));
 
-    let max_scalar_mul = sks.max_noise_level.get();
-
     let (
         (_input_sim, _after_br_sim),
         (_input_zero_rerand_sim, _after_ksed_zero_rerand_sim),
@@ -420,7 +420,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
             &noise_simulation_bsk,
             noise_simulation_input_zero_rerand,
             noise_simulation_ksk_rerand.as_ref(),
-            max_scalar_mul,
+            SCALAR_MUL_AFTER_RERAND,
             &noise_simulation_ksk,
             noise_simulation_modulus_switch_config.as_ref(),
             &noise_simulation_accumulator,
@@ -455,7 +455,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
             &sks,
             cpk_zero_sample_input,
             ksk_rerand.as_ref(),
-            max_scalar_mul,
+            SCALAR_MUL_AFTER_RERAND,
             &sks,
             modulus_switch_config,
             &id_lut,
@@ -497,7 +497,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
                     &cks,
                     &sks,
                     0,
-                    max_scalar_mul,
+                    SCALAR_MUL_AFTER_RERAND,
                 );
                 (before_ms.value, after_ms.value)
             })
@@ -560,8 +560,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
         assert_eq!(original_message_modulus.0, 4);
         assert_eq!(original_carry_modulus.0, 4);
 
-        // Update parameters to fail more frequently by inflating the carry modulus, allows to keep
-        // the max multiplication without risks of message overflow
+        // Update parameters to fail more frequently by inflating the carry modulus
         let (original_pfail_and_precision, new_expected_pfail_and_precision) =
             update_ap_params_for_pfail(
                 &mut ap_params,
@@ -617,8 +616,6 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
         .as_ref()
         .map(|ksk_rerand_builder| ksk_rerand_builder.as_key_switching_key_view());
 
-    let max_scalar_mul = sks.max_noise_level.get();
-
     let total_runs_for_expected_fails = pfail_test_meta.total_runs_for_expected_fails();
 
     let measured_fails: f64 = (0..total_runs_for_expected_fails)
@@ -633,7 +630,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
                 &cks,
                 &sks,
                 0,
-                max_scalar_mul,
+                SCALAR_MUL_AFTER_RERAND,
             );
             after_ms_decryption_result.failure_as_f64()
         })

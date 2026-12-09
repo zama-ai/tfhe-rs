@@ -10,6 +10,7 @@ use crate::integer::block_decomposition::{
 use crate::integer::ciphertext::{
     re_randomize_ciphertext_blocks, ReRandomizationKey, ReRandomizationSeed,
 };
+use crate::integer::ServerKey;
 use crate::shortint::ciphertext::NotTrivialCiphertextError;
 use crate::shortint::parameters::CiphertextConformanceParams;
 use crate::shortint::Ciphertext;
@@ -123,12 +124,15 @@ impl RadixCiphertext {
         ))
     }
 
+    /// Re-randomizes the blocks, then bootstraps them with `sks` without changing the values they
+    /// encrypt nor their degrees.
     pub fn re_randomize(
         &mut self,
         re_randomization_key: ReRandomizationKey<'_>,
+        sks: &ServerKey,
         seed: ReRandomizationSeed,
     ) -> crate::Result<()> {
-        re_randomize_ciphertext_blocks(&mut self.blocks, re_randomization_key, seed)?;
+        re_randomize_ciphertext_blocks(&mut self.blocks, re_randomization_key, sks, seed)?;
 
         Ok(())
     }
@@ -241,12 +245,15 @@ impl SignedRadixCiphertext {
         ))
     }
 
+    /// Re-randomizes the blocks, then bootstraps them with `sks` without changing the values they
+    /// encrypt nor their degrees.
     pub fn re_randomize(
         &mut self,
         re_randomization_key: ReRandomizationKey<'_>,
+        sks: &ServerKey,
         seed: ReRandomizationSeed,
     ) -> crate::Result<()> {
-        re_randomize_ciphertext_blocks(&mut self.blocks, re_randomization_key, seed)?;
+        re_randomize_ciphertext_blocks(&mut self.blocks, re_randomization_key, sks, seed)?;
 
         Ok(())
     }

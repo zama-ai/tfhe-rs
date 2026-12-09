@@ -117,7 +117,7 @@ fn execute_cpu_re_randomize(c: &mut Criterion, bit_size: usize, rerand_mode: Int
                     },
                     |mut seed_gen| {
                         d_re_randomized
-                            .re_randomize(re_randomization_key, seed_gen.next_seed().unwrap())
+                            .re_randomize(re_randomization_key, &sks, seed_gen.next_seed().unwrap())
                             .unwrap();
 
                         _ = black_box(&d_re_randomized);
@@ -160,7 +160,7 @@ fn execute_cpu_re_randomize(c: &mut Criterion, bit_size: usize, rerand_mode: Int
                 cts.par_iter_mut().zip(seeds.into_par_iter()).for_each(
                     |(d_re_randomized, seed)| {
                         d_re_randomized
-                            .re_randomize(re_randomization_key, seed)
+                            .re_randomize(re_randomization_key, &sks, seed)
                             .unwrap();
 
                         _ = black_box(&d_re_randomized);

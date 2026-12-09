@@ -2480,7 +2480,7 @@ impl ReRandomize for FheBool {
                         key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                     self.ciphertext
                         .as_cpu_mut()
-                        .re_randomize(rerand_key, seed)?;
+                        .re_randomize(rerand_key, key.pbs_key(), seed)?;
                 }
                 #[cfg(feature = "gpu")]
                 InternalServerKey::Cuda(cuda_key) => {

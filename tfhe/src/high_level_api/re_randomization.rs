@@ -30,8 +30,9 @@ impl<'key> From<&'key CompactPublicKey> for ReRandomizationMode<'key> {
 ///
 /// It can be used to achieve sIND-CPAD security and needs to be called on every function inputs.
 ///
-/// This works by encrypting zeros using a public key, then adding theses zeros to the ciphertext.
-/// This process is seeded using the [`ReRandomizationContext`] and thus can be made deterministic.
+/// This works by encrypting zeros using a public key, then adding theses zeros to the ciphertext
+/// and bootstrapping that ciphertext. This process is seeded using the [`ReRandomizationContext`]
+/// and thus can be made deterministic.
 ///
 /// The randomization seeds are built from the ciphertexts encrypted values, some metadata that tie
 /// them to their origin (such as a zk-pok) and a sequence of bytes that uniquely describe the
