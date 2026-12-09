@@ -54,12 +54,19 @@ jobs:
               - backends/tfhe-cuda-backend/**
               - backends/tfhe-cuda-common/**
               - backends/zk-cuda-backend/**
+              - tfhe/src/core_crypto/algorithms/lwe_encryption.rs
+              - tfhe/src/core_crypto/algorithms/lwe_zero_knowledge_verification.rs
+              - tfhe/src/core_crypto/algorithms/test/lwe_encryption.rs
+              - tfhe/src/high_level_api/**
               - tfhe/src/integer/ciphertext/**
-              - tfhe/src/integer/gpu/ciphertext/**
-              - tfhe/src/integer/gpu/zk/**
+              - tfhe/src/integer/gpu/**
+              - tfhe/src/integer/key_switching_key/**
+              - tfhe/src/shortint/ciphertext/**
               - tfhe/src/shortint/parameters/**
               - tfhe/src/zk/**
               - tfhe-zk-pok/**
+              - tfhe/docs/configuration/gpu-acceleration/zk-pok.md
+              - Makefile
               - '.github/workflows/gpu_zk_tests.yml'
               - '.github/actions/gpu_setup/action.yml'
               - ci/slab.toml
@@ -124,12 +131,15 @@ jobs:
         run: |
           nvidia-cuda-mps-control -d
 
-      - name: Run zk-cuda-backend integration tests
+      - name: Run ZK GPU tests
         run: |
           make test_zk_cuda_backend
-          make test_zk_pok_experimental_gpu
-          make test_integer_zk_gpu
-          make test_integer_zk_experimental_gpu
+          make test_zk_pok_gpu
+          make test_integer_zk_gpu_expand
+          make test_integer_zk_gpu_prove_verify_expand
+          make test_zk_gpu_prove_verify
+          make test_high_level_api_gpu_compact_list
+          make test_user_doc_gpu_zk
 
   slack-notify:
     name: gpu_zk_tests/slack-notify

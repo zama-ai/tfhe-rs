@@ -1037,23 +1037,32 @@ test_zk_cuda_backend_race_check:
 	mkdir -p "$(ZKCUDA_BUILD)" && \
 		cd "$(ZKCUDA_BUILD)" && \
 		cmake .. -DCMAKE_BUILD_TYPE=Release -DZK_CUDA_BACKEND_BUILD_TESTS=ON && \
-		"$(MAKE)" -j "$(CPU_COUNT)" test_fp test_fp2 test_msm test_point_ops && \
-		for t in test_fp test_fp2 test_msm test_point_ops; do \
+		"$(MAKE)" -j "$(CPU_COUNT)" test_fp test_fp2 test_msm test_point_ops test_device && \
+		for t in test_fp test_fp2 test_msm test_point_ops test_device; do \
 			compute-sanitizer --tool racecheck --target-processes all \
 				./tests_and_benchmarks/tests/$$t || exit 1; \
 		done
+	cd "$(ZKCUDARS_SRC)" && \
+		cargo test --release --no-run && \
+		compute-sanitizer --tool racecheck --error-exitcode=1 --target-processes=all \
+			cargo test --release
 
 .PHONY: test_zk_cuda_backend_memcheck # Build and run ZK CUDA backend tests with Compute Sanitizer memcheck
 test_zk_cuda_backend_memcheck:
 	mkdir -p "$(ZKCUDA_BUILD)" && \
 		cd "$(ZKCUDA_BUILD)" && \
 		cmake .. -DCMAKE_BUILD_TYPE=Release -DZK_CUDA_BACKEND_BUILD_TESTS=ON && \
-		"$(MAKE)" -j "$(CPU_COUNT)" test_fp test_fp2 test_msm test_point_ops && \
-		for t in test_fp test_fp2 test_msm test_point_ops; do \
+		"$(MAKE)" -j "$(CPU_COUNT)" test_fp test_fp2 test_msm test_point_ops test_device && \
+		for t in test_fp test_fp2 test_msm test_point_ops test_device; do \
 			compute-sanitizer --tool memcheck --leak-check=full \
 				--error-exitcode=1 --target-processes=all \
 				./tests_and_benchmarks/tests/$$t || exit 1; \
 		done
+	cd "$(ZKCUDARS_SRC)" && \
+		cargo test --release --no-run && \
+		compute-sanitizer --tool memcheck --leak-check=full \
+			--error-exitcode=1 --target-processes=all \
+			cargo test --release
 
 
 .PHONY: test_gpu # Run the tests of the core_crypto module including experimental on the gpu backend
@@ -1164,10 +1173,10 @@ test_zk_pok_gpu_sanitizer: install_cargo_nextest
 	export CARGO_PROFILE="$(CARGO_PROFILE)" && \
 	export SANITIZER_CARGO_PACKAGE=tfhe-zk-pok && \
 	export SANITIZER_CARGO_FEATURES_GPU=gpu && \
-	export SANITIZER_TEST_FILTER_GPU='gpu::' && \
-	export SANITIZER_TEST_EXCLUDES_GPU='conversion_roundtrip|scalar_validation|long_run' && \
+	export SANITIZER_TEST_FILTER_GPU='gpu::|proofs::pke_v2::tests::|curve_api::msm::' && \
+	export SANITIZER_TEST_EXCLUDES_GPU='conversion_roundtrip|infinity_round_trip|fp_modulus_wrapper|msm_gpu_length_mismatch|scalar_validation|long_run|test_compute_crs_params|test_crs_usable|pke_v2::tests::(test_pke|test_pke_legacy_hash|test_pke_bad_noise|test_big_params)$$' && \
 	export SANITIZER_TEST_EXE_GLOB='tfhe_zk_pok-*' && \
-		"$(GPU_CHECK_MEMORY_SCRIPT)" --gpu
+		"$(GPU_CHECK_MEMORY_SCRIPT)" --memcheck
 
 .PHONY: test_zk_pok_gpu_valgrind # Run valgrind on Rust zk-pok GPU tests (CPU-side leaks)
 test_zk_pok_gpu_valgrind: install_cargo_nextest
@@ -1175,8 +1184,8 @@ test_zk_pok_gpu_valgrind: install_cargo_nextest
 	export CARGO_PROFILE="$(CARGO_PROFILE)" && \
 	export SANITIZER_CARGO_PACKAGE=tfhe-zk-pok && \
 	export SANITIZER_CARGO_FEATURES_GPU_DEBUG=gpu && \
-	export SANITIZER_TEST_FILTER_CPU='gpu::' && \
-	export SANITIZER_TEST_EXCLUDES_CPU='conversion_roundtrip|scalar_validation|long_run' && \
+	export SANITIZER_TEST_FILTER_CPU='gpu::|proofs::pke_v2::tests::|curve_api::msm::' && \
+	export SANITIZER_TEST_EXCLUDES_CPU='conversion_roundtrip|scalar_validation|long_run|test_wnaf_msm_g[12]_matches_arkworks|pke_v2::tests::(test_pke|test_pke_legacy_hash|test_pke_bad_noise|test_big_params)$$' && \
 	export SANITIZER_TEST_EXE_GLOB='tfhe_zk_pok-*' && \
 	export TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE && \
 		"$(GPU_CHECK_MEMORY_SCRIPT)" --cpu
@@ -1684,6 +1693,12 @@ test_user_doc_gpu:
 		--features=internal-keycache,integer,zk-pok,gpu -p tfhe \
 		-- test_user_docs::
 
+.PHONY: test_user_doc_gpu_zk # Run the GPU ZK example of the .md documentation with the gpu-zk feature: GPU prover and GPU verifier
+test_user_doc_gpu_zk:
+	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) --doc \
+		--features=internal-keycache,integer,zk-pok,gpu-zk -p tfhe \
+		-- test_user_docs::test_gpu_doc::configuration_gpu_acceleration_zk_pok
+
 .PHONY: test_user_doc_hpu # Run tests for HPU from the .md documentation
 test_user_doc_hpu:
 ifeq ($(HPU_CONFIG), v80)
@@ -1743,38 +1758,62 @@ test_zk_pok:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		-p tfhe-zk-pok
 
-.PHONY: test_zk_pok_experimental_gpu # Run tfhe-zk-pok GPU-accelerated tests
-test_zk_pok_experimental_gpu:
+.PHONY: test_zk_pok_gpu # Run tfhe-zk-pok GPU-accelerated tests
+test_zk_pok_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		-p tfhe-zk-pok --features gpu -- gpu --skip long_run
+		-p tfhe-zk-pok --features gpu -- gpu proofs::pke_v2::tests:: curve_api::msm:: --skip long_run
 
-.PHONY: test_zk_pok_experimental_long_run_gpu # Run long-run ZK GPU/CPU equivalence tests (multiple seeds)
-test_zk_pok_experimental_long_run_gpu:
+.PHONY: test_zk_pok_long_run_gpu # Run long-run ZK GPU/CPU equivalence tests (multiple seeds)
+test_zk_pok_long_run_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		-p tfhe-zk-pok --features gpu -- \
 		test_pke_v2_long_run --test-threads=1 --nocapture
 
-.PHONY: test_zk_pok_experimental_short_run_gpu
-test_zk_pok_experimental_short_run_gpu:
+.PHONY: test_zk_pok_short_run_gpu # Run the ZK GPU/CPU equivalence test with the minimal number of seeds
+test_zk_pok_short_run_gpu:
 	TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		-p tfhe-zk-pok --features gpu -- \
 		test_pke_v2_gpu_cpu_equivalence --test-threads=1 --nocapture
 
-.PHONY: test_integer_zk_gpu # Run tfhe-zk-pok tests
-test_integer_zk_gpu:
+.PHONY: test_integer_zk_gpu_expand # Run the integer ZK tests without the gpu-zk feature, with the classical and the multi-bit PBS: GPU expansion, CPU prover and CPU verifier
+test_integer_zk_gpu_expand:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,zk-pok,gpu -p tfhe -- \
-		integer::gpu::zk::
+		--features=integer,zk-pok,gpu,gpu-experimental-pbs -p tfhe -- \
+		integer::gpu::zk:: \
+		integer::ciphertext::test::zk::test_proven_compact_ciphertext_list_re_rand_cpu_gpu_compatibility \
+		integer::key_switching_key::test::test_cpk_encrypt_cast_
 
-.PHONY: test_integer_zk_experimental_gpu # Run tfhe-zk-pok tests
-test_integer_zk_experimental_gpu:
+.PHONY: test_integer_zk_gpu_prove_verify_expand # Run the integer ZK tests with the gpu-zk feature: GPU prover, GPU verifier and GPU expansion
+test_integer_zk_gpu_prove_verify_expand:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		--features=integer,zk-pok,gpu,gpu-zk -p tfhe -- \
 		integer::gpu::zk::
 
-.PHONY: test_zk_cuda # Run all GPU MSM integration tests (CPU vs GPU comparison + integration test)
-test_zk_cuda: test_zk_cuda_backend test_zk_pok_experimental_gpu test_integer_zk_gpu test_integer_zk_experimental_gpu
+.PHONY: test_zk_gpu_prove_verify # Run the CPU ZK tests of core_crypto, shortint and integer with the gpu-zk feature: GPU prover and GPU verifier
+test_zk_gpu_prove_verify:
+	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) --lib \
+		--features=shortint,integer,zk-pok,gpu-zk -p tfhe -- \
+		core_crypto::algorithms::test::lwe_encryption::test_lwe_compact_public_encrypt_prove_verify_decrypt_custom_mod_ \
+		core_crypto::algorithms::test::lwe_encryption::test_par_compact_lwe_list_public_key_encryption_and_proof \
+		shortint::ciphertext::zk:: \
+		integer::ciphertext::compact_list::zk_pok_tests:: \
+		integer::ciphertext::test::zk:: \
+		--skip zkv1
+	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) --doc \
+		--features=shortint,integer,zk-pok,gpu-zk -p tfhe -- \
+		core_crypto::algorithms::lwe_encryption::encrypt_and_prove_lwe \
+		core_crypto::algorithms::lwe_encryption::par_encrypt_and_prove_lwe
+
+.PHONY: test_high_level_api_gpu_compact_list # Run the GPU compact list, re-randomization and tag tests of high_level_api with the gpu-zk feature, with the classical and the multi-bit PBS: GPU prover, GPU verifier and GPU expansion
+test_high_level_api_gpu_compact_list: install_cargo_nextest
+	RUSTFLAGS="$(RUSTFLAGS)" cargo nextest run --cargo-profile $(CARGO_PROFILE) \
+		--test-threads=4 --features=integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,zk-pok -p tfhe \
+		-E "test(/high_level_api::compact_list::.*gpu/) or test(/high_level_api::tests::cpk_re_randomization::.*gpu/) or test(/high_level_api::tests::tags_on_entities::test_tag_propagation_zk_pok_gpu/)"
+
+.PHONY: test_zk_cuda # Run all ZK GPU tests: the CUDA ZK backend, tfhe-zk-pok, the integer ZK tests, the CPU ZK tests with the GPU prover and verifier, and the high_level_api compact list tests
+test_zk_cuda: test_zk_cuda_backend test_zk_pok_gpu test_integer_zk_gpu_expand test_integer_zk_gpu_prove_verify_expand \
+	test_zk_gpu_prove_verify test_high_level_api_gpu_compact_list test_user_doc_gpu_zk
 
 .PHONY: test_zk_wasm_x86_compat_ci
 test_zk_wasm_x86_compat_ci: check_nvm_installed
@@ -2177,16 +2216,16 @@ bench_msm_zk_gpu: install_rs_check_toolchain
 	--features=gpu,gpu-zk,zk-pok -p tfhe-benchmark --profile release -- zk::cuda::msm
 
 # GPU benchmarks need --profile release for correct measurements
-.PHONY: bench_integer_zk_gpu
-bench_integer_zk_gpu: install_rs_check_toolchain
+.PHONY: bench_integer_zk_expand_gpu # Run benchmarks for integer encryption with ZK proofs on GPU, without the gpu-zk feature: GPU expansion, CPU prover and CPU verifier
+bench_integer_zk_expand_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) __TFHE_RS_BENCH_OP_FLAVOR=$(BENCH_OP_FLAVOR) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-zk-pke \
 	--features=integer,internal-keycache,gpu,pbs-stats,zk-pok -p tfhe-benchmark --profile release --
 
 # GPU benchmarks need --profile release for correct measurements
-.PHONY: bench_integer_zk_experimental_gpu
-bench_integer_zk_experimental_gpu: install_rs_check_toolchain
+.PHONY: bench_integer_zk_prove_verify_expand_gpu # Run benchmarks for integer encryption with ZK proofs on GPU, with the gpu-zk feature: GPU prover, GPU verifier and GPU expansion
+bench_integer_zk_prove_verify_expand_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) __TFHE_RS_BENCH_OP_FLAVOR=$(BENCH_OP_FLAVOR) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-zk-pke \

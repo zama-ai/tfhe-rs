@@ -324,18 +324,9 @@ fn test_pke_v2_gpu_verify_rejects_identity_commitment() {
 
     let testcase = PkeTestcase::gen(rng, params);
     let ct = testcase.encrypt(params);
-    let public_param = pke_v2::crs_gen::<Curve>(d, k, B, q, t, msbs_zero_padding_bit_count, rng);
-    let (public_commit, private_commit) = pke_v2::commit(
-        testcase.a.clone(),
-        testcase.b.clone(),
-        ct.c1.clone(),
-        ct.c2.clone(),
-        testcase.r.clone(),
-        testcase.e1.clone(),
-        testcase.m.clone(),
-        testcase.e2.clone(),
-        &public_param,
-    );
+
+    // A CRS with k_max = k, and a CRS with k_max > k as in the CPU test `test_proof_usable`
+    let crs_k_values = [k, k + 1 + (rng.gen::<usize>() % (d - k))];
 
     let set_identity: [fn(&mut pke_v2::Proof<Curve>); 11] = [
         |proof| proof.C_hat_bin = G2::ZERO,
@@ -355,51 +346,76 @@ fn test_pke_v2_gpu_verify_rejects_identity_commitment() {
         |fields| fields.C_hat_w = G2::ZERO,
     ];
 
-    for load in [ComputeLoad::Proof, ComputeLoad::Verify] {
-        let valid_proof = gpu_pke_v2::prove(
-            (&public_param, &public_commit),
-            &private_commit,
-            &testcase.metadata,
-            load,
-            &seed.to_le_bytes(),
+    for crs_k in crs_k_values {
+        let public_param =
+            pke_v2::crs_gen::<Curve>(d, crs_k, B, q, t, msbs_zero_padding_bit_count, rng);
+        let (public_commit, private_commit) = pke_v2::commit(
+            testcase.a.clone(),
+            testcase.b.clone(),
+            ct.c1.clone(),
+            ct.c2.clone(),
+            testcase.r.clone(),
+            testcase.e1.clone(),
+            testcase.m.clone(),
+            testcase.e2.clone(),
+            &public_param,
         );
 
-        let assert_verify = |proof: &pke_v2::Proof<Curve>, should_fail: bool| {
-            for pairing_mode in [
-                VerificationPairingMode::TwoSteps,
-                VerificationPairingMode::Batched,
-            ] {
-                let public = (&public_param, &public_commit);
-                let cpu_result = pke_v2::verify(proof, public, &testcase.metadata, pairing_mode);
-                let gpu_result =
-                    gpu_pke_v2::verify(proof, public, &testcase.metadata, pairing_mode);
-                assert_eq!(
-                    cpu_result.is_err(),
-                    should_fail,
-                    "CPU verify: load={load}, mode={pairing_mode:?}"
-                );
-                assert_eq!(
-                    gpu_result.is_err(),
-                    should_fail,
-                    "GPU verify: load={load}, mode={pairing_mode:?}"
-                );
-            }
-        };
+        for load in [ComputeLoad::Proof, ComputeLoad::Verify] {
+            let valid_proof = gpu_pke_v2::prove(
+                (&public_param, &public_commit),
+                &private_commit,
+                &testcase.metadata,
+                load,
+                &seed.to_le_bytes(),
+            );
 
-        assert_verify(&valid_proof, false);
+            let assert_verify = |proof: &pke_v2::Proof<Curve>, should_fail: bool| {
+                for pairing_mode in [
+                    VerificationPairingMode::TwoSteps,
+                    VerificationPairingMode::Batched,
+                ] {
+                    let public = (&public_param, &public_commit);
+                    let cpu_result =
+                        pke_v2::verify(proof, public, &testcase.metadata, pairing_mode);
+                    let gpu_result =
+                        gpu_pke_v2::verify(proof, public, &testcase.metadata, pairing_mode);
+                    assert_eq!(
+                        cpu_result.is_err(),
+                        should_fail,
+                        "CPU verify: crs_k={crs_k}, load={load}, mode={pairing_mode:?}"
+                    );
+                    assert_eq!(
+                        gpu_result.is_err(),
+                        should_fail,
+                        "GPU verify: crs_k={crs_k}, load={load}, mode={pairing_mode:?}"
+                    );
+                }
+            };
 
-        for set in set_identity {
-            let mut proof = valid_proof.clone();
-            set(&mut proof);
-            assert_verify(&proof, true);
-        }
+            assert_verify(&valid_proof, false);
 
-        for set in set_compute_load_identity {
-            let mut proof = valid_proof.clone();
-            // Only ComputeLoad::Proof proofs contain these fields.
-            if let Some(fields) = proof.compute_load_proof_fields.as_mut() {
-                set(fields);
+            for set in set_identity {
+                let mut proof = valid_proof.clone();
+                set(&mut proof);
                 assert_verify(&proof, true);
+            }
+
+            // Only ComputeLoad::Proof proofs contain the compute load fields. Check it, so that the
+            // loop below cannot skip its cases without notice.
+            assert_eq!(
+                valid_proof.compute_load_proof_fields.is_some(),
+                load == ComputeLoad::Proof,
+                "crs_k={crs_k}, load={load}"
+            );
+
+            for set in set_compute_load_identity {
+                let mut proof = valid_proof.clone();
+                // Only ComputeLoad::Proof proofs contain these fields.
+                if let Some(fields) = proof.compute_load_proof_fields.as_mut() {
+                    set(fields);
+                    assert_verify(&proof, true);
+                }
             }
         }
     }

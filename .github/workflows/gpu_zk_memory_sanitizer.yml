@@ -51,6 +51,8 @@ jobs:
               - tfhe-zk-pok/**
               - tfhe/src/zk/**
               - tfhe/src/shortint/parameters/**
+              - Makefile
+              - scripts/gpu/check_memory_errors.sh
               - '.github/workflows/gpu_zk_memory_sanitizer.yml'
               - '.github/actions/gpu_setup/action.yml'
               - ci/slab.toml
@@ -122,9 +124,13 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Run zk-cuda-backend memcheck (gtest binaries)
+      - name: Run zk-cuda-backend memcheck (gtest binaries and Rust tests)
         run: |
           make test_zk_cuda_backend_memcheck
+
+      - name: Run tfhe-zk-pok GPU tests under compute-sanitizer
+        run: |
+          make test_zk_pok_gpu_sanitizer
 
   slack-notify:
     name: gpu_zk_memory_sanitizer/slack-notify
