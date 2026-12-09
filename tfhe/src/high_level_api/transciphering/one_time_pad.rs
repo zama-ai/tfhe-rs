@@ -4,6 +4,8 @@ use super::{cpu_transcipher, StreamCiphertext, TranscipherSession};
 use crate::conformance::ParameterSetConformant;
 #[cfg(feature = "gpu")]
 use crate::core_crypto::gpu::vec::GpuIndex;
+#[cfg(feature = "gpu")]
+use crate::core_crypto::gpu::CudaStreams;
 use crate::high_level_api::backward_compatibility::transciphering::{
     CompressedOneTimePadFheSecretMaskVersions,
     CompressedSquashedNoiseOneTimePadFheSecretMaskVersions, OneTimePadFheSecretMaskVersions,
@@ -19,11 +21,15 @@ use crate::high_level_api::global_state::{device_of_internal_keys, try_with_inte
 #[cfg(feature = "gpu")]
 use crate::high_level_api::keys::CudaServerKey;
 use crate::high_level_api::keys::InternalServerKey;
+#[cfg(feature = "gpu")]
+use crate::high_level_api::traits::SquashNoiseSizeOnGpu;
 use crate::high_level_api::traits::{SquashNoise, Tagged};
 use crate::high_level_api::{
     CompressedCiphertextListConformanceParams,
     CompressedSquashedNoiseCiphertextListConformanceParams, SquashedNoiseCiphertextState,
 };
+#[cfg(feature = "gpu")]
+use crate::integer::gpu::ciphertext::CudaRadixShape;
 #[cfg(feature = "gpu")]
 use crate::integer::gpu::transciphering::ciphers::one_time_pad::{
     get_one_time_pad_transcipher_size_on_gpu, CudaOneTimePadFheSecretMask, CudaOneTimePadState,
@@ -172,6 +178,16 @@ impl InnerOneTimePadFheSecretMask {
             )),
         }
     }
+
+    /// Returns the shape `self` has on the GPU, and whether [`Self::on_gpu`] borrows `self`,
+    /// without allocating anything on the GPU
+    #[cfg(feature = "gpu")]
+    fn gpu_shape(&self, streams: &CudaStreams) -> (CudaRadixShape, bool) {
+        match self {
+            Self::Cuda(mask) => (mask.shape(), streams.is_on_first_gpu(mask.gpu_indexes())),
+            Self::Cpu(mask) => (CudaRadixShape::of_cpu_blocks(mask.ciphertexts()), false),
+        }
+    }
 }
 
 /// Brings the mask back to the CPU, for serialization and for a session with a server key on
@@ -284,6 +300,30 @@ impl OneTimePadFheSecretMask {
             Some(InternalServerKey::Hpu(_)) => Err(crate::error!(
                 "OneTimePadFheSecretMask::new_random is not supported on HPU",
             )),
+            None => Err(UninitializedServerKey.into()),
+        })
+    }
+
+    /// Returns the GPU memory (in bytes) that [`Self::new_random`] allocates for a pad of
+    /// `n_bits` bits, the pad included, or 0 when the current server key is not a GPU key.
+    ///
+    /// # Errors
+    ///
+    /// If no server key is set, if the current server key has no transciphering key, or if
+    /// [`Self::new_random`] would reject `n_bits` with this key.
+    #[cfg(feature = "gpu")]
+    pub fn get_new_random_size_on_gpu(n_bits: u64) -> crate::Result<u64> {
+        try_with_internal_keys(|keys| match keys {
+            Some(InternalServerKey::Cuda(cuda_key)) => {
+                CudaOneTimePadFheSecretMask::get_new_random_size_on_gpu(
+                    cuda_key.transciphering_key()?,
+                    cuda_key.pbs_key(),
+                    n_bits,
+                    &cuda_key.streams,
+                )
+                .map_err(|e| crate::error!("{e}"))
+            }
+            Some(_) => Ok(0),
             None => Err(UninitializedServerKey.into()),
         })
     }
@@ -415,6 +455,47 @@ impl OneTimePadFheSecretMask {
             Some(InternalServerKey::Hpu(_)) => Err(crate::error!(
                 "OneTimePadFheSecretMask::compress is not supported on HPU",
             )),
+            None => Err(UninitializedServerKey.into()),
+        })
+    }
+
+    /// Returns the GPU memory (in bytes) that [`Self::compress`] allocates, or 0 when the current
+    /// server key is not a GPU key.
+    ///
+    /// It covers the copy of a pad held by another device than the current server key, and the
+    /// compression itself.
+    ///
+    /// # Errors
+    ///
+    /// If no server key is set, or if the current server key has no compression key.
+    #[cfg(feature = "gpu")]
+    pub fn get_compress_size_on_gpu(&self) -> crate::Result<u64> {
+        try_with_internal_keys(|keys| match keys {
+            Some(InternalServerKey::Cuda(cuda_key)) => {
+                let compression_key = cuda_key
+                    .key
+                    .compression_key
+                    .as_ref()
+                    .ok_or_else(|| crate::error!("Compression key not set in server key"))?;
+                let streams = &cuda_key.streams;
+
+                let compression = match &self.inner {
+                    InnerOneTimePadFheSecretMask::Cuda(mask) => {
+                        mask.get_compress_size_on_gpu(compression_key, streams)
+                    }
+                    InnerOneTimePadFheSecretMask::Cpu(mask) => {
+                        CudaOneTimePadFheSecretMask::get_compress_from_cpu_size_on_gpu(
+                            mask,
+                            compression_key,
+                            streams,
+                        )
+                    }
+                };
+                let (shape, on_gpu) = self.inner.gpu_shape(streams);
+                let copy = if on_gpu { 0 } else { shape.size_on_gpu };
+                Ok(copy + compression)
+            }
+            Some(_) => Ok(0),
             None => Err(UninitializedServerKey.into()),
         })
     }
@@ -772,6 +853,22 @@ impl InnerSquashedNoiseOneTimePadFheSecretMask {
             ),
         }
     }
+
+    /// Returns the size in bytes the blocks of `self` take on the GPU, and whether
+    /// [`Self::on_gpu`] borrows `self`, without allocating anything on the GPU
+    #[cfg(feature = "gpu")]
+    fn gpu_size(&self, streams: &CudaStreams) -> (u64, bool) {
+        match self {
+            Self::Cuda(mask) => (
+                mask.get_size_on_gpu(),
+                streams.is_on_first_gpu(mask.gpu_indexes()),
+            ),
+            Self::Cpu(mask) => (
+                CudaSquashedNoiseOneTimePadFheSecretMask::get_from_cpu_size_on_gpu(mask),
+                false,
+            ),
+        }
+    }
 }
 
 impl From<InnerSquashedNoiseOneTimePadFheSecretMask>
@@ -850,6 +947,58 @@ impl SquashedNoiseOneTimePadFheSecretMask {
             None => Err(UninitializedServerKey.into()),
         })
     }
+
+    /// Returns the GPU memory (in bytes) that [`Self::compress`] allocates, or 0 when the current
+    /// server key is not a GPU key.
+    ///
+    /// It covers the copy of a mask held by another device than the current server key, and the
+    /// compression itself.
+    ///
+    /// # Errors
+    ///
+    /// If the mask comes from a decompression, if no server key is set, or if the current server
+    /// key has no noise squashing compression key.
+    #[cfg(feature = "gpu")]
+    pub fn get_compress_size_on_gpu(&self) -> crate::Result<u64> {
+        if !matches!(self.state, SquashedNoiseCiphertextState::Normal) {
+            return Err(crate::error!(
+                "A decompressed SquashedNoiseOneTimePadFheSecretMask cannot be compressed again",
+            ));
+        }
+
+        try_with_internal_keys(|keys| match keys {
+            Some(InternalServerKey::Cuda(cuda_key)) => {
+                let compression_key = cuda_key
+                    .key
+                    .noise_squashing_compression_key
+                    .as_ref()
+                    .ok_or_else(|| {
+                        crate::error!(
+                            "Compression key for squashed noise data not set in server key",
+                        )
+                    })?;
+                let streams = &cuda_key.streams;
+
+                let compression = match &self.inner {
+                    InnerSquashedNoiseOneTimePadFheSecretMask::Cuda(mask) => {
+                        mask.get_compress_size_on_gpu(compression_key, streams)
+                    }
+                    InnerSquashedNoiseOneTimePadFheSecretMask::Cpu(mask) => {
+                        CudaSquashedNoiseOneTimePadFheSecretMask::get_compress_from_cpu_size_on_gpu(
+                            mask,
+                            compression_key,
+                            streams,
+                        )
+                    }
+                };
+                let (size_on_gpu, on_gpu) = self.inner.gpu_size(streams);
+                let copy = if on_gpu { 0 } else { size_on_gpu };
+                Ok(copy + compression)
+            }
+            Some(_) => Ok(0),
+            None => Err(UninitializedServerKey.into()),
+        })
+    }
 }
 
 impl SquashNoise for OneTimePadFheSecretMask {
@@ -899,6 +1048,43 @@ impl SquashNoise for OneTimePadFheSecretMask {
             Some(InternalServerKey::Hpu(_)) => Err(crate::error!(
                 "OneTimePadFheSecretMask::squash_noise is not supported on HPU",
             )),
+            None => Err(UninitializedServerKey.into()),
+        })
+    }
+}
+
+/// It covers the copy of a pad held by another device than the current server key, and the noise
+/// squashing itself.
+#[cfg(feature = "gpu")]
+impl SquashNoiseSizeOnGpu for OneTimePadFheSecretMask {
+    fn get_squash_noise_size_on_gpu(&self) -> crate::Result<u64> {
+        try_with_internal_keys(|keys| match keys {
+            Some(InternalServerKey::Cuda(cuda_key)) => {
+                let noise_squashing_key = cuda_key
+                    .key
+                    .noise_squashing_key
+                    .as_ref()
+                    .ok_or(UninitializedNoiseSquashing)?;
+                let (sks, streams) = (cuda_key.pbs_key(), &cuda_key.streams);
+
+                let squashing = match &self.inner {
+                    InnerOneTimePadFheSecretMask::Cuda(mask) => {
+                        mask.get_squash_noise_size_on_gpu(noise_squashing_key, sks, streams)
+                    }
+                    InnerOneTimePadFheSecretMask::Cpu(mask) => {
+                        CudaOneTimePadFheSecretMask::get_squash_noise_from_cpu_size_on_gpu(
+                            mask,
+                            noise_squashing_key,
+                            sks,
+                            streams,
+                        )
+                    }
+                };
+                let (shape, on_gpu) = self.inner.gpu_shape(streams);
+                let copy = if on_gpu { 0 } else { shape.size_on_gpu };
+                Ok(copy + squashing)
+            }
+            Some(_) => Ok(0),
             None => Err(UninitializedServerKey.into()),
         })
     }

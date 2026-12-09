@@ -1300,7 +1300,32 @@ fn test_gpu_one_time_pad_size_estimates_cover_peak() {
                 || mask.get_transcipher_size_on_gpu(&input).unwrap(),
                 || mask.transcipher::<FheUint32>(&input).unwrap(),
             );
+            check(
+                &format!("one time pad high level compress ({params}, {pad_location})"),
+                || mask.get_compress_size_on_gpu().unwrap(),
+                || mask.compress().unwrap(),
+            );
+            check(
+                &format!("one time pad high level squash_noise ({params}, {pad_location})"),
+                || mask.get_squash_noise_size_on_gpu().unwrap(),
+                || mask.squash_noise().unwrap(),
+            );
         }
+
+        // The steps of the pad worker of fhevm: the generation, the compression of the pad, and
+        // the compression of its squashed version
+        check(
+            &format!("one time pad high level new_random ({params})"),
+            || OneTimePadFheSecretMask::get_new_random_size_on_gpu(MASK_BITS).unwrap(),
+            || OneTimePadFheSecretMask::new_random(Seed(2), MASK_BITS).unwrap(),
+        );
+        let generated = OneTimePadFheSecretMask::new_random(Seed(2), MASK_BITS).unwrap();
+        let squashed = generated.squash_noise().unwrap();
+        check(
+            &format!("one time pad high level squashed mask compress ({params})"),
+            || squashed.get_compress_size_on_gpu().unwrap(),
+            || squashed.compress().unwrap(),
+        );
 
         let stored = gpu_mask.compress().unwrap();
         check(
