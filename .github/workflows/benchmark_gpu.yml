@@ -41,8 +41,8 @@ on:
           - ks_pbs
           - tfhe_zk_pok
           - msm_zk
-          - integer_zk
-          - integer_zk_experimental
+          - integer_zk_expand
+          - integer_zk_prove_verify_expand
           - integer_aes
           - integer_aes256
           - hlapi_kvstore
@@ -135,8 +135,8 @@ jobs:
 
           files_to_parse = []
 
-          if inputs_command == "integer_zk":
-            files_to_parse.append("pke_zk_crs_sizes.csv")
+          if inputs_command in ("integer_zk_expand", "integer_zk_prove_verify_expand"):
+            files_to_parse.append("gpu_pke_zk_crs_sizes.csv")
           elif inputs_command == "hlapi_erc7984":
             files_to_parse.append("erc7984_pbs_count.csv")
           elif inputs_command == "hlapi_dex":

@@ -1773,7 +1773,7 @@ test_integer_zk_gpu_prove_verify_expand:
 		--features=integer,zk-pok,gpu,gpu-zk -p tfhe -- \
 		integer::gpu::zk::
 
-.PHONY: test_zk_cuda # Run all GPU MSM integration tests (CPU vs GPU comparison + integration test)
+.PHONY: test_zk_cuda # Run all ZK GPU tests: the CUDA ZK backend, tfhe-zk-pok and the integer ZK tests
 test_zk_cuda: test_zk_cuda_backend test_zk_pok_gpu test_integer_zk_gpu_expand test_integer_zk_gpu_prove_verify_expand
 
 .PHONY: test_zk_wasm_x86_compat_ci
@@ -2177,16 +2177,16 @@ bench_msm_zk_gpu: install_rs_check_toolchain
 	--features=gpu,gpu-zk,zk-pok -p tfhe-benchmark --profile release -- zk::cuda::msm
 
 # GPU benchmarks need --profile release for correct measurements
-.PHONY: bench_integer_zk_gpu
-bench_integer_zk_gpu: install_rs_check_toolchain
+.PHONY: bench_integer_zk_expand_gpu # Run benchmarks for integer encryption with ZK proofs on GPU, without the gpu-zk feature: GPU expansion, CPU prover and CPU verifier
+bench_integer_zk_expand_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) __TFHE_RS_BENCH_OP_FLAVOR=$(BENCH_OP_FLAVOR) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-zk-pke \
 	--features=integer,internal-keycache,gpu,pbs-stats,zk-pok -p tfhe-benchmark --profile release --
 
 # GPU benchmarks need --profile release for correct measurements
-.PHONY: bench_integer_zk_experimental_gpu
-bench_integer_zk_experimental_gpu: install_rs_check_toolchain
+.PHONY: bench_integer_zk_prove_verify_expand_gpu # Run benchmarks for integer encryption with ZK proofs on GPU, with the gpu-zk feature: GPU prover, GPU verifier and GPU expansion
+bench_integer_zk_prove_verify_expand_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) __TFHE_RS_BENCH_OP_FLAVOR=$(BENCH_OP_FLAVOR) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-zk-pke \

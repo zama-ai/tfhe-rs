@@ -265,7 +265,7 @@ jobs:
       profile: scaleway-multi-h100-sxm5
       cloud_provider: scaleway
       hardware_name: H100-SXM-8-80G
-      command: integer_zk
+      command: integer_zk_expand
       op_flavor: default
       bench_type: both
     permissions:
