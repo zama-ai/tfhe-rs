@@ -1,7 +1,6 @@
 #![feature(rustc_private)]
 #![warn(unused_extern_crates)]
 
-extern crate rustc_ast;
 extern crate rustc_attr_ir;
 extern crate rustc_errors;
 extern crate rustc_hir;
@@ -9,8 +8,8 @@ extern crate rustc_lint;
 extern crate rustc_middle;
 extern crate rustc_span;
 
-use rustc_ast::tokenstream::TokenTree;
-use rustc_attr_ir::AttrArgs;
+use rustc_attr_ir::find_attr;
+use rustc_attr_ir::lint::LintCheckKind;
 use rustc_errors::{Diag, DiagDecorator, MultiSpan};
 use rustc_hir::def_id::DefId;
 use rustc_lint::{LateContext, Lint, LintContext};
@@ -27,21 +26,9 @@ pub fn symbols_list_from_str(list: &[&str]) -> Vec<Symbol> {
 /// `impl_late_lint` macro but for a mysterious reason this does not
 /// work automatically.
 pub fn is_allowed_lint(cx: &LateContext<'_>, target: DefId, lint_name: &str) -> bool {
-    for attr in cx.tcx.get_attrs_by_path(target, &[Symbol::intern("allow")]) {
-        if let AttrArgs::Delimited(args) = &attr.get_normal_item().args {
-            let len = args.tokens.len();
-
-            for id in 0..len {
-                if let Some(TokenTree::Token(tool_token, _)) = args.tokens.get(id)
-                    && tool_token.is_ident_named(Symbol::intern(lint_name))
-                {
-                    return true;
-                }
-            }
-        }
-    }
-
-    false
+    find_attr!(cx.tcx, target, LintCheck(checks) if checks.iter().any(|check| {
+        matches!(check.kind, LintCheckKind::Allow) && check.lint_name.name.as_str() == lint_name
+    }))
 }
 
 /// Emits `lint` at `span`, using `decorate` to fill in the diagnostic.

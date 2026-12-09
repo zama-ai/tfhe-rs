@@ -111,7 +111,7 @@ impl_lint_pass!(VersionsDispatchSnapshot => [VERSIONS_DISPATCH_SNAPSHOT]);
 fn compute_type_hash<'tcx>(
     tcx: ty::TyCtxt<'tcx>,
     adt_def: ty::AdtDef<'tcx>,
-    args: ty::GenericArgsRef<'tcx>,
+    args: ty::GenericArgs<'tcx>,
 ) -> String {
     let mut hasher = Sha256::new();
     let adt_name = tcx.def_path_str(adt_def.did());
@@ -302,7 +302,7 @@ impl VersionsDispatchSnapshot {
                     let def_path = cx.tcx.def_path_str(adt_def.did());
                     // This one is to have the information regarding the generic
                     let display = format!("{field_ty}");
-                    let hash = compute_type_hash(cx.tcx, *adt_def, args);
+                    let hash = compute_type_hash(cx.tcx, *adt_def, *args);
                     (def_path, display, hash)
                 }
                 _ => {
