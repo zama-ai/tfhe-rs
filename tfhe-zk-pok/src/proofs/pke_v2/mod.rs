@@ -3080,7 +3080,7 @@ pub(crate) mod tests {
             );
 
             for load in [ComputeLoad::Proof, ComputeLoad::Verify] {
-                let proof = prove(
+                let proof = prove_all_backends(
                     (&public_param, &public_commit),
                     &private_commit,
                     &testcase.metadata,
@@ -3194,7 +3194,7 @@ pub(crate) mod tests {
                     PkeV2SupportedHashConfig::V0_4_0,
                     PkeV2SupportedHashConfig::V0_7_0,
                 ] {
-                    let proof = prove_impl(
+                    let proof = prove_impl_all_backends(
                         (&public_param, &public_commit),
                         &private_commit,
                         &testcase.metadata,
@@ -3228,6 +3228,76 @@ pub(crate) mod tests {
         }
     }
 
+    /// Proves with the CPU prover and returns the proof.
+    ///
+    /// With the `gpu` feature, also proves with the GPU prover on the same inputs and checks that
+    /// the two serialized proofs are equal.
+    #[allow(clippy::too_many_arguments)]
+    fn prove_impl_all_backends(
+        public: (&PublicParams<Curve>, &PublicCommit<Curve>),
+        private_commit: &PrivateCommit<Curve>,
+        metadata: &[u8],
+        load: ComputeLoad,
+        seed: &[u8],
+        hash_config: PkeV2SupportedHashConfig,
+        sanity_check_mode: ProofSanityCheckMode,
+    ) -> Proof<Curve> {
+        let proof = prove_impl(
+            public,
+            private_commit,
+            metadata,
+            load,
+            seed,
+            hash_config,
+            sanity_check_mode,
+        );
+
+        #[cfg(feature = "gpu")]
+        {
+            let gpu_proof = crate::gpu::pke_v2::prove_impl(
+                public,
+                private_commit,
+                metadata,
+                load,
+                seed,
+                hash_config,
+                sanity_check_mode,
+            );
+            assert_eq!(
+                bincode::serialize(&proof).unwrap(),
+                bincode::serialize(&gpu_proof).unwrap(),
+                "The CPU and GPU proofs are different, load={load}, hash_config={hash_config:?}"
+            );
+        }
+
+        proof
+    }
+
+    /// Same as [`prove_impl_all_backends`] with the default hash configuration and
+    /// [`ProofSanityCheckMode::Panic`], as in [`prove`].
+    fn prove_all_backends(
+        public: (&PublicParams<Curve>, &PublicCommit<Curve>),
+        private_commit: &PrivateCommit<Curve>,
+        metadata: &[u8],
+        load: ComputeLoad,
+        seed: &[u8],
+    ) -> Proof<Curve> {
+        prove_impl_all_backends(
+            public,
+            private_commit,
+            metadata,
+            load,
+            seed,
+            PkeV2SupportedHashConfig::default(),
+            ProofSanityCheckMode::Panic,
+        )
+    }
+
+    /// Verifies with the CPU verifier in the two pairing modes and checks that the results are
+    /// equal.
+    ///
+    /// With the `gpu` feature, also verifies with the GPU verifier in the two pairing modes and
+    /// checks that each result is equal to the CPU result.
     fn verify_all_pairing_modes(
         proof: &Proof<Curve>,
         public: (&PublicParams<Curve>, &PublicCommit<Curve>),
@@ -3238,6 +3308,19 @@ pub(crate) mod tests {
         let res2 = verify(proof, public, metadata, VerificationPairingMode::Batched);
 
         assert_eq!(res1, res2);
+
+        #[cfg(feature = "gpu")]
+        for pairing_mode in [
+            VerificationPairingMode::TwoSteps,
+            VerificationPairingMode::Batched,
+        ] {
+            let gpu_res = crate::gpu::pke_v2::verify(proof, public, metadata, pairing_mode);
+            assert_eq!(
+                gpu_res, res1,
+                "The GPU and CPU verifiers give different results, mode={pairing_mode:?}"
+            );
+        }
+
         res1
     }
 
@@ -3262,7 +3345,7 @@ pub(crate) mod tests {
             crs,
         );
 
-        let proof = prove_impl(
+        let proof = prove_impl_all_backends(
             (crs, &public_commit),
             &private_commit,
             &testcase.metadata,
@@ -3500,8 +3583,20 @@ pub(crate) mod tests {
 
         let testcase = PkeTestcase::gen(rng, PKEV2_TEST_PARAMS);
 
-        let crs = crs_gen::<Curve>(d, k, B, q, t, msbs_zero_padding_bit_count, rng);
-        let crs_max_k = crs_gen::<Curve>(d, d, B, q, t, msbs_zero_padding_bit_count, rng);
+        // For each bound type: a CRS with k_max = k and a CRS with k_max = d
+        let crs_list = [Bound::CS, Bound::GHL].map(|bound| {
+            let mut crs_gen_with_k = |crs_k| match bound {
+                Bound::GHL => {
+                    crs_gen_ghl::<Curve>(d, crs_k, B, q, t, msbs_zero_padding_bit_count, rng)
+                }
+                Bound::CS => {
+                    crs_gen_cs::<Curve>(d, crs_k, B, q, t, msbs_zero_padding_bit_count, rng)
+                }
+            };
+            let crs = crs_gen_with_k(k);
+            let crs_max_k = crs_gen_with_k(d);
+            (bound, crs, crs_max_k)
+        });
 
         let B_with_slack_squared = inf_norm_bound_to_euclidean_squared(B, d + k);
         let B_with_slack_upper = B_with_slack_squared.isqrt() as u64 + 1;
@@ -3562,26 +3657,28 @@ pub(crate) mod tests {
         } in testcases
         {
             let ct = testcase.encrypt_unchecked(PKEV2_TEST_PARAMS);
-            assert_prove_and_verify(
-                &testcase,
-                &ct,
-                &format!("{name}_crs"),
-                &crs,
-                &seed.to_le_bytes(),
-                PkeV2SupportedHashConfig::default(),
-                ProofSanityCheckMode::Ignore,
-                expected_result,
-            );
-            assert_prove_and_verify(
-                &testcase,
-                &ct,
-                &format!("{name}_crs_max_k"),
-                &crs_max_k,
-                &seed.to_le_bytes(),
-                PkeV2SupportedHashConfig::default(),
-                ProofSanityCheckMode::Ignore,
-                expected_result,
-            );
+            for (bound, crs, crs_max_k) in &crs_list {
+                assert_prove_and_verify(
+                    &testcase,
+                    &ct,
+                    &format!("{name}_crs_{bound:?}"),
+                    crs,
+                    &seed.to_le_bytes(),
+                    PkeV2SupportedHashConfig::default(),
+                    ProofSanityCheckMode::Ignore,
+                    expected_result,
+                );
+                assert_prove_and_verify(
+                    &testcase,
+                    &ct,
+                    &format!("{name}_crs_max_k_{bound:?}"),
+                    crs_max_k,
+                    &seed.to_le_bytes(),
+                    PkeV2SupportedHashConfig::default(),
+                    ProofSanityCheckMode::Ignore,
+                    expected_result,
+                );
+            }
         }
     }
 
@@ -3722,7 +3819,7 @@ pub(crate) mod tests {
             &crs,
         );
 
-        let proof = prove(
+        let proof = prove_all_backends(
             (&crs, &public_commit),
             &private_commit,
             &testcase.metadata,
@@ -3886,12 +3983,18 @@ pub(crate) mod tests {
         );
 
         for load in [ComputeLoad::Proof, ComputeLoad::Verify] {
-            let proof = prove(
+            let proof = prove_all_backends(
                 (&crs, &public_commit),
                 &private_commit,
                 &testcase.metadata,
                 load,
                 &seed.to_le_bytes(),
+            );
+
+            // The public key with nominal sizes is accepted
+            assert!(
+                verify_all_pairing_modes(&proof, (&crs, &public_commit), &testcase.metadata)
+                    .is_ok()
             );
 
             for (a_size_kind, b_size_kind) in itertools::iproduct!(
@@ -3932,11 +4035,10 @@ pub(crate) mod tests {
                 };
 
                 // Should not panic but return an error
-                assert!(verify(
+                assert!(verify_all_pairing_modes(
                     &proof,
                     (&crs, &public_commit),
                     &testcase.metadata,
-                    VerificationPairingMode::default()
                 )
                 .is_err())
             }
@@ -4002,67 +4104,78 @@ pub(crate) mod tests {
         let m_plus_trivial = testcase.decrypt(&ct_plus_trivial, PKEV2_TEST_PARAMS_SINGLE);
         assert_eq!(testcase.m[0] + trivial as i64, m_plus_trivial[0]);
 
-        let crs = crs_gen::<Curve>(d, k, B, q, t, msbs_zero_padding_bit_count, rng);
+        // A CRS with k_max bigger than the k of the ct, and a CRS with k_max equal to it
+        for crs_k in [k, PKEV2_TEST_PARAMS_SINGLE.k] {
+            let crs = crs_gen::<Curve>(d, crs_k, B, q, t, msbs_zero_padding_bit_count, rng);
 
-        // Test proving with one ct and verifying another
-        let (public_commit_proof, private_commit) = commit(
-            testcase.a.clone(),
-            testcase.b.clone(),
-            ct.c1.clone(),
-            ct.c2.clone(),
-            testcase.r.clone(),
-            testcase.e1.clone(),
-            testcase.m.clone(),
-            testcase.e2.clone(),
-            &crs,
-        );
-
-        let (public_commit_verify_zero, _) = commit(
-            testcase.a.clone(),
-            testcase.b.clone(),
-            ct_plus_zero.c1.clone(),
-            ct_plus_zero.c2.clone(),
-            testcase.r.clone(),
-            testcase.e1.clone(),
-            testcase.m.clone(),
-            testcase.e2.clone(),
-            &crs,
-        );
-
-        let (public_commit_verify_trivial, _) = commit(
-            testcase.a.clone(),
-            testcase.b.clone(),
-            ct_plus_trivial.c1.clone(),
-            ct_plus_trivial.c2.clone(),
-            testcase.r.clone(),
-            testcase.e1.clone(),
-            m_plus_trivial,
-            testcase.e2.clone(),
-            &crs,
-        );
-
-        for load in [ComputeLoad::Proof, ComputeLoad::Verify] {
-            let proof = prove(
-                (&crs, &public_commit_proof),
-                &private_commit,
-                &testcase.metadata,
-                load,
-                &seed.to_le_bytes(),
+            // Test proving with one ct and verifying another
+            let (public_commit_proof, private_commit) = commit(
+                testcase.a.clone(),
+                testcase.b.clone(),
+                ct.c1.clone(),
+                ct.c2.clone(),
+                testcase.r.clone(),
+                testcase.e1.clone(),
+                testcase.m.clone(),
+                testcase.e2.clone(),
+                &crs,
             );
 
-            assert!(verify_all_pairing_modes(
-                &proof,
-                (&crs, &public_commit_verify_zero),
-                &testcase.metadata,
-            )
-            .is_err());
+            let (public_commit_verify_zero, _) = commit(
+                testcase.a.clone(),
+                testcase.b.clone(),
+                ct_plus_zero.c1.clone(),
+                ct_plus_zero.c2.clone(),
+                testcase.r.clone(),
+                testcase.e1.clone(),
+                testcase.m.clone(),
+                testcase.e2.clone(),
+                &crs,
+            );
 
-            assert!(verify_all_pairing_modes(
-                &proof,
-                (&crs, &public_commit_verify_trivial),
-                &testcase.metadata,
-            )
-            .is_err());
+            let (public_commit_verify_trivial, _) = commit(
+                testcase.a.clone(),
+                testcase.b.clone(),
+                ct_plus_trivial.c1.clone(),
+                ct_plus_trivial.c2.clone(),
+                testcase.r.clone(),
+                testcase.e1.clone(),
+                m_plus_trivial.clone(),
+                testcase.e2.clone(),
+                &crs,
+            );
+
+            for load in [ComputeLoad::Proof, ComputeLoad::Verify] {
+                let proof = prove_all_backends(
+                    (&crs, &public_commit_proof),
+                    &private_commit,
+                    &testcase.metadata,
+                    load,
+                    &seed.to_le_bytes(),
+                );
+
+                // The original ct is accepted
+                assert!(verify_all_pairing_modes(
+                    &proof,
+                    (&crs, &public_commit_proof),
+                    &testcase.metadata,
+                )
+                .is_ok());
+
+                assert!(verify_all_pairing_modes(
+                    &proof,
+                    (&crs, &public_commit_verify_zero),
+                    &testcase.metadata,
+                )
+                .is_err());
+
+                assert!(verify_all_pairing_modes(
+                    &proof,
+                    (&crs, &public_commit_verify_trivial),
+                    &testcase.metadata,
+                )
+                .is_err());
+            }
         }
     }
 
@@ -4194,7 +4307,7 @@ pub(crate) mod tests {
         );
 
         for load in [ComputeLoad::Proof, ComputeLoad::Verify] {
-            let proof = prove(
+            let proof = prove_all_backends(
                 (&public_param, &public_commit),
                 &private_commit,
                 &testcase.metadata,
@@ -4209,13 +4322,8 @@ pub(crate) mod tests {
             )
             .unwrap();
 
-            verify(
-                &proof,
-                (&public_param, &public_commit),
-                &testcase.metadata,
-                VerificationPairingMode::default(),
-            )
-            .unwrap()
+            verify_all_pairing_modes(&proof, (&public_param, &public_commit), &testcase.metadata)
+                .unwrap()
         }
     }
 
@@ -4292,7 +4400,7 @@ pub(crate) mod tests {
         );
 
         for load in [ComputeLoad::Proof, ComputeLoad::Verify] {
-            let valid_proof = prove(
+            let valid_proof = prove_all_backends(
                 (&public_param, &public_commit),
                 &private_commit,
                 &testcase.metadata,
@@ -4324,20 +4432,8 @@ pub(crate) mod tests {
             });
 
             let verify_fails = |proof: &Proof<Curve>| {
-                [
-                    VerificationPairingMode::TwoSteps,
-                    VerificationPairingMode::Batched,
-                ]
-                .into_iter()
-                .all(|pairing_mode| {
-                    verify(
-                        proof,
-                        (&public_param, &public_commit),
-                        &testcase.metadata,
-                        pairing_mode,
-                    )
+                verify_all_pairing_modes(proof, (&public_param, &public_commit), &testcase.metadata)
                     .is_err()
-                })
             };
 
             assert!(!verify_fails(&valid_proof));
