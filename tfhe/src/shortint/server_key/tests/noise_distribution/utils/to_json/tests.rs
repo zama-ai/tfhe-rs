@@ -4,8 +4,7 @@
 use super::*;
 use serde_json::{json, Value};
 
-const NAME: &str = "some_check";
-const LAYER: &str = "shortint";
+const ATOMIC_PATTERN: TestedAtomicPattern = TestedAtomicPattern::EncryptDpKsMs;
 const PARAM_NAME: &str = "TEST_META_PARAM";
 
 fn output(
@@ -15,9 +14,9 @@ fn output(
     results: Option<TestResult>,
 ) -> TestJsonOutput<Value> {
     TestJsonOutput {
-        name: NAME.to_string(),
+        name: test_name(kind, ATOMIC_PATTERN),
         kind,
-        layer: LAYER.to_string(),
+        layer: Layer::Shortint,
         backend: Backend::Cpu,
         param_name: PARAM_NAME.to_string(),
         pass,
@@ -30,9 +29,9 @@ fn output(
 
 fn expected(kind: &str, pass: bool, warning: Option<&str>, results: &Value) -> Value {
     json!({
-        "name": NAME,
+        "name": format!("{kind}_check_encrypt_dp_ks_ms"),
         "kind": kind,
-        "layer": LAYER,
+        "layer": "shortint",
         "backend": "cpu",
         "param_name": PARAM_NAME,
         "pass": pass,
@@ -273,4 +272,38 @@ fn test_infinite_measurement_is_rejected_ci_run_filter() {
 #[should_panic(expected = "is negative")]
 fn test_negative_log2_value_is_rejected_ci_run_filter() {
     BoundedMeasurement::with_log2(-pow2(-129), pow2(-128), None);
+}
+
+#[test]
+fn test_name_is_kind_and_atomic_pattern_ci_run_filter() {
+    assert_eq!(
+        test_name(TestKind::Sanity, ATOMIC_PATTERN),
+        "sanity_check_encrypt_dp_ks_ms"
+    );
+    assert_eq!(
+        test_name(TestKind::Noise, ATOMIC_PATTERN),
+        "noise_check_encrypt_dp_ks_ms"
+    );
+    assert_eq!(
+        test_name(TestKind::Pfail, ATOMIC_PATTERN),
+        "pfail_check_encrypt_dp_ks_ms"
+    );
+}
+
+#[test]
+fn test_layer_format_ci_run_filter() {
+    assert_eq!(serialized_str(Layer::Shortint), "shortint");
+    #[cfg(feature = "gpu")]
+    assert_eq!(serialized_str(Layer::Integer), "integer");
+    #[cfg(all(feature = "integer", feature = "experimental"))]
+    assert_eq!(serialized_str(Layer::HighLevelApi), "high_level_api");
+}
+
+#[test]
+fn test_file_name_has_layer_name_param_and_backend_ci_run_filter() {
+    let name = test_name(TestKind::Noise, ATOMIC_PATTERN);
+    assert_eq!(
+        file_name(Layer::Shortint, &name, PARAM_NAME, Backend::Cpu),
+        "shortint-noise_check_encrypt_dp_ks_ms-test_meta_param-cpu"
+    );
 }
