@@ -784,7 +784,7 @@ mod tests {
 
             let proven_ct = CompactCiphertextList::builder(&pk)
                 .extend_with_num_blocks(msgs.iter().copied(), encryption_num_blocks)
-                .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Verify)
+                .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
                 .unwrap();
 
             let block_messages = msgs
@@ -913,10 +913,21 @@ mod tests {
                                 "GPU integer {idx}"
                             );
                             let max_degree = Degree::new(pke_params.message_modulus.0 - 1);
-                            for (block_idx, block) in gpu_radix.blocks.iter().enumerate() {
+                            assert_eq!(
+                                gpu_radix.blocks.len(),
+                                cpu_radix.blocks.len(),
+                                "GPU integer {idx}"
+                            );
+                            for (block_idx, (block, cpu_block)) in
+                                gpu_radix.blocks.iter().zip(&cpu_radix.blocks).enumerate()
+                            {
+                                let context = format!("GPU integer {idx}, block {block_idx}");
+                                assert_eq!(block.degree, max_degree, "{context}");
+                                assert_eq!(block.degree, cpu_block.degree, "{context}");
                                 assert_eq!(
-                                    block.degree, max_degree,
-                                    "GPU integer {idx}, block {block_idx}"
+                                    block.noise_level(),
+                                    cpu_block.noise_level(),
+                                    "{context}"
                                 );
                             }
                         }

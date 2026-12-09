@@ -273,14 +273,7 @@ mod zk {
         let (cks, sks, cpk) = setup_re_rand_test(params);
         let cpu_sks = sks.decompress();
 
-        execute_compact_list_re_rand(
-            &cks,
-            &cpk,
-            Config::from(params),
-            &cpu_sks,
-            &cpu_sks,
-            Device::Cpu,
-        );
+        execute_compact_list_re_rand(&cks, &cpk, Config::from(params), &cpu_sks, Device::Cpu);
     }
 
     #[cfg(feature = "gpu")]
@@ -288,29 +281,18 @@ mod zk {
     fn test_gpu_compact_list_re_rand() {
         let params = TEST_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128;
         let (cks, sks, cpk) = setup_re_rand_test(params);
-        let cpu_sks = sks.decompress();
         let gpu_sks = sks.decompress_to_gpu();
 
-        execute_compact_list_re_rand(
-            &cks,
-            &cpk,
-            Config::from(params),
-            &cpu_sks,
-            &gpu_sks,
-            Device::CudaGpu,
-        );
+        execute_compact_list_re_rand(&cks, &cpk, Config::from(params), &gpu_sks, Device::CudaGpu);
     }
 
     /// Tests the re-randomization and expansion of proven lists with `expansion_key` set:
     /// - `verify_re_randomize_and_expand`, the entry point that does the three steps.
-    /// - `verify` with `verification_key` set, then `re_randomize_and_expand_without_verification`
-    ///   with `expansion_key` set. An application can verify the proofs with a CPU key and then
-    ///   expand the list with the key of its backend.
+    /// - `verify`, then `re_randomize_and_expand_without_verification` with `expansion_key` set.
     fn execute_compact_list_re_rand<K>(
         cks: &ClientKey,
         cpk: &CompactPublicKey,
         config: Config,
-        verification_key: &ServerKey,
         expansion_key: &K,
         expected_device: Device,
     ) where
@@ -351,7 +333,7 @@ mod zk {
                 .push(clear_a)
                 .push(clear_b)
                 .push(clear_c)
-                .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Verify)
+                .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
                 .unwrap();
 
             let mut seed_gen = new_seed_gen(&compact_list);
@@ -406,7 +388,6 @@ mod zk {
 
             let mut seed_gen = new_seed_gen(&compact_list);
 
-            set_server_key(verification_key.clone());
             assert_eq!(
                 compact_list.verify(&crs, cpk, metadata),
                 ZkVerificationOutcome::Valid
@@ -464,17 +445,18 @@ mod zk {
         );
         // The re-randomization adds a fresh encryption of zero to each LWE ciphertext of the list,
         // which changes the bodies of the expanded blocks
-        assert!(
+        assert_eq!(
             re_randomized_blocks
                 .blocks
                 .iter()
                 .zip(not_re_randomized_blocks.blocks.iter())
-                .any(|(re_randomized_block, not_re_randomized_block)| {
+                .position(|(re_randomized_block, not_re_randomized_block)| {
                     re_randomized_block.ct.get_body().data
-                        != not_re_randomized_block.ct.get_body().data
+                        == not_re_randomized_block.ct.get_body().data
                 }),
-            "the expansion with re-randomization gives the same LWE bodies as the expansion \
-             without re-randomization"
+            None,
+            "a block (index in left) of the expansion with re-randomization has the same LWE body \
+             as the same block of the expansion without re-randomization"
         );
     }
 }
