@@ -581,7 +581,7 @@ mod tests {
     use crate::conformance::ParameterSetConformant;
     use crate::core_crypto::commons::parameters::NonZeroLweCiphertextCount;
     use crate::integer::ciphertext::CompressedCiphertextListBuilder;
-    use crate::integer::gpu::gen_keys_radix_gpu;
+    use crate::integer::gpu::{gen_keys_radix_gpu, CudaServerKey};
     use crate::integer::{ClientKey, RadixCiphertext, RadixClientKey};
     use crate::shortint::parameters::*;
     use crate::shortint::AtomicPatternParameters;
@@ -1032,9 +1032,12 @@ mod tests {
         cuda_compression_key: &crate::integer::gpu::list_compression::server_keys::CudaCompressionKey,
         cuda_decompression_key: &crate::integer::gpu::list_compression::server_keys::CudaDecompressionKey,
         re_randomization_key: crate::integer::gpu::ciphertext::re_randomization::CudaReRandomizationKey<'_>,
+        sks: &CudaServerKey,
         streams: &CudaStreams,
     ) {
+        use crate::integer::ciphertext::test::assert_re_randomization_properties;
         use crate::integer::ciphertext::ReRandomizationContext;
+        use crate::integer::encryption::create_clear_radix_block_iterator;
 
         const NUM_BLOCKS: usize = 32;
         let cks = radix_cks.as_ref();
@@ -1074,11 +1077,22 @@ mod tests {
 
             let mut d_re_randomized = d_decompressed.duplicate(streams);
             d_re_randomized
-                .re_randomize(re_randomization_key, seed_gen.next_seed().unwrap(), streams)
+                .re_randomize(
+                    re_randomization_key,
+                    sks,
+                    seed_gen.next_seed().unwrap(),
+                    streams,
+                )
                 .unwrap();
 
             let re_randomized = d_re_randomized.to_radix_ciphertext(streams);
-            assert_ne!(decompressed, re_randomized);
+            let clears: Vec<u64> = create_clear_radix_block_iterator(
+                message,
+                cks.parameters().message_modulus(),
+                NUM_BLOCKS,
+            )
+            .collect();
+            assert_re_randomization_properties(cks, &decompressed, &re_randomized, &clears);
 
             let decrypted: u128 = radix_cks.decrypt(&re_randomized);
             assert_eq!(decrypted, message);
@@ -1112,11 +1126,22 @@ mod tests {
 
             let mut d_re_randomized = d_decompressed.duplicate(streams);
             d_re_randomized
-                .re_randomize(re_randomization_key, seed_gen.next_seed().unwrap(), streams)
+                .re_randomize(
+                    re_randomization_key,
+                    sks,
+                    seed_gen.next_seed().unwrap(),
+                    streams,
+                )
                 .unwrap();
 
             let re_randomized = d_re_randomized.to_signed_radix_ciphertext(streams);
-            assert_ne!(decompressed, re_randomized);
+            let clears: Vec<u64> = create_clear_radix_block_iterator(
+                message,
+                cks.parameters().message_modulus(),
+                NUM_BLOCKS,
+            )
+            .collect();
+            assert_re_randomization_properties(cks, &decompressed, &re_randomized, &clears);
 
             let decrypted: i128 = radix_cks.decrypt_signed(&re_randomized);
             assert_eq!(decrypted, message);
@@ -1157,11 +1182,21 @@ mod tests {
 
                 let mut d_re_randomized = d_decompressed.duplicate(streams);
                 d_re_randomized
-                    .re_randomize(re_randomization_key, seed_gen.next_seed().unwrap(), streams)
+                    .re_randomize(
+                        re_randomization_key,
+                        sks,
+                        seed_gen.next_seed().unwrap(),
+                        streams,
+                    )
                     .unwrap();
 
                 let re_randomized = d_re_randomized.to_boolean_block(streams);
-                assert_ne!(decompressed, re_randomized);
+                assert_re_randomization_properties(
+                    cks,
+                    &decompressed,
+                    &re_randomized,
+                    &[u64::from(*message)],
+                );
 
                 let decrypted = radix_cks.decrypt_bool(&re_randomized);
                 assert_eq!(decrypted, *message);
@@ -1210,12 +1245,14 @@ mod tests {
             cpk: &cpk,
             ksk: &d_ksk_material,
         };
+        let d_sks = CudaServerKey::new(cks, &streams);
 
         test_gpu_ciphertext_re_randomization_after_compression_impl(
             &radix_cks,
             &cuda_compression_key,
             &cuda_decompression_key,
             re_randomization_key,
+            &d_sks,
             &streams,
         );
     }
@@ -1243,13 +1280,176 @@ mod tests {
         let cpk = CompactPublicKey::new(&derived_compact_private_key);
 
         let re_randomization_key = CudaReRandomizationKey::DerivedCPKWithoutKeySwitch { cpk: &cpk };
+        let d_sks = CudaServerKey::new(cks, &streams);
 
         test_gpu_ciphertext_re_randomization_after_compression_impl(
             &radix_cks,
             &cuda_compression_key,
             &cuda_decompression_key,
             re_randomization_key,
+            &d_sks,
             &streams,
+        );
+    }
+
+    /// The bootstrap of the re-randomization must return any value of the plaintext space, carry
+    /// included, and keep the degree of each block. A ciphertext that the server key cannot
+    /// bootstrap to the same values must make the call fail without modifying it.
+    #[test]
+    fn test_gpu_ciphertext_re_randomize_keeps_degrees_and_rejects_invalid_inputs() {
+        use crate::core_crypto::prelude::{CiphertextModulus, LweCiphertext, LweSize};
+        use crate::integer::ciphertext::test::assert_re_randomization_properties;
+        use crate::integer::ciphertext::ReRandomizationContext;
+        use crate::integer::gpu::ciphertext::re_randomization::CudaReRandomizationKey;
+        use crate::integer::{CompactPrivateKey, CompactPublicKey, CompressedServerKey};
+        use crate::shortint::ciphertext::{Degree, MaxDegree, MaxNoiseLevel, NoiseLevel};
+        use crate::shortint::parameters::test_params::TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128;
+        use crate::shortint::{CarryModulus, Ciphertext};
+
+        let streams = CudaStreams::new_multi_gpu();
+        let params = PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+        let cks = ClientKey::new(params);
+        let d_sks = CudaServerKey::new(&cks, &streams);
+
+        let derived_compact_private_key: CompactPrivateKey<&[u64]> = (&cks).try_into().unwrap();
+        let cpk = CompactPublicKey::new(&derived_compact_private_key);
+        let re_randomization_key = CudaReRandomizationKey::DerivedCPKWithoutKeySwitch { cpk: &cpk };
+
+        let message_modulus = cks.parameters().message_modulus();
+        let max_degree =
+            MaxDegree::from_msg_carry_modulus(message_modulus, cks.parameters().carry_modulus())
+                .get();
+
+        let mut seed_gen =
+            ReRandomizationContext::new(*b"TFHE_Rrd", [b"lol".as_slice()], *b"TFHE_Enc").finalize();
+
+        {
+            let mut clears = Vec::new();
+            let mut blocks = Vec::new();
+            for degree in [0, 1, message_modulus.0 - 1, max_degree] {
+                for clear in 0..=degree {
+                    let mut block = cks.key.unchecked_encrypt(clear);
+                    block.degree = Degree::new(degree);
+
+                    clears.push(clear);
+                    blocks.push(block);
+                }
+            }
+            let ct = RadixCiphertext::from(blocks);
+
+            let mut d_ct = CudaUnsignedRadixCiphertext::from_radix_ciphertext(&ct, &streams);
+            d_ct.re_randomize(
+                re_randomization_key,
+                &d_sks,
+                seed_gen.next_seed().unwrap(),
+                &streams,
+            )
+            .unwrap();
+
+            assert_re_randomization_properties(
+                &cks,
+                &ct,
+                &d_ct.to_radix_ciphertext(&streams),
+                &clears,
+            );
+        }
+
+        let valid = cks.key.encrypt(1);
+        let lwe_size = valid.ct.lwe_size();
+        let invalid = |update: &dyn Fn(&mut Ciphertext)| {
+            let mut ct = valid.clone();
+            update(&mut ct);
+            ct
+        };
+        let other_ciphertext_modulus = CiphertextModulus::try_new_power_of_2(63).unwrap();
+
+        // The metadata of each block is checked: the invalid block is between two valid ones
+        let invalid_blocks = [
+            (
+                invalid(&|ct| ct.set_noise_level(NoiseLevel(2), MaxNoiseLevel::new(2))),
+                "non-nominal NoiseLevel",
+            ),
+            (
+                invalid(&|ct| ct.degree = Degree::new(max_degree + 1)),
+                "Degree exceeds",
+            ),
+            (
+                invalid(&|ct| ct.atomic_pattern = AtomicPatternKind::KeySwitch32),
+                "Mismatched AtomicPatternKind",
+            ),
+            (
+                invalid(&|ct| ct.message_modulus = MessageModulus(message_modulus.0 * 2)),
+                "Mismatched MessageModulus or CarryModulus",
+            ),
+            (
+                invalid(&|ct| ct.carry_modulus = CarryModulus(ct.carry_modulus.0 * 2)),
+                "Mismatched MessageModulus or CarryModulus",
+            ),
+        ];
+        // The LWE list of a GPU ciphertext has a single LweSize and CiphertextModulus
+        let invalid_lists = [
+            (
+                invalid(&|ct| ct.ct = LweCiphertext::new(0, lwe_size, other_ciphertext_modulus)),
+                "Mismatched CiphertextModulus",
+            ),
+            (
+                invalid(&|ct| {
+                    ct.ct =
+                        LweCiphertext::new(0, LweSize(lwe_size.0 + 1), ct.ct.ciphertext_modulus())
+                }),
+                "Mismatched LweSize",
+            ),
+        ];
+        let invalid_cts = invalid_blocks
+            .into_iter()
+            .map(|(block, expected_error)| {
+                (vec![valid.clone(), block, valid.clone()], expected_error)
+            })
+            .chain(
+                invalid_lists
+                    .into_iter()
+                    .map(|(block, expected_error)| (vec![block; 3], expected_error)),
+            );
+
+        let assert_rejected =
+            |blocks: Vec<Ciphertext>,
+             sks: &CudaServerKey,
+             expected_error: &str,
+             seed_gen: &mut crate::integer::ciphertext::ReRandomizationSeedGen| {
+                let ct = RadixCiphertext::from(blocks);
+                let mut d_ct = CudaUnsignedRadixCiphertext::from_radix_ciphertext(&ct, &streams);
+
+                let error = d_ct
+                    .re_randomize(
+                        re_randomization_key,
+                        sks,
+                        seed_gen.next_seed().unwrap(),
+                        &streams,
+                    )
+                    .unwrap_err();
+
+                assert!(
+                    error.to_string().contains(expected_error),
+                    "expected an error containing {expected_error:?}, got {error}"
+                );
+                assert_eq!(d_ct.to_radix_ciphertext(&streams), ct);
+            };
+
+        for (blocks, expected_error) in invalid_cts {
+            assert_rejected(blocks, &d_sks, expected_error, &mut seed_gen);
+        }
+
+        // GPU integer operations only support the standard atomic pattern
+        let ks32_cks = ClientKey::new(TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128);
+        let ks32_d_sks = CudaServerKey::decompress_from_cpu(
+            &CompressedServerKey::new_radix_compressed_server_key(&ks32_cks),
+            &streams,
+        );
+        assert_rejected(
+            vec![valid.clone()],
+            &ks32_d_sks,
+            "only the standard atomic pattern is supported",
+            &mut seed_gen,
         );
     }
 
@@ -1273,6 +1473,7 @@ mod tests {
         let derived_compact_private_key: CompactPrivateKey<&[u64]> = (&cks).try_into().unwrap();
         let cpk = CompactPublicKey::new(&derived_compact_private_key);
         let re_randomization_key = CudaReRandomizationKey::DerivedCPKWithoutKeySwitch { cpk: &cpk };
+        let d_sks = CudaServerKey::new(&cks, &streams);
         let lwe_dimension = cpk.parameters().encryption_lwe_dimension.0;
 
         for (num_blocks, expected_mask_count) in [(lwe_dimension, 1), (lwe_dimension + 1, 2)] {
@@ -1305,6 +1506,7 @@ mod tests {
             let mut d_ct = CudaUnsignedRadixCiphertext::from_radix_ciphertext(&ct, &streams);
             d_ct.re_randomize(
                 re_randomization_key,
+                &d_sks,
                 seed_gen.next_seed().unwrap(),
                 &streams,
             )

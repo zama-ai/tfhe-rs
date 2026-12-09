@@ -140,7 +140,7 @@ void host_integer_grouped_oprf_custom_range(
     host_rerand_inplace_dispatch<Torus>(
         streams, static_cast<Torus *>(computation_buffer->ptr),
         lwe_flattened_encryptions_of_zero_compact_array_in, rerand_ksks,
-        mem_ptr->rerand_memory);
+        mem_ptr->rerand_memory, compute_bsks, ksks);
   }
 
   host_integer_scalar_mul_radix<Torus>(
