@@ -26,7 +26,7 @@ use tfhe::{
 
 fn bench_kv_store<Key, FheKey, Value>(c: &mut Criterion, cks: &ClientKey, num_elements: u64)
 where
-    rand::distributions::Standard: Distribution<Key>,
+    rand::distr::StandardUniform: Distribution<Key>,
     Key: Numeric + DecomposableInto<u64> + Ord + CastInto<usize> + TypeDisplay,
     Value: FheEncrypt<u128, ClientKey> + FheIntegerType + Clone + Send + Sync + TypeDisplay,
     Value::Id: FheUintId,
@@ -38,7 +38,7 @@ where
     bench_group.sample_size(10);
 
     let mut kv_store = KVStore::new();
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let tkv = TypeTag::KeyValue {
         key: <Key as TypeDisplay>::fhe_type(),
@@ -69,17 +69,17 @@ where
     match get_bench_type() {
         BenchmarkType::Latency => {
             while kv_store.len() != num_elements as usize {
-                let key = rng.gen::<Key>();
-                let value = rng.gen::<u128>();
+                let key = rng.random::<Key>();
+                let value = rng.random::<u128>();
 
                 let encrypted_value = Value::encrypt(value, cks);
                 kv_store.insert_with_clear_key(key, encrypted_value);
             }
 
-            let key = rng.gen::<Key>();
+            let key = rng.random::<Key>();
             let encrypted_key = FheKey::encrypt(key, cks);
 
-            let value = rng.gen::<u128>();
+            let value = rng.random::<u128>();
             let value_to_add = Value::encrypt(value, cks);
 
             bench_group.bench_function(bench_spec_contains_key.to_string(), |b| {
@@ -120,17 +120,17 @@ where
         }
         BenchmarkType::Throughput => {
             while kv_store.len() != num_elements as usize {
-                let key = rng.gen::<Key>();
-                let value = rng.gen::<u128>();
+                let key = rng.random::<Key>();
+                let value = rng.random::<u128>();
 
                 let encrypted_value = Value::encrypt(value, cks);
                 kv_store.insert_with_clear_key(key, encrypted_value);
             }
 
-            let key = rng.gen::<Key>();
+            let key = rng.random::<Key>();
             let encrypted_key = FheKey::encrypt(key, cks);
 
-            let value = rng.gen::<u128>();
+            let value = rng.random::<u128>();
             let value_to_add = Value::encrypt(value, cks);
 
             let (elements, mut kv_stores) = {

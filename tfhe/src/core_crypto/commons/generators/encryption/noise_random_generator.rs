@@ -122,8 +122,8 @@ impl<G: ByteRandomGenerator> NoiseRandomGenerator<G> {
 
     #[cfg(feature = "zk-pok")]
     pub(crate) fn fill_bytes(&mut self, dest: &mut [u8]) {
-        use rand_core::RngCore;
-        self.gen.fill_bytes(dest);
+        use rand_core::TryRng;
+        self.gen.try_fill_bytes(dest).unwrap();
     }
 
     pub fn remaining_bytes(&self) -> Option<usize> {

@@ -19,6 +19,6 @@ ark-ec = { workspace = true }
 ark-ff = { workspace = true }
 serde-wasm-bindgen = { workspace = true }
 web-sys = "0.3.83"
-rand = { workspace = true }
-getrandom = { workspace = true, features = ["js"] }
+ark-std = { workspace = true, features = ["getrandom"] }
+getrandom = { version = "0.2.17", features = ["js"] }
 web-time = "1.1.0"

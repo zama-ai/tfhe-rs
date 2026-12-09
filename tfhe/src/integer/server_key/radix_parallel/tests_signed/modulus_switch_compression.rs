@@ -2,7 +2,7 @@ use crate::integer::gen_keys_radix;
 use crate::integer::tests::create_parameterized_test;
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 
 const NB_TESTS: usize = 10;
 
@@ -15,12 +15,12 @@ where
     let size = 4;
     let (cks, sks) = gen_keys_radix(param, size);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for _ in 0..NB_TESTS {
         let bound = sks.message_modulus().0.pow(size as u32) as i64 / 2;
 
-        let clear: i64 = rng.gen_range(-bound..bound);
+        let clear: i64 = rng.random_range(-bound..bound);
 
         let ctxt = cks.encrypt_signed(clear);
 

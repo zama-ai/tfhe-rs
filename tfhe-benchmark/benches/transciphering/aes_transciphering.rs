@@ -22,7 +22,7 @@ use benchmark_spec::tfhe::transciphering::aes::AesFlavor;
 use benchmark_spec::tfhe::transciphering::TranscipheringBench;
 use benchmark_spec::{BenchmarkMetric, BenchmarkSpec};
 use criterion::{criterion_group, Criterion};
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use std::hint::black_box;
 use tfhe::keycache::NamedParam;
 use tfhe::shortint::prelude::*;
@@ -39,11 +39,11 @@ const BLOCK_BYTES: usize = 16;
 pub fn cpu_aes_transciphering(c: &mut Criterion) {
     let bench_name = "transciphering::cpu::aes";
 
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
 
-    let key: u128 = rng.gen();
-    let iv: u128 = rng.gen();
+    let key: u128 = rng.random();
+    let iv: u128 = rng.random();
 
     let mut group = c.benchmark_group(bench_name);
     group

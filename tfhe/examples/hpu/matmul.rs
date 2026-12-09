@@ -5,7 +5,7 @@ use crate::tfhe_hpu_backend::prelude::*;
 use tfhe::{set_server_key, FheUint64, *};
 // misc
 pub use clap::Parser;
-use rand::Rng;
+use rand::RngExt;
 
 fn main() {
     // Register tracing subscriber that use env-filter
@@ -79,14 +79,14 @@ fn main() {
     let random_matrix_a = (0..args.m)
         .map(|_| {
             (0..args.n)
-                .map(|_| rand::thread_rng().gen::<u64>())
+                .map(|_| rand::rng().random::<u64>())
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<Vec<_>>>();
     let random_matrix_b = (0..args.n)
         .map(|_| {
             (0..args.p)
-                .map(|_| rand::thread_rng().gen::<u64>())
+                .map(|_| rand::rng().random::<u64>())
                 .collect::<Vec<_>>()
         })
         .collect::<Vec<Vec<_>>>();

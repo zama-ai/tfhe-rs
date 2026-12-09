@@ -1472,11 +1472,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0de51e6874e94e7bf76d726fc5d13ba782deca734ff60d5bb2fb2607c7406555"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi",
  "rand_core 0.10.1",
  "wasip2",
  "wasip3",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -2742,16 +2744,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "63b8176103e19a2643978565ca18b50549f6101881c443590420e4dc998a3c69"
 
 [[package]]
-name = "rand_distr"
-version = "0.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32cb0b9bc82b0a0876c2dd994a7e7a2683d3e7390ca40e6886785ef0c7e3ee31"
-dependencies = [
- "num-traits",
- "rand 0.8.6",
-]
-
-[[package]]
 name = "raw-cpuid"
 version = "11.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3605,7 +3597,7 @@ name = "tests"
 version = "0.1.0"
 dependencies = [
  "cargo_toml",
- "rand 0.8.6",
+ "rand 0.10.1",
  "semver",
  "tfhe",
  "tfhe-backward-compat-data",
@@ -3632,17 +3624,17 @@ dependencies = [
  "dyn-stack",
  "env_logger",
  "fs2",
- "getrandom 0.2.17",
+ "getrandom 0.4.2",
  "hex",
  "itertools 0.15.0",
  "js-sys",
  "log",
  "num-bigint 0.5.1",
+ "num-traits",
  "paste",
  "pulp",
- "rand 0.8.6",
- "rand_core 0.6.4",
- "rand_distr",
+ "rand 0.10.1",
+ "rand_core 0.10.1",
  "rayon",
  "serde",
  "serde-wasm-bindgen",
@@ -3695,6 +3687,7 @@ dependencies = [
 name = "tfhe-benchmark"
 version = "0.1.0"
 dependencies = [
+ "ark-std",
  "benchmark_spec",
  "bincode",
  "clap",
@@ -3706,7 +3699,7 @@ dependencies = [
  "libc",
  "num_cpus",
  "paste",
- "rand 0.8.6",
+ "rand 0.10.1",
  "rayon",
  "serde",
  "serde_json",
@@ -3737,9 +3730,9 @@ dependencies = [
  "clap",
  "criterion",
  "ctr",
- "getrandom 0.2.17",
+ "getrandom 0.4.2",
  "libc",
- "rand 0.8.6",
+ "rand 0.10.1",
  "rayon",
  "serde",
  "tfhe-versionable",
@@ -3784,7 +3777,7 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "paste",
- "rand 0.8.6",
+ "rand 0.10.1",
  "rayon",
  "serde",
  "tfhe",
@@ -3801,12 +3794,12 @@ dependencies = [
  "criterion",
  "dyn-stack",
  "fftw-sys",
- "getrandom 0.2.17",
+ "getrandom 0.4.2",
  "js-sys",
  "more-asserts",
  "num-complex",
  "pulp",
- "rand 0.8.6",
+ "rand 0.10.1",
  "rug",
  "rustfft",
  "serde",
@@ -3861,7 +3854,7 @@ dependencies = [
  "bytemuck",
  "criterion",
  "pulp",
- "rand 0.8.6",
+ "rand 0.10.1",
  "serde",
  "serde_json",
 ]
@@ -4587,9 +4580,9 @@ version = "0.1.0"
 dependencies = [
  "ark-ec",
  "ark-ff",
+ "ark-std",
  "console_error_panic_hook",
  "getrandom 0.2.17",
- "rand 0.8.6",
  "serde",
  "serde-wasm-bindgen",
  "wasm-bindgen",

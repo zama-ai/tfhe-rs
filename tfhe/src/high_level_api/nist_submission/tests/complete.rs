@@ -1,4 +1,4 @@
-use rand::{thread_rng, Rng};
+use rand::RngExt;
 
 use crate::nist_submission::parameters::{
     NIST_META_PARAMS_2_2, NIST_PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
@@ -106,11 +106,11 @@ fn complete_test_zk() {
 
     let (pk, sks) = compressed_key_set.decompress().into_raw_parts();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
 
-    let clear_a: u32 = rng.gen();
-    let clear_b: u32 = rng.gen();
-    let clear_c: u32 = rng.gen();
+    let clear_a: u32 = rng.random();
+    let clear_b: u32 = rng.random();
+    let clear_c: u32 = rng.random();
 
     // Intentionally low max_num_bits to test multi-list proofs
     let crs = CompactPkeCrs::from_config(config, 32).expect("Failed to create CRS");

@@ -285,7 +285,7 @@ impl<Scalar: UnsignedInteger> ParameterSetConformant
 
 #[cfg(test)]
 mod test {
-    use rand::{Fill, Rng};
+    use rand::{Fill, RngExt};
 
     use super::*;
 
@@ -307,13 +307,13 @@ mod test {
         glwe_ms_compression::<u128>(127, GlweDimension(1), PolynomialSize(512), 100);
     }
 
-    fn glwe_ms_compression<Scalar: UnsignedTorus + CastInto<usize> + CastFrom<usize>>(
+    fn glwe_ms_compression<Scalar>(
         log_modulus: usize,
         glwe_dimension: GlweDimension,
         polynomial_size: PolynomialSize,
         bodies_count: usize,
     ) where
-        [Scalar]: Fill,
+        Scalar: UnsignedTorus + CastInto<usize> + CastFrom<usize> + Fill,
     {
         let ciphertext_modulus = CiphertextModulus::new_native();
 
@@ -325,7 +325,7 @@ mod test {
         );
 
         // We don't care about the exact content here
-        rand::thread_rng().fill(glwe.as_mut());
+        rand::rng().fill(glwe.as_mut());
 
         let compressed = CompressedModulusSwitchedGlweCiphertext::compress(
             &glwe,
@@ -372,7 +372,7 @@ mod test {
         );
 
         // We don't care about the exact content here
-        rand::thread_rng().fill(glwe.as_mut());
+        rand::rng().fill(glwe.as_mut());
 
         let compressed = CompressedModulusSwitchedGlweCiphertext::compress(
             &glwe,

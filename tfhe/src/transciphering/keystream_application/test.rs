@@ -53,7 +53,7 @@ fn test_output_layout_push_aligned() {
 }
 
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{Rng, RngExt, SeedableRng};
 
 /// Message modulus used to build plans in the clear tests, large enough for all the block widths
 /// used in these tests
@@ -90,7 +90,7 @@ fn stream_ciphertext(bytes: Vec<u8>, n_bits: usize) -> StreamCiphertext {
 
 /// Random LSB-first bits, with the unused bits of the last byte set to 0
 fn random_bits(rng: &mut impl Rng, n_bits: usize) -> Vec<u8> {
-    let mut bytes: Vec<u8> = (0..n_bits.div_ceil(8)).map(|_| rng.gen()).collect();
+    let mut bytes: Vec<u8> = (0..n_bits.div_ceil(8)).map(|_| rng.random()).collect();
     if !n_bits.is_multiple_of(8) {
         *bytes.last_mut().unwrap() &= (1u8 << (n_bits % 8)) - 1;
     }
@@ -175,31 +175,31 @@ fn skipped_bits(output_layout: &TranscipheringOutputLayout) -> Vec<bool> {
 fn random_output_layout(rng: &mut impl Rng) -> TranscipheringOutputLayout {
     use TranscipheringOutputLayoutBits::*;
 
-    if rng.gen_bool(0.5) {
+    if rng.random_bool(0.5) {
         // Blocks of 1 to 4 bits, mixing widths to cover booleans in the middle, and skips
-        let n_entries = rng.gen_range(0..=24);
+        let n_entries = rng.random_range(0..=24);
         TranscipheringOutputLayout {
             layout: (0..n_entries)
                 .map(|_| {
-                    if rng.gen_bool(0.25) {
-                        Skip(nz(rng.gen_range(1..=8)))
+                    if rng.random_bool(0.25) {
+                        Skip(nz(rng.random_range(1..=8)))
                     } else {
-                        Block(nz(rng.gen_range(1..=4)))
+                        Block(nz(rng.random_range(1..=4)))
                     }
                 })
                 .collect(),
         }
     } else {
         // Booleans and integers, with 1 to 4 bits per block, each part aligned on 1 to 8 bits
-        let msg_mod = MessageModulus(1 << rng.gen_range(1..=4));
-        let alignment = nz(1 << rng.gen_range(0..=3));
+        let msg_mod = MessageModulus(1 << rng.random_range(1..=4));
+        let alignment = nz(1 << rng.random_range(0..=3));
         let mut layout = TranscipheringOutputLayout::new();
-        for _ in 0..rng.gen_range(0..=6) {
-            let part = if rng.gen_bool(0.3) {
+        for _ in 0..rng.random_range(0..=6) {
+            let part = if rng.random_bool(0.3) {
                 TranscipheringOutputLayout::boolean()
             } else {
                 let bits_per_block = msg_mod.0.ilog2() as usize;
-                let n_blocks = rng.gen_range(1..=16 / bits_per_block);
+                let n_blocks = rng.random_range(1..=16 / bits_per_block);
                 TranscipheringOutputLayout::radix(n_blocks * bits_per_block, msg_mod).unwrap()
             };
             layout.push_aligned(part, alignment);
@@ -250,7 +250,7 @@ fn simulate_plan(plan: &StreamApplicationPlan, keystream_cts: &[u64]) -> Vec<u64
 
 #[test]
 fn test_get_bit_range() {
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     let mut rng = StdRng::seed_from_u64(seed);
     let n_bits = 157;
     let ct = stream_ciphertext(random_bits(&mut rng, n_bits), n_bits);
@@ -604,7 +604,7 @@ fn test_plan_known_layouts() {
 /// and checks that running them in the clear gives `input ^ keystream`.
 #[test]
 fn test_plan_random_layouts() {
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     let mut rng = StdRng::seed_from_u64(seed);
 
     'testcase: for iter in 0..1000 {
@@ -617,7 +617,7 @@ fn test_plan_random_layouts() {
 
         // Keystream cts of 1, 2, 4 or 8 bits. The last one may be partially used, its unused high
         // bits are random and must be ignored.
-        let bits_per_ct = 1 << rng.gen_range(0..=3u8);
+        let bits_per_ct = 1 << rng.random_range(0..=3u8);
         let stream_layout = keystream_layout(bits_per_ct);
         let bits_per_ct = bits_per_ct as usize;
         let ct_count = n_bits.div_ceil(bits_per_ct);
@@ -629,7 +629,7 @@ fn test_plan_random_layouts() {
 
         // 1-bit keystreams into 4-bit blocks need a noise budget of 15, so the drawn budget
         // produces both accepted and refused layouts
-        let max_noise_level = MaxNoiseLevel::new(rng.gen_range(1..=16));
+        let max_noise_level = MaxNoiseLevel::new(rng.random_range(1..=16));
         let plan = StreamApplicationPlan::try_new(
             &stream_layout,
             ct_count,
@@ -783,7 +783,7 @@ fn test_apply_keystream_fhe() {
     let msg_mod = sks.message_modulus;
     let carry_mod = sks.carry_modulus;
 
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     let mut rng = StdRng::seed_from_u64(seed);
 
     // Each case covers a different path of `build_block`, don't remove one without checking that

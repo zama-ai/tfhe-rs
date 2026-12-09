@@ -172,7 +172,7 @@ mod tests {
     use crate::integer::gpu::server_key::CudaServerKey;
     use crate::integer::{ClientKey, RadixClientKey};
     use crate::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
-    use rand::Rng;
+    use rand::RngExt;
 
     const BITS_PER_BLOCK: u32 = 2;
 
@@ -220,15 +220,17 @@ mod tests {
     #[test]
     fn test_mul_add_fixed_point_is_exact_with_zero_precision() {
         let streams = CudaStreams::new_multi_gpu();
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         let (lhs_blocks, rhs_blocks, rescaling, precision) = (32usize, 4usize, 0u32, 0u32);
         let (cpu_cks, _cks, sks) = keys(lhs_blocks, &streams);
         let shift_blocks = rhs_blocks as u32 + rescaling;
 
         for _ in 0..5 {
-            let clear_lhs: u128 = rng.gen_range(0..(1u128 << (lhs_blocks as u32 * BITS_PER_BLOCK)));
-            let clear_rhs: u128 = rng.gen_range(0..(1u128 << (rhs_blocks as u32 * BITS_PER_BLOCK)));
+            let clear_lhs: u128 =
+                rng.random_range(0..(1u128 << (lhs_blocks as u32 * BITS_PER_BLOCK)));
+            let clear_rhs: u128 =
+                rng.random_range(0..(1u128 << (rhs_blocks as u32 * BITS_PER_BLOCK)));
 
             let ct_lhs = cpu_cks.encrypt_radix(clear_lhs, lhs_blocks);
             let ct_rhs = cpu_cks.encrypt_radix(clear_rhs, rhs_blocks);
@@ -252,7 +254,7 @@ mod tests {
     #[test]
     fn test_mul_add_fixed_point_with_rescaling_goldschmidt_shapes() {
         let streams = CudaStreams::new_multi_gpu();
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         for (lhs_blocks, rhs_blocks, rescaling, precision) in fixed_point_shapes() {
             let (cpu_cks, _cks, sks) = keys(lhs_blocks, &streams);
@@ -264,9 +266,9 @@ mod tests {
                     // divider does: n * (1 + x) < beta^L holds there because
                     // n < beta^L / 2.
                     let lhs_bits = lhs_blocks as u32 * BITS_PER_BLOCK - 1;
-                    let clear_lhs: u128 = rng.gen_range(0..(1u128 << lhs_bits));
+                    let clear_lhs: u128 = rng.random_range(0..(1u128 << lhs_bits));
                     let clear_rhs: u128 =
-                        rng.gen_range(0..(1u128 << (rhs_blocks as u32 * BITS_PER_BLOCK)));
+                        rng.random_range(0..(1u128 << (rhs_blocks as u32 * BITS_PER_BLOCK)));
                     let clear_added = if with_added { Some(clear_lhs) } else { None };
 
                     let ct_lhs = cpu_cks.encrypt_radix(clear_lhs, lhs_blocks);
@@ -308,7 +310,7 @@ mod tests {
     #[test]
     fn test_mul_add_fixed_point_normalized_operands() {
         let streams = CudaStreams::new_multi_gpu();
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let lhs_blocks = 34usize;
         let (cpu_cks, _cks, sks) = keys(lhs_blocks, &streams);
 
@@ -316,8 +318,9 @@ mod tests {
             let shift_blocks = rhs_blocks as u32 + rescaling;
             // d in [1/2, 1) as a Q0.68 fixed point: the top bit of the 68-bit
             // field is set.
-            let clear_lhs: u128 = (1u128 << 67) | (rng.gen::<u128>() & ((1u128 << 67) - 1));
-            let clear_rhs: u128 = rng.gen_range(0..(1u128 << (rhs_blocks as u32 * BITS_PER_BLOCK)));
+            let clear_lhs: u128 = (1u128 << 67) | (rng.random::<u128>() & ((1u128 << 67) - 1));
+            let clear_rhs: u128 =
+                rng.random_range(0..(1u128 << (rhs_blocks as u32 * BITS_PER_BLOCK)));
 
             let ct_lhs = cpu_cks.encrypt_radix(clear_lhs, lhs_blocks);
             let ct_rhs = cpu_cks.encrypt_radix(clear_rhs, rhs_blocks);
@@ -339,15 +342,15 @@ mod tests {
     #[test]
     fn test_mul_low_partial_sum() {
         let streams = CudaStreams::new_multi_gpu();
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let num_blocks = 32usize;
         let (cpu_cks, _cks, sks) = keys(num_blocks, &streams);
 
         for num_extra in [0usize, 1, 2] {
             for _ in 0..2 {
-                let clear_lhs: u64 = rng.gen();
-                let clear_rhs: u64 = rng.gen();
-                let clear_extras: Vec<u64> = (0..num_extra).map(|_| rng.gen()).collect();
+                let clear_lhs: u64 = rng.random();
+                let clear_rhs: u64 = rng.random();
+                let clear_extras: Vec<u64> = (0..num_extra).map(|_| rng.random()).collect();
 
                 let ct_lhs = cpu_cks.encrypt_radix(clear_lhs, num_blocks);
                 let ct_rhs = cpu_cks.encrypt_radix(clear_rhs, num_blocks);

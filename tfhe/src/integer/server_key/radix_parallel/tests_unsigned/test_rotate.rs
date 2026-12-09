@@ -13,7 +13,7 @@ use crate::integer::tests::uint::Uint;
 use crate::integer::{RadixCiphertext, RadixClientKey, ServerKey};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 
 create_parameterized_test!(integer_unchecked_rotate_right);
@@ -141,7 +141,7 @@ where
     let sks = Arc::new(sks);
     let cks = RadixClientKey::from((cks, NB_CTXT));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -151,8 +151,8 @@ where
     executor.setup(&cks, sks);
 
     for _ in 0..nb_tests {
-        let clear = rng.gen::<u64>() % modulus;
-        let clear_shift = rng.gen::<u32>();
+        let clear = rng.random::<u64>() % modulus;
+        let clear_shift = rng.random::<u32>();
 
         let ct = cks.encrypt(clear);
 
@@ -192,7 +192,7 @@ where
     let sks = Arc::new(sks);
     let cks = RadixClientKey::from((cks, NB_CTXT));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -202,8 +202,8 @@ where
     executor.setup(&cks, sks);
 
     for _ in 0..nb_tests {
-        let clear = rng.gen::<u64>() % modulus;
-        let clear_shift = rng.gen::<u32>();
+        let clear = rng.random::<u64>() % modulus;
+        let clear_shift = rng.random::<u32>();
 
         let ct = cks.encrypt(clear);
 

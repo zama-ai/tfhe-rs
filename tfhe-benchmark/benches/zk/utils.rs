@@ -1,11 +1,11 @@
 #![allow(non_snake_case)]
 
+use ark_std::rand::rngs::StdRng;
+use ark_std::rand::{Rng, SeedableRng};
 use benchmark_spec::zk::pke::PkeBench;
 use benchmark_spec::{
     Backend, BenchmarkMetric, BenchmarkSpec, ComputeLoad as SpecComputeLoad, ZkPkeConfig,
 };
-use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
 use tfhe_benchmark_parser::{write_to_json, OperatorType};
 use tfhe_zk_pok::proofs::pke::{commit, crs_gen, PrivateCommit, PublicCommit, PublicParams};
 use tfhe_zk_pok::proofs::ComputeLoad;

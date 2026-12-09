@@ -38,16 +38,16 @@ use crate::core_crypto::fft_impl::fft64::math::fft::Fft;
 // small_lut_monomial_index = (2^nu + hat(ai) - 1 - new_lut_idx)/2^nu
 #[test]
 fn test_monic_mul_split_eq() {
-    use rand::Rng;
+    use rand::RngExt;
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let glwe_size = GlweSize(2);
     let ciphertext_modulus = CiphertextModulus::<u64>::new_native();
 
     for poly_size_log in 5..13 {
         let small_poly_size = PolynomialSize(1usize << poly_size_log);
-        let extension_factor = LweBootstrapExtensionFactor::new(1 << rng.gen_range(1..=3));
+        let extension_factor = LweBootstrapExtensionFactor::new(1 << rng.random_range(1..=3));
         let polynomial_size = PolynomialSize(small_poly_size.0 * extension_factor.get());
 
         let mut extended_lut =
@@ -55,7 +55,7 @@ fn test_monic_mul_split_eq() {
         extended_lut
             .as_mut()
             .iter_mut()
-            .for_each(|x| *x = rng.gen());
+            .for_each(|x| *x = rng.random());
 
         let extended_lut = extended_lut;
 

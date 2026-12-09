@@ -23,7 +23,7 @@ rust-version.workspace = true
 
 [dev-dependencies]
 rand = { workspace = true }
-rand_distr = "0.4.3"
+num-traits = "0.2"
 criterion = { workspace = true }
 doc-comment = "0.3.3"
 serde_json = { workspace = true }
@@ -80,7 +80,7 @@ shake = { workspace = true, optional = true }
 blake3 = { version = "1.8", optional = true }
 
 itertools = { workspace = true }
-rand_core = { version = "0.6.4", features = ["std"] }
+rand_core = "0.10.1"
 strum = { version = "0.28", features = ["derive"], optional = true }
 tfhe-zk-pok = { version = "0.10.0", path = "../tfhe-zk-pok", optional = true }
 tfhe-versionable = { version = "0.8.1", path = "../utils/tfhe-versionable" }
@@ -157,7 +157,7 @@ __wasm_api = [
     "dep:console_error_panic_hook",
     "dep:serde-wasm-bindgen",
     "dep:getrandom",
-    "getrandom/js",
+    "getrandom/wasm_js",
     "dep:wasm-bindgen-futures",
 ]
 shortint-js-wasm-api = ["shortint", "__wasm_api"]

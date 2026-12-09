@@ -13,7 +13,7 @@ pub mod cuda {
     use benchmark::utilities::{write_to_json, OperatorType};
     use benchmark_spec::{get_bench_type, BenchmarkSpec, IntegerOp, IntegerOpBySign, PrecisionTag};
     use criterion::Criterion;
-    use rand::Rng;
+    use rand::RngExt;
     use std::hint::black_box;
     use tfhe::core_crypto::gpu::CudaStreams;
     use tfhe::integer::gpu::ciphertext::CudaUnsignedRadixCiphertext;
@@ -45,7 +45,7 @@ pub mod cuda {
         // A single division is hundreds of milliseconds, so keep the sample
         // count modest.
         group.sample_size(10);
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         let streams = CudaStreams::new_multi_gpu();
 
@@ -55,8 +55,8 @@ pub mod cuda {
 
             // Full-width operands: the cost is data independent, but a random
             // pair keeps the numbers honest against any accidental shortcut.
-            let n: u64 = rng.gen();
-            let d: u64 = rng.gen_range(1..=u64::MAX);
+            let n: u64 = rng.random();
+            let d: u64 = rng.random_range(1..=u64::MAX);
             let ct_n = cpu_cks.encrypt_radix(n, NUM_BLOCKS);
             let ct_d = cpu_cks.encrypt_radix(d, NUM_BLOCKS);
             let d_n = CudaUnsignedRadixCiphertext::from_radix_ciphertext(&ct_n, &streams);

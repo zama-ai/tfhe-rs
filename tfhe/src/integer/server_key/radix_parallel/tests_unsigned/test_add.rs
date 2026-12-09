@@ -15,7 +15,7 @@ use crate::integer::tests::uint::Uint;
 use crate::integer::{BooleanBlock, RadixCiphertext, RadixClientKey, ServerKey};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 
 create_parameterized_test!(integer_unchecked_add);
@@ -184,7 +184,7 @@ where
     let sks = Arc::new(sks);
     let cks = RadixClientKey::from((cks, NB_CTXT));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let modulus = unsigned_modulus(cks.parameters().message_modulus(), NB_CTXT as u32);
 
@@ -197,8 +197,8 @@ where
     let mut expected_degrees = ExpectedDegrees::new(Degree::new(0), NB_CTXT);
 
     for _ in 0..nb_tests {
-        let clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen::<u64>() % modulus;
+        let clear_0 = rng.random::<u64>() % modulus;
+        let clear_1 = rng.random::<u64>() % modulus;
 
         let ctxt_0 = cks.encrypt(clear_0);
         let ctxt_1 = cks.encrypt(clear_1);
@@ -240,7 +240,7 @@ where
     let sks = Arc::new(sks);
     let cks = RadixClientKey::from((cks, NB_CTXT));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let modulus = unsigned_modulus(cks.parameters().message_modulus(), NB_CTXT as u32);
 
@@ -253,8 +253,8 @@ where
     let mut expected_degrees = ExpectedDegrees::new(Degree::new(0), NB_CTXT);
 
     for _ in 0..nb_tests {
-        let clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen::<u64>() % modulus;
+        let clear_0 = rng.random::<u64>() % modulus;
+        let clear_1 = rng.random::<u64>() % modulus;
 
         let mut ctxt_0 = cks.encrypt(clear_0);
         let ctxt_1 = cks.encrypt(clear_1);
@@ -320,7 +320,7 @@ where
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     executor.setup(&cks, sks.clone());
 
@@ -332,8 +332,8 @@ where
         let modulus = unsigned_modulus_u128(cks.parameters().message_modulus(), num_blocks);
 
         for _ in 0..50 {
-            let clear_0 = rng.gen::<u128>() % modulus;
-            let clear_1 = rng.gen::<u128>() % modulus;
+            let clear_0 = rng.random::<u128>() % modulus;
+            let clear_1 = rng.random::<u128>() % modulus;
 
             let ctxt_0 = sks.create_trivial_radix(clear_0, num_blocks as usize);
             let ctxt_1 = sks.create_trivial_radix(clear_1, num_blocks as usize);
@@ -369,7 +369,7 @@ where
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     executor.setup(&cks, sks.clone());
 
@@ -380,8 +380,8 @@ where
         let modulus = unsigned_modulus_u128(cks.parameters().message_modulus(), num_blocks);
 
         for _ in 0..50 {
-            let clear_0 = rng.gen::<u128>() % modulus;
-            let clear_1 = rng.gen::<u128>() % modulus;
+            let clear_0 = rng.random::<u128>() % modulus;
+            let clear_1 = rng.random::<u128>() % modulus;
 
             let ctxt_0 = sks.create_trivial_radix(clear_0, num_blocks as usize);
             let ctxt_1 = sks.create_trivial_radix(clear_1, num_blocks as usize);

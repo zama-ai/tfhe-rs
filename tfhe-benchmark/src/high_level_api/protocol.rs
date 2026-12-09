@@ -3,7 +3,7 @@
 //! Same workflow as the gpu_protocol_long_run stress test, minus what only a test needs, split in
 //! the two halves the protocol schedules as separate jobs.
 
-use rand::Rng;
+use rand::{Rng, RngExt};
 use tfhe::prelude::*;
 use tfhe::shortint::parameters::MetaParameters;
 use tfhe::{
@@ -253,12 +253,12 @@ pub fn encrypt_compressed_inputs<R: Rng>(
     client_key: &ClientKey,
     rng: &mut R,
 ) -> CompressedCiphertextList {
-    let mut from_amount = FheUint64::encrypt(rng.gen::<u64>(), client_key);
-    let mut to_amount = FheUint64::encrypt(rng.gen::<u64>(), client_key);
-    let mut amount = FheUint64::encrypt(rng.gen::<u64>(), client_key);
+    let mut from_amount = FheUint64::encrypt(rng.random::<u64>(), client_key);
+    let mut to_amount = FheUint64::encrypt(rng.random::<u64>(), client_key);
+    let mut amount = FheUint64::encrypt(rng.random::<u64>(), client_key);
 
     for ct in [&mut from_amount, &mut to_amount, &mut amount] {
-        let metadata: [u8; METADATA_LEN] = rng.gen();
+        let metadata: [u8; METADATA_LEN] = rng.random();
         ct.re_randomization_metadata_mut().set_data(&metadata);
     }
 
@@ -275,8 +275,8 @@ pub fn encrypt_compressed_outputs<R: Rng>(
     client_key: &ClientKey,
     rng: &mut R,
 ) -> CompressedCiphertextList {
-    let new_from_amount = FheUint64::encrypt(rng.gen::<u64>(), client_key);
-    let new_to_amount = FheUint64::encrypt(rng.gen::<u64>(), client_key);
+    let new_from_amount = FheUint64::encrypt(rng.random::<u64>(), client_key);
+    let new_to_amount = FheUint64::encrypt(rng.random::<u64>(), client_key);
 
     CompressedCiphertextListBuilder::new()
         .push(new_from_amount)

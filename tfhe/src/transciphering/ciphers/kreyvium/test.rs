@@ -92,16 +92,16 @@ fn kreyvium_test_plain() {
 
 #[test]
 fn kreyvium_plain_encrypt_decrypt_round_trip() {
-    use rand::{Rng, SeedableRng};
+    use rand::{RngExt, SeedableRng};
 
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     println!("kreyvium_encrypt_decrypt_round_trip seed: {seed}");
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
 
-    let key: [bool; 128] = std::array::from_fn(|_| rng.gen());
-    let iv: [bool; 128] = std::array::from_fn(|_| rng.gen());
+    let key: [bool; 128] = std::array::from_fn(|_| rng.random());
+    let iv: [bool; 128] = std::array::from_fn(|_| rng.random());
 
-    let message: Vec<u8> = (0..37).map(|_| rng.gen()).collect();
+    let message: Vec<u8> = (0..37).map(|_| rng.random()).collect();
 
     let mut enc_stream = KreyviumPlainState::new(key, iv);
     let encrypted = enc_stream.encrypt(&message).unwrap();
@@ -154,9 +154,9 @@ fn kreyvium_test_fhe_3_3() {
 /// decrypt, expect the recovered u64 to match the original input.
 #[test]
 fn kreyvium_test_round_trip() {
-    use rand::{Rng, SeedableRng};
+    use rand::{RngExt, SeedableRng};
 
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     println!("kreyvium_test_round_trip seed: {seed}");
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
 
@@ -168,9 +168,9 @@ fn kreyvium_test_round_trip() {
     for iter in 0..N_ITER {
         // Random Kreyvium key and IV (already in unpacked-bit form), plus a
         // random 64-bit input.
-        let key_bits: [bool; 128] = std::array::from_fn(|_| rng.gen());
-        let iv_bits: [bool; 128] = std::array::from_fn(|_| rng.gen());
-        let input: u64 = rng.gen();
+        let key_bits: [bool; 128] = std::array::from_fn(|_| rng.random());
+        let iv_bits: [bool; 128] = std::array::from_fn(|_| rng.random());
+        let input: u64 = rng.random();
 
         // Symmetric Kreyvium encrypt: plain keystream XOR input bytes
         // (LSB-first within each byte, matching `to_le_bytes`).
@@ -201,14 +201,14 @@ fn kreyvium_test_round_trip() {
 
 #[test]
 fn kreyvium_seek_plain() {
-    use rand::{Rng, SeedableRng};
+    use rand::{RngExt, SeedableRng};
 
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     println!("kreyvium_seek_plain seed: {seed}");
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
 
-    let key: [bool; 128] = std::array::from_fn(|_| rng.gen());
-    let iv: [bool; 128] = std::array::from_fn(|_| rng.gen());
+    let key: [bool; 128] = std::array::from_fn(|_| rng.random());
+    let iv: [bool; 128] = std::array::from_fn(|_| rng.random());
 
     // Snapshot states at counters 0 and 64 from a fresh stream.
     let state_at_0 = KreyviumPlainState::new(key, iv);
@@ -245,16 +245,16 @@ fn kreyvium_seek_plain() {
 /// FHE side: `seek` matches the plain stream both forward and backward.
 #[test]
 fn kreyvium_seek_fhe() {
-    use rand::{Rng, SeedableRng};
+    use rand::{RngExt, SeedableRng};
 
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     println!("kreyvium_seek_fhe seed: {seed}");
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
 
     let (client_key, server_key) = gen_keys(TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128);
 
-    let key_bits: [bool; 128] = std::array::from_fn(|_| rng.gen());
-    let iv_bits: [bool; 128] = std::array::from_fn(|_| rng.gen());
+    let key_bits: [bool; 128] = std::array::from_fn(|_| rng.random());
+    let iv_bits: [bool; 128] = std::array::from_fn(|_| rng.random());
 
     // Reference plain keystream.
     let mut ref_stream = KreyviumPlainState::new(key_bits, iv_bits);

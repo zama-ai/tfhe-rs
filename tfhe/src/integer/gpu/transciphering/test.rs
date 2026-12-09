@@ -1,8 +1,8 @@
 use std::num::NonZeroU8;
 
 use rand::rngs::StdRng;
-use rand::seq::SliceRandom;
-use rand::{Rng, SeedableRng};
+use rand::seq::IndexedRandom;
+use rand::{Rng, RngExt, SeedableRng};
 
 use crate::core_crypto::gpu::vec::GpuIndex;
 use crate::core_crypto::gpu::{check_valid_cuda_malloc_assert_oom, CudaStreams};
@@ -69,7 +69,7 @@ fn nz(v: u8) -> NonZeroU8 {
 
 /// Random LSB-first bits, with the unused bits of the last byte set to 0
 fn random_bits(rng: &mut impl Rng, n_bits: usize) -> Vec<u8> {
-    let mut bytes: Vec<u8> = (0..n_bits.div_ceil(8)).map(|_| rng.gen()).collect();
+    let mut bytes: Vec<u8> = (0..n_bits.div_ceil(8)).map(|_| rng.random()).collect();
     truncate_bits(&mut bytes, n_bits);
     bytes
 }
@@ -199,7 +199,7 @@ impl ApplyKeystreamFixture {
         let streams = CudaStreams::new_multi_gpu();
         let (cks, sks) = gen_keys_radix_gpu(param.into(), 1, &streams);
         let cpu_sks = ServerKey::new_radix_server_key(&cks);
-        let seed: u64 = rand::thread_rng().gen();
+        let seed: u64 = rand::rng().random();
 
         Self {
             cks,
@@ -400,7 +400,7 @@ where
         vec![Bool, Radix(32), Bool],
     ]);
     for _ in 0..RANDOM_LIST_COUNT {
-        let part_count = fixture.rng.gen_range(1..=6);
+        let part_count = fixture.rng.random_range(1..=6);
         lists.push(
             (0..part_count)
                 .map(|_| *PROD_TYPES.choose(&mut fixture.rng).unwrap())
@@ -467,7 +467,7 @@ where
     let streams = CudaStreams::new_multi_gpu();
     let (cks, sks) = gen_keys_radix_gpu(param.into(), 1, &streams);
     let msg_mod = sks.message_modulus;
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     let mut rng = StdRng::seed_from_u64(seed);
 
     let single_bit = KeyStreamLayout::single_bit;

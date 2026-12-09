@@ -17,7 +17,6 @@ use benchmark_spec::{
     get_bench_type, BenchmarkMetric, BenchmarkSpec, BenchmarkType, HlapiBench, OperandType, TypeTag,
 };
 use criterion::{Criterion, Throughput};
-use rand::thread_rng;
 use rayon::prelude::*;
 use std::hint::black_box;
 use tfhe::prelude::*;
@@ -109,7 +108,7 @@ fn bench_latency(c: &mut Criterion, keys: &ProtocolKeys, params_name: &str, kind
     let bench_spec = bench_spec_of(kind, params_name, tag, BenchmarkMetric::Latency, None);
     let bench_id = bench_spec.to_string();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let compressed_inputs = encrypt_compressed_inputs(client_key, &mut rng);
     let compressed_outputs = encrypt_compressed_outputs(client_key, &mut rng);
 
@@ -209,7 +208,7 @@ fn bench_throughput(
     );
     let bench_id = bench_spec.to_string();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let inputs: Vec<CompressedCiphertextList> = (0..num_elems)
         .map(|_| match kind {
             ProtocolKind::DecompNoiseSquashComp => encrypt_compressed_outputs(client_key, &mut rng),
@@ -287,7 +286,7 @@ fn print_transaction_pbs_counts(keys: &ProtocolKeys, params_name: &str) {
         compact_public_key,
         ..
     } = keys;
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let compressed_inputs = encrypt_compressed_inputs(client_key, &mut rng);
 
     let tag = FheUint64::type_tag();

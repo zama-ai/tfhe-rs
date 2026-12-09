@@ -11,7 +11,6 @@ use benchmark_spec::{
 };
 use criterion::{Criterion, Throughput};
 use rand::prelude::*;
-use rand::thread_rng;
 #[cfg(not(feature = "hpu"))]
 use rayon::prelude::*;
 use std::hint::black_box;
@@ -315,11 +314,11 @@ mod pbs_stats {
         FheType: FheEncrypt<u64, ClientKey>,
         F: for<'a> Fn(&'a FheType, &'a FheType, &'a FheType) -> (FheType, FheType),
     {
-        let mut rng = thread_rng();
+        let mut rng = rand::rng();
 
-        let from_amount = FheType::encrypt(rng.gen::<u64>(), client_key);
-        let to_amount = FheType::encrypt(rng.gen::<u64>(), client_key);
-        let amount = FheType::encrypt(rng.gen::<u64>(), client_key);
+        let from_amount = FheType::encrypt(rng.random::<u64>(), client_key);
+        let to_amount = FheType::encrypt(rng.random::<u64>(), client_key);
+        let amount = FheType::encrypt(rng.random::<u64>(), client_key);
 
         #[cfg(feature = "gpu")]
         configure_gpu(client_key);
@@ -379,11 +378,11 @@ fn bench_transfer_latency<FheType, F>(
     );
     let bench_id = bench_spec.to_string();
     c.bench_function(&bench_id, |b| {
-        let mut rng = thread_rng();
+        let mut rng = rand::rng();
 
-        let from_amount = FheType::encrypt(rng.gen::<u64>(), client_key);
-        let to_amount = FheType::encrypt(rng.gen::<u64>(), client_key);
-        let amount = FheType::encrypt(rng.gen::<u64>(), client_key);
+        let from_amount = FheType::encrypt(rng.random::<u64>(), client_key);
+        let to_amount = FheType::encrypt(rng.random::<u64>(), client_key);
+        let amount = FheType::encrypt(rng.random::<u64>(), client_key);
 
         b.iter(|| {
             let (new_from, new_to) = transfer_func(&from_amount, &to_amount, &amount);
@@ -431,15 +430,15 @@ fn bench_transfer_latency_simd<FheType, F>(
         None,
     );
     c.bench_function(bench_spec.to_string(), |b| {
-        let mut rng = thread_rng();
+        let mut rng = rand::rng();
 
         let mut from_amounts: Vec<FheType> = vec![];
         let mut to_amounts: Vec<FheType> = vec![];
         let mut amounts: Vec<FheType> = vec![];
         for _i in 0..hpu_simd_n {
-            let from_amount = FheType::encrypt(rng.gen::<u64>(), client_key);
-            let to_amount = FheType::encrypt(rng.gen::<u64>(), client_key);
-            let amount = FheType::encrypt(rng.gen::<u64>(), client_key);
+            let from_amount = FheType::encrypt(rng.random::<u64>(), client_key);
+            let to_amount = FheType::encrypt(rng.random::<u64>(), client_key);
+            let amount = FheType::encrypt(rng.random::<u64>(), client_key);
             from_amounts.push(from_amount);
             to_amounts.push(to_amount);
             amounts.push(amount);
@@ -474,7 +473,7 @@ fn bench_transfer_throughput<FheType, F>(
     FheType: FheEncrypt<u64, ClientKey> + Send + Sync,
     F: for<'a> Fn(&'a FheType, &'a FheType, &'a FheType) -> (FheType, FheType) + Sync,
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
 
     let params = client_key.computation_parameters();
     let params_name = params.name();
@@ -494,13 +493,13 @@ fn bench_transfer_throughput<FheType, F>(
         let bench_id = bench_spec.to_string();
         group.bench_with_input(&bench_id, &num_elems, |b, &num_elems| {
             let from_amounts = (0..num_elems)
-                .map(|_| FheType::encrypt(rng.gen::<u64>(), client_key))
+                .map(|_| FheType::encrypt(rng.random::<u64>(), client_key))
                 .collect::<Vec<_>>();
             let to_amounts = (0..num_elems)
-                .map(|_| FheType::encrypt(rng.gen::<u64>(), client_key))
+                .map(|_| FheType::encrypt(rng.random::<u64>(), client_key))
                 .collect::<Vec<_>>();
             let amounts = (0..num_elems)
-                .map(|_| FheType::encrypt(rng.gen::<u64>(), client_key))
+                .map(|_| FheType::encrypt(rng.random::<u64>(), client_key))
                 .collect::<Vec<_>>();
 
             b.iter(|| {
@@ -534,7 +533,7 @@ fn cuda_bench_transfer_throughput<FheType, F>(
     FheType: FheEncrypt<u64, ClientKey> + Send + Sync,
     F: for<'a> Fn(&'a FheType, &'a FheType, &'a FheType) -> (FheType, FheType) + Sync,
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let num_gpus = get_number_of_gpus() as u64;
     let compressed_server_key = CompressedServerKey::new(client_key);
 
@@ -564,13 +563,13 @@ fn cuda_bench_transfer_throughput<FheType, F>(
     );
     group.bench_with_input(bench_spec.to_string(), &num_elems, |b, &num_elems| {
         let from_amounts = (0..num_elems)
-            .map(|_| FheType::encrypt(rng.gen::<u64>(), client_key))
+            .map(|_| FheType::encrypt(rng.random::<u64>(), client_key))
             .collect::<Vec<_>>();
         let to_amounts = (0..num_elems)
-            .map(|_| FheType::encrypt(rng.gen::<u64>(), client_key))
+            .map(|_| FheType::encrypt(rng.random::<u64>(), client_key))
             .collect::<Vec<_>>();
         let amounts = (0..num_elems)
-            .map(|_| FheType::encrypt(rng.gen::<u64>(), client_key))
+            .map(|_| FheType::encrypt(rng.random::<u64>(), client_key))
             .collect::<Vec<_>>();
 
         let num_streams_per_gpu = 16; // Hard coded stream value for FheUint64
@@ -632,7 +631,7 @@ fn hpu_bench_transfer_throughput<FheType, F>(
     FheType: FheWait,
     F: for<'a> Fn(&'a FheType, &'a FheType, &'a FheType) -> (FheType, FheType) + Sync,
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
 
     let params = client_key.computation_parameters();
     let params_name = params.name();
@@ -657,13 +656,13 @@ fn hpu_bench_transfer_throughput<FheType, F>(
         );
         group.bench_with_input(bench_spec.to_string(), &input_set, |b, &input_set| {
             let from_amounts = (0..input_set)
-                .map(|_| FheType::encrypt(rng.gen::<u64>(), client_key))
+                .map(|_| FheType::encrypt(rng.random::<u64>(), client_key))
                 .collect::<Vec<_>>();
             let to_amounts = (0..input_set)
-                .map(|_| FheType::encrypt(rng.gen::<u64>(), client_key))
+                .map(|_| FheType::encrypt(rng.random::<u64>(), client_key))
                 .collect::<Vec<_>>();
             let amounts = (0..input_set)
-                .map(|_| FheType::encrypt(rng.gen::<u64>(), client_key))
+                .map(|_| FheType::encrypt(rng.random::<u64>(), client_key))
                 .collect::<Vec<_>>();
 
             b.iter(|| {
@@ -715,7 +714,7 @@ fn hpu_bench_transfer_throughput_simd<FheType, F>(
     // TODO: Extract simd_n from signature.
     let hpu_simd_n = 12;
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
 
     let params = client_key.computation_parameters();
     let params_name = params.name();
@@ -745,21 +744,21 @@ fn hpu_bench_transfer_throughput_simd<FheType, F>(
             let from_amounts = (0..input_set)
                 .map(|_| {
                     (0..hpu_simd_n)
-                        .map(|_| FheType::encrypt(rng.gen::<u64>(), client_key))
+                        .map(|_| FheType::encrypt(rng.random::<u64>(), client_key))
                         .collect()
                 })
                 .collect::<Vec<_>>();
             let to_amounts = (0..input_set)
                 .map(|_| {
                     (0..hpu_simd_n)
-                        .map(|_| FheType::encrypt(rng.gen::<u64>(), client_key))
+                        .map(|_| FheType::encrypt(rng.random::<u64>(), client_key))
                         .collect()
                 })
                 .collect::<Vec<_>>();
             let amounts = (0..input_set)
                 .map(|_| {
                     (0..hpu_simd_n)
-                        .map(|_| FheType::encrypt(rng.gen::<u64>(), client_key))
+                        .map(|_| FheType::encrypt(rng.random::<u64>(), client_key))
                         .collect()
                 })
                 .collect::<Vec<_>>();

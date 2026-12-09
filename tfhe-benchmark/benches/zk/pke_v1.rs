@@ -1,7 +1,7 @@
 use benchmark_spec::zk::pke::{PkeBench, PkeProof, PkeVerify};
 use benchmark_spec::Backend;
 use criterion::{criterion_group, criterion_main, Criterion};
-use rand::Rng;
+use rand::RngExt;
 use tfhe_zk_pok::proofs::pke::{prove, verify};
 use tfhe_zk_pok::proofs::ComputeLoad;
 use utils::{pke_spec, spec_compute_load, write_pke_record, PKEV1_TEST_PARAMS, PKEV2_TEST_PARAMS};
@@ -19,7 +19,7 @@ fn bench_pke_v1_prove(c: &mut Criterion) {
         .sample_size(15)
         .measurement_time(std::time::Duration::from_secs(60));
 
-    let rng = &mut rand::thread_rng();
+    let rng = &mut rand::rng();
 
     for (params, param_name) in [
         (PKEV1_TEST_PARAMS, "PKEV1_TEST_PARAMS"),
@@ -36,7 +36,7 @@ fn bench_pke_v1_prove(c: &mut Criterion) {
             );
             let bench_id = spec.to_string();
 
-            let seed: u128 = rng.gen();
+            let seed: u128 = rng.random();
 
             bench_group.bench_function(&bench_id, |b| {
                 b.iter(|| {
@@ -63,7 +63,7 @@ fn bench_pke_v1_verify(c: &mut Criterion) {
         .sample_size(15)
         .measurement_time(std::time::Duration::from_secs(60));
 
-    let rng = &mut rand::thread_rng();
+    let rng = &mut rand::rng();
 
     for (params, param_name) in [
         (PKEV1_TEST_PARAMS, "PKEV1_TEST_PARAMS"),
@@ -80,7 +80,7 @@ fn bench_pke_v1_verify(c: &mut Criterion) {
             );
             let bench_id = spec.to_string();
 
-            let seed: u128 = rng.gen();
+            let seed: u128 = rng.random();
 
             let proof = prove(
                 (&public_param, &public_commit),

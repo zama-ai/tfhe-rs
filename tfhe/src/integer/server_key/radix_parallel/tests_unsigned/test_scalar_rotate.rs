@@ -12,7 +12,7 @@ use crate::integer::tests::uint::Uint;
 use crate::integer::{RadixCiphertext, RadixClientKey, ServerKey};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 
 create_parameterized_test!(integer_unchecked_scalar_rotate_left);
@@ -89,7 +89,7 @@ where
     let sks = Arc::new(sks);
     let cks = RadixClientKey::from((cks, NB_CTXT));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -99,8 +99,8 @@ where
     executor.setup(&cks, sks);
 
     for _ in 0..(nb_tests / 3).max(1) {
-        let clear = rng.gen::<u64>() % modulus;
-        let scalar = rng.gen::<u32>();
+        let clear = rng.random::<u64>() % modulus;
+        let scalar = rng.random::<u32>();
 
         let ct = cks.encrypt(clear);
 
@@ -118,7 +118,7 @@ where
         {
             let rest = scalar % bits_per_block;
             let scalar = if rest == 0 {
-                scalar + (rng.gen::<u32>() % bits_per_block)
+                scalar + (rng.random::<u32>() % bits_per_block)
             } else {
                 scalar
             };
@@ -133,8 +133,8 @@ where
         // The value is non zero
         // we rotate so that at least one non zero bit, cycle/wraps around
         {
-            let value = rng.gen_range(1..=u32::MAX);
-            let scalar = value.leading_zeros() + rng.gen_range(1..nb_bits);
+            let value = rng.random_range(1..=u32::MAX);
+            let scalar = value.leading_zeros() + rng.random_range(1..nb_bits);
             let encrypted_result = executor.execute((&ct, scalar as u64));
             assert!(encrypted_result.block_carries_are_empty());
             let decrypted_result: u64 = cks.decrypt(&encrypted_result);
@@ -155,7 +155,7 @@ where
     let sks = Arc::new(sks);
     let cks = RadixClientKey::from((cks, NB_CTXT));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -165,8 +165,8 @@ where
     executor.setup(&cks, sks);
 
     for _ in 0..(nb_tests / 3).max(1) {
-        let clear = rng.gen::<u64>() % modulus;
-        let scalar = rng.gen::<u32>();
+        let clear = rng.random::<u64>() % modulus;
+        let scalar = rng.random::<u32>();
 
         let ct = cks.encrypt(clear);
 
@@ -184,7 +184,7 @@ where
         {
             let rest = scalar % bits_per_block;
             let scalar = if rest == 0 {
-                scalar + (rng.gen::<u32>() % bits_per_block)
+                scalar + (rng.random::<u32>() % bits_per_block)
             } else {
                 scalar
             };
@@ -199,8 +199,8 @@ where
         // The value is non zero
         // we rotate so that at least one non zero bit, cycle/wraps around
         {
-            let value = rng.gen_range(1..=u32::MAX);
-            let scalar = value.trailing_zeros() + rng.gen_range(1..nb_bits);
+            let value = rng.random_range(1..=u32::MAX);
+            let scalar = value.trailing_zeros() + rng.random_range(1..nb_bits);
             let encrypted_result = executor.execute((&ct, scalar as u64));
             assert!(encrypted_result.block_carries_are_empty());
             let decrypted_result: u64 = cks.decrypt(&encrypted_result);

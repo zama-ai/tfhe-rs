@@ -12,7 +12,7 @@
 //! End-to-end example using Kreyvium:
 //!
 //! ```
-//! use rand::Rng;
+//! use rand::RngExt;
 //! use tfhe::shortint::prelude::*;
 //! use tfhe::shortint::parameters::current_params::V1_9_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
 //! use tfhe::transciphering::{
@@ -24,9 +24,9 @@
 //!     gen_keys(V1_9_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128);
 //!
 //! // Client: pick a symmetric key + IV and encrypt a u64 with plain Kreyvium.
-//! let mut rng = rand::thread_rng();
-//! let key_bits: [bool; 128] = std::array::from_fn(|_| rng.gen());
-//! let iv_bits: [bool; 128] = std::array::from_fn(|_| rng.gen());
+//! let mut rng = rand::rng();
+//! let key_bits: [bool; 128] = std::array::from_fn(|_| rng.random());
+//! let iv_bits: [bool; 128] = std::array::from_fn(|_| rng.random());
 //! let input: u64 = 0xDEADBEEFCAFEBABE;
 //! let input_bytes = input.to_le_bytes();
 //!

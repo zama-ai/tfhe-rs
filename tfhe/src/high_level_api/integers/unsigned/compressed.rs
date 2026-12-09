@@ -266,7 +266,7 @@ mod test {
     use crate::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
     use crate::shortint::{CiphertextModulus, CompressedCiphertext};
     use crate::{generate_keys, set_server_key, CompressedFheUint8, ConfigBuilder};
-    use rand::{thread_rng, Rng};
+    use rand::RngExt;
 
     impl<Id> CompressedFheUint<Id>
     where
@@ -394,7 +394,7 @@ mod test {
             PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128
         )));
 
-        let mut rng = thread_rng();
+        let mut rng = rand::rng();
 
         let num_blocks = ct.seeded_blocks().len();
 
@@ -402,7 +402,7 @@ mod test {
             let mut ct_clone = ct.clone();
 
             for i in 0..num_blocks {
-                *ct_clone.seeded_blocks_mut()[i].ct.get_mut_data() = rng.gen::<u64>();
+                *ct_clone.seeded_blocks_mut()[i].ct.get_mut_data() = rng.random::<u64>();
 
                 match &mut ct_clone.seeded_blocks_mut()[i]
                     .ct
@@ -411,11 +411,11 @@ mod test {
                     .seed
                 {
                     tfhe_csprng::seeders::SeedKind::Ctr(seed) => {
-                        seed.0 = rng.gen::<u128>();
+                        seed.0 = rng.random::<u128>();
                     }
                     tfhe_csprng::seeders::SeedKind::Xof(xof_seed) => {
                         *xof_seed = tfhe_csprng::seeders::XofSeed::new_u128(
-                            rng.gen::<u128>(),
+                            rng.random::<u128>(),
                             *b"TFHEtest",
                         );
                     }

@@ -1,4 +1,4 @@
-use rand::Rng;
+use rand::RngExt;
 
 use crate::core_crypto::gpu::get_number_of_gpus;
 use crate::high_level_api::global_state::CustomMultiGpuIndexes;
@@ -115,12 +115,12 @@ fn test_gpu_selection() {
     let keys = ClientKey::generate(config);
     let compressed_server_keys = CompressedServerKey::new(&keys);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let last_gpu = GpuIndex::new(get_number_of_gpus() - 1);
 
-    let clear_a: u32 = rng.gen();
-    let clear_b: u32 = rng.gen();
+    let clear_a: u32 = rng.random();
+    let clear_b: u32 = rng.random();
 
     let mut a = FheUint32::try_encrypt(clear_a, &keys).unwrap();
     let mut b = FheUint32::try_encrypt(clear_b, &keys).unwrap();
@@ -168,10 +168,10 @@ fn test_gpu_ciphertext_assign_op_with_cpu_server_key() {
     let keys = ClientKey::generate(config);
     let compressed_server_keys = CompressedServerKey::new(&keys);
 
-    let mut rng = rand::thread_rng();
-    let clear: u8 = rng.gen();
-    let scalar: u8 = rng.gen();
-    let divisor: u8 = rng.gen_range(1..=u8::MAX);
+    let mut rng = rand::rng();
+    let clear: u8 = rng.random();
+    let scalar: u8 = rng.random();
+    let divisor: u8 = rng.random_range(1..=u8::MAX);
 
     set_server_key(compressed_server_keys.decompress_to_gpu());
     let mut a = FheUint8::encrypt(clear, &keys);
@@ -224,10 +224,10 @@ fn test_gpu_squashed_noise_and_compressed_lists_move_to_cpu() {
     let keys = ClientKey::generate(config);
     let compressed_server_keys = CompressedServerKey::new(&keys);
 
-    let mut rng = rand::thread_rng();
-    let clear_u: u32 = rng.gen();
-    let clear_i: i32 = rng.gen();
-    let clear_b: bool = rng.gen();
+    let mut rng = rand::rng();
+    let clear_u: u32 = rng.random();
+    let clear_i: i32 = rng.random();
+    let clear_b: bool = rng.random();
 
     set_server_key(compressed_server_keys.decompress_to_gpu());
 
@@ -317,13 +317,13 @@ fn test_gpu_selection_2() {
     let keys = ClientKey::generate(config);
     let compressed_server_keys = CompressedServerKey::new(&keys);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let first_gpu = GpuIndex::new(0);
     let last_gpu = GpuIndex::new(get_number_of_gpus() - 1);
 
-    let clear_a: u32 = rng.gen();
-    let clear_b: u32 = rng.gen();
+    let clear_a: u32 = rng.random();
+    let clear_b: u32 = rng.random();
 
     let mut a = FheUint32::try_encrypt(clear_a, &keys).unwrap();
     let mut b = FheUint32::try_encrypt(clear_b, &keys).unwrap();
@@ -370,7 +370,7 @@ fn test_specific_gpu_selection() {
     let keys = ClientKey::generate(config);
     let compressed_server_keys = CompressedServerKey::new(&keys);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let total_gpus = get_number_of_gpus() as usize;
     // There are 2^total_gpus possible subsets, excluding the empty one
@@ -394,8 +394,8 @@ fn test_specific_gpu_selection() {
 
         let first_gpu = GpuIndex::new(selected_indices[0] as u32);
 
-        let clear_a: u32 = rng.gen();
-        let clear_b: u32 = rng.gen();
+        let clear_a: u32 = rng.random();
+        let clear_b: u32 = rng.random();
 
         let mut a = FheUint32::try_encrypt(clear_a, &keys).unwrap();
         let mut b = FheUint32::try_encrypt(clear_b, &keys).unwrap();
@@ -477,10 +477,10 @@ fn test_server_key_moved_to_another_gpu() {
     let key_on_gpu_0 = compressed_server_keys.decompress_to_specific_gpu(gpu_0);
     let key_on_gpu_1 = compressed_server_keys.decompress_to_specific_gpu(gpu_1);
 
-    let mut rng = rand::thread_rng();
-    let clear_a: u32 = rng.gen();
-    let clear_b: u32 = rng.gen();
-    let clear_values: Vec<u32> = (0..4).map(|_| rng.gen()).collect();
+    let mut rng = rand::rng();
+    let clear_a: u32 = rng.random();
+    let clear_b: u32 = rng.random();
+    let clear_values: Vec<u32> = (0..4).map(|_| rng.random()).collect();
 
     set_server_key(key_on_gpu_0);
 
@@ -527,7 +527,7 @@ fn test_server_key_moved_to_another_gpu() {
     let decrypted: u32 = value.decrypt(&keys);
     assert_eq!(decrypted, clear_values[1]);
 
-    let new_value: u32 = rng.gen();
+    let new_value: u32 = rng.random();
     kv_store.insert_with_clear_key(4, FheUint32::encrypt(new_value, &keys));
     let encrypted_key = FheUint8::encrypt(2u8, &keys);
     let (value, is_some) = kv_store.get(&encrypted_key);
@@ -574,9 +574,9 @@ fn test_server_key_moved_to_another_gpu_ops() {
     let key_on_gpu_0 = compressed_server_keys.decompress_to_specific_gpu(gpu_0);
     let key_on_gpu_1 = compressed_server_keys.decompress_to_specific_gpu(gpu_1);
 
-    let mut rng = rand::thread_rng();
-    let clear_u: u32 = rng.gen();
-    let clear_i: i32 = rng.gen();
+    let mut rng = rand::rng();
+    let clear_u: u32 = rng.random();
+    let clear_i: i32 = rng.random();
 
     set_server_key(key_on_gpu_0);
 

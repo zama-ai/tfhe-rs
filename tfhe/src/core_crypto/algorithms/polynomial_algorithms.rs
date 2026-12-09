@@ -1373,7 +1373,7 @@ fn induction_karatsuba_custom_mod<Scalar>(
 
 #[cfg(test)]
 mod test {
-    use rand::Rng;
+    use rand::RngExt;
 
     use crate::core_crypto::algorithms::polynomial_algorithms::*;
     use crate::core_crypto::commons::parameters::*;
@@ -1381,7 +1381,7 @@ mod test {
 
     fn test_multiply_divide_unit_monomial<T: UnsignedTorus>() {
         //! tests if multiply_by_monomial and divide_by_monomial cancel each other
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let mut generator = new_random_generator();
 
         // settings
@@ -1397,8 +1397,7 @@ mod test {
         let ground_truth = poly.clone();
 
         // generate a random r
-        let mut r: usize = rng.gen();
-        r %= polynomial_size;
+        let r = rng.random_range(0..polynomial_size);
 
         // multiply by X^r and then divides by X^r
         polynomial_wrapping_monic_monomial_mul_assign(&mut poly, MonomialDegree(r));
@@ -1408,8 +1407,7 @@ mod test {
         assert_eq!(&poly, &ground_truth);
 
         // generate a random r_big
-        let mut r_big: usize = rng.gen();
-        r_big = r_big % polynomial_size + 2048;
+        let r_big = rng.random_range(0..polynomial_size) + 2048;
 
         // multiply by X^r_big and then divides by X^r_big
         polynomial_wrapping_monic_monomial_mul_assign(&mut poly, MonomialDegree(r_big));
@@ -1432,10 +1430,10 @@ mod test {
         // 50 times the test
         for _ in 0..50 {
             // random source
-            let mut rng = rand::thread_rng();
+            let mut rng = rand::rng();
 
             // random settings settings
-            let polynomial_log = (rng.gen::<usize>() % 7) + 6;
+            let polynomial_log = (rng.random_range(0..7)) + 6;
             let polynomial_size = PolynomialSize(1 << polynomial_log);
             let mut generator = new_random_generator();
 

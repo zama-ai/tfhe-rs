@@ -12,9 +12,9 @@ use crate::integer::tests::int::Int;
 use crate::integer::{BooleanBlock, RadixClientKey, ServerKey};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::distributions::Standard;
+use num_traits::WrappingAdd;
+use rand::distr::StandardUniform;
 use rand::prelude::*;
-use rand_distr::num_traits::WrappingAdd;
 use std::ops::Neg;
 use std::sync::Arc;
 
@@ -40,9 +40,9 @@ pub(crate) fn test_signed_unchecked_function<P, T, ClearF, Scalar>(
         BooleanBlock,
     >,
     ClearF: Fn(Scalar, Scalar) -> Scalar,
-    Standard: Distribution<Scalar>,
+    StandardUniform: Distribution<Scalar>,
 {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sks = Arc::new(sks);
@@ -73,8 +73,8 @@ pub(crate) fn test_signed_unchecked_function<P, T, ClearF, Scalar>(
     }
 
     for _ in 0..num_test {
-        let clear_a = rng.gen::<Scalar>();
-        let clear_b = rng.gen::<Scalar>();
+        let clear_a = rng.random::<Scalar>();
+        let clear_b = rng.random::<Scalar>();
 
         let a = cks.encrypt_signed(clear_a);
         let b = cks.encrypt_signed(clear_b);
@@ -248,9 +248,9 @@ pub(crate) fn test_signed_unchecked_minmax<P, T, ClearF, Scalar>(
         SignedRadixCiphertext,
     >,
     ClearF: Fn(Scalar, Scalar) -> Scalar,
-    Standard: Distribution<Scalar>,
+    StandardUniform: Distribution<Scalar>,
 {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let sks = Arc::new(sks);
@@ -281,8 +281,8 @@ pub(crate) fn test_signed_unchecked_minmax<P, T, ClearF, Scalar>(
     }
 
     for _ in 0..num_test {
-        let clear_a = rng.gen::<Scalar>();
-        let clear_b = rng.gen::<Scalar>();
+        let clear_a = rng.random::<Scalar>();
+        let clear_b = rng.random::<Scalar>();
 
         let a = cks.encrypt_signed(clear_a);
         let b = cks.encrypt_signed(clear_b);
@@ -391,7 +391,7 @@ pub(crate) fn extensive_trivial_signed_default_comparisons_test<P, E1, E2, E3, E
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
 
     lt_executor.setup(&cks, sks.clone());
     le_executor.setup(&cks, sks.clone());
@@ -410,8 +410,8 @@ pub(crate) fn extensive_trivial_signed_default_comparisons_test<P, E1, E2, E3, E
         }
         let modulus = modulus / 2;
         for _ in 0..25 {
-            let clear_a = rng.gen_range(0..modulus);
-            let clear_b = rng.gen_range(0..modulus);
+            let clear_a = rng.random_range(0..modulus);
+            let clear_b = rng.random_range(0..modulus);
 
             let a: SignedRadixCiphertext = sks.create_trivial_radix(clear_a, num_blocks);
             let b: SignedRadixCiphertext = sks.create_trivial_radix(clear_b, num_blocks);

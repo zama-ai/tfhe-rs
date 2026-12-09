@@ -6,7 +6,7 @@ use crate::integer::{
 };
 use crate::shortint::parameters::NoiseLevel;
 use crate::{CompressedServerKey, MatchValues};
-use rand::Rng;
+use rand::RngExt;
 use tfhe_csprng::generators::DefaultRandomGenerator;
 use tfhe_csprng::seeders::{Seed, Seeder};
 
@@ -116,9 +116,9 @@ impl<
     > RandomOpSequenceDataGenerator<P, C>
 {
     pub(crate) fn new(total_num_ops: usize, cks: &RadixClientKey) -> Self {
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
-        let seed: u128 = rng.gen();
+        let seed: u128 = rng.random();
         Self::new_with_seed(total_num_ops, Seed(seed), cks)
     }
 

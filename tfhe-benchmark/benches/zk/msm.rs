@@ -19,12 +19,12 @@
 //! cargo bench --package tfhe-benchmark --bench zk-msm --features gpu-zk
 //! ```
 
+use ark_std::rand::rngs::StdRng;
+use ark_std::rand::SeedableRng;
 use benchmark::utilities::{write_to_json, OperatorType};
 use benchmark_spec::zk::msm::{MsmBench, MsmFlavor};
 use benchmark_spec::{get_bench_type, Backend, BenchmarkSpec, BenchmarkType};
 use criterion::{criterion_group, criterion_main, BatchSize, Criterion, Throughput};
-use rand::rngs::StdRng;
-use rand::SeedableRng;
 use rayon::prelude::*;
 use std::hint::black_box;
 use std::time::Duration;

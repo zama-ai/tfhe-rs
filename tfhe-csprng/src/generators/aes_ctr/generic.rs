@@ -208,32 +208,32 @@ pub mod aes_ctr_generic_test {
     use aes::Aes128;
     use ctr::Ctr128LE;
     use rand::rngs::ThreadRng;
-    use rand::{thread_rng, Rng};
+    use rand::RngExt;
     const REPEATS: usize = 1_000_000;
 
     pub fn any_table_index() -> impl Iterator<Item = TableIndex> {
         std::iter::repeat_with(|| {
             TableIndex::new(
-                AesIndex(thread_rng().gen()),
-                ByteIndex(thread_rng().gen::<usize>() % BYTES_PER_AES_CALL),
+                AesIndex(rand::rng().random()),
+                ByteIndex(rand::rng().random_range(0..BYTES_PER_AES_CALL)),
             )
         })
     }
 
     pub fn any_u128() -> impl Iterator<Item = u128> {
-        std::iter::repeat_with(|| thread_rng().gen())
+        std::iter::repeat_with(|| rand::rng().random())
     }
 
     pub fn any_children_count() -> impl Iterator<Item = ChildrenCount> {
-        std::iter::repeat_with(|| ChildrenCount(thread_rng().gen::<u64>() % 2048 + 1))
+        std::iter::repeat_with(|| ChildrenCount(rand::rng().random::<u64>() % 2048 + 1))
     }
 
     pub fn any_bytes_per_child() -> impl Iterator<Item = BytesPerChild> {
-        std::iter::repeat_with(|| BytesPerChild(thread_rng().gen::<u64>() % 2048 + 1))
+        std::iter::repeat_with(|| BytesPerChild(rand::rng().random::<u64>() % 2048 + 1))
     }
 
     pub fn any_key() -> impl Iterator<Item = Aes128Key> {
-        std::iter::repeat_with(|| Aes128Key(thread_rng().gen()))
+        std::iter::repeat_with(|| Aes128Key(rand::rng().random()))
     }
 
     /// Output a valid fork:
@@ -496,12 +496,12 @@ pub mod aes_ctr_generic_test {
     /// the RustCrypto `ctr` crate. CTR mode XORs plaintext with AES keystream, so encrypting
     /// zeros gives the raw keystream for comparison.
     pub fn test_conformance_with_ctr_crate<G: AesBlockCipher<Key = Aes128Key>>() {
-        let mut rng = thread_rng();
+        let mut rng = rand::rng();
 
         for _ in 0..1_000 {
-            let key = Aes128Key(rng.gen());
-            let aes_idx: u128 = rng.gen();
-            let offset: u128 = rng.gen();
+            let key = Aes128Key(rng.random());
+            let aes_idx: u128 = rng.random();
+            let offset: u128 = rng.random();
 
             for byte_idx in 0..BYTES_PER_AES_CALL {
                 let (mut gen, mut cipher) = make_ctr_pair::<G>(key, aes_idx, byte_idx, offset);
@@ -519,14 +519,14 @@ pub mod aes_ctr_generic_test {
     /// the RustCrypto `ctr` crate. CTR mode XORs plaintext with AES keystream, so encrypting
     /// zeros gives the raw keystream for comparison.
     pub fn test_forking_conformance_with_ctr_crate<G: AesBlockCipher<Key = Aes128Key>>() {
-        let mut rng = thread_rng();
+        let mut rng = rand::rng();
 
         fn random_tuple_less_or_equal_than(rng: &mut ThreadRng, x: u64) -> (u64, u64) {
             let mut mul = 0;
             let mut a = 0;
             let mut b = 0;
             for i in 0..30 {
-                let a2: u64 = rng.gen_range(1..=x);
+                let a2: u64 = rng.random_range(1..=x);
                 let b2 = x / a2;
 
                 let m2 = a2 * b2;
@@ -540,9 +540,9 @@ pub mod aes_ctr_generic_test {
         }
 
         for _ in 0..1_000 {
-            let key = Aes128Key(rng.gen());
-            let aes_idx: u128 = rng.gen_range(0..u128::MAX);
-            let offset: u128 = rng.gen();
+            let key = Aes128Key(rng.random());
+            let aes_idx: u128 = rng.random_range(0..u128::MAX);
+            let offset: u128 = rng.random();
 
             for byte_idx in 0..BYTES_PER_AES_CALL {
                 let (mut gen, mut cipher) = make_ctr_pair::<G>(key, aes_idx, byte_idx, offset);

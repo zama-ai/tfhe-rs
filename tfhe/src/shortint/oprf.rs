@@ -1822,7 +1822,7 @@ pub(crate) mod test {
             let mut rng = rand::rngs::StdRng::from_seed(rng_seed);
 
             for _ in 0..50 {
-                let seed_val: u128 = rand::Rng::gen(&mut rng);
+                let seed_val: u128 = rand::RngExt::random(&mut rng);
                 let blocks = oprf_sk.generate_oblivious_pseudo_random_bits_chunks(
                     Seed(seed_val),
                     &[random_bits_count],
@@ -1941,7 +1941,7 @@ pub(crate) mod test {
         use crate::shortint::CompactPrivateKey;
         use rand::prelude::*;
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         let params: AtomicPatternParameters = params.into();
 
@@ -1956,8 +1956,8 @@ pub(crate) mod test {
         let oprf_cks = OprfPrivateKey::new(&cks);
         let oprf_sks = OprfServerKey::new(&oprf_cks, &cks).unwrap();
 
-        let prf_seed: [u8; 256 / 8] = core::array::from_fn(|_| rng.gen());
-        let bit_chunks: Vec<u64> = (0..10).map(|_| rng.gen_range(0..=64)).collect();
+        let prf_seed: [u8; 256 / 8] = core::array::from_fn(|_| rng.random());
+        let bit_chunks: Vec<u64> = (0..10).map(|_| rng.random_range(0..=64)).collect();
 
         println!("prf_seed={prf_seed:?}");
         println!("bit_chunks={bit_chunks:?}");

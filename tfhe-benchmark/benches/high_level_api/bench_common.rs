@@ -5,7 +5,6 @@ use benchmark_spec::{
     get_bench_type, BenchmarkSpec, BenchmarkType, HlIntegerOp, OperandType, TypeTag,
 };
 use criterion::{Criterion, Throughput};
-use rand::prelude::*;
 use rayon::prelude::*;
 use std::hint::black_box;
 use tfhe::keycache::NamedParam;
@@ -28,7 +27,7 @@ pub fn bench_fhe_type_op<FheType, Op>(
 {
     let mut bench_group = c.benchmark_group(tag.to_string());
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
 
     let param = client_key.computation_parameters();
     let param_name = param.name();
@@ -55,7 +54,7 @@ pub fn bench_fhe_type_op<FheType, Op>(
             let setup = |batch_size: usize| {
                 (0..batch_size)
                     .into_par_iter()
-                    .map(|_| op.setup_inputs(client_key, &mut thread_rng()))
+                    .map(|_| op.setup_inputs(client_key, &mut rand::rng()))
                     .collect::<Vec<_>>()
             };
 

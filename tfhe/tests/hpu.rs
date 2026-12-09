@@ -18,7 +18,7 @@ mod hpu_test {
     use std::str::FromStr;
 
     use rand::rngs::StdRng;
-    use rand::{Rng, RngCore, SeedableRng};
+    use rand::{Rng, RngExt, SeedableRng};
     use tfhe::core_crypto::commons::generators::DeterministicSeeder;
     use tfhe::core_crypto::prelude::{DefaultRandomGenerator, UnsignedInteger};
     use tfhe::integer::hpu::ciphertext::HpuRadixCiphertext;
@@ -52,8 +52,8 @@ mod hpu_test {
             .unwrap_or_else(|_| panic!("{name} env variable {var} couldn't be casted in u128")),
             _ => {
                 // Use tread_rng to generate the seed
-                let lsb = rand::thread_rng().next_u64() as u128;
-                let msb = rand::thread_rng().next_u64() as u128;
+                let lsb = rand::rng().next_u64() as u128;
+                let msb = rand::rng().next_u64() as u128;
                 (msb << u64::BITS) | lsb
             }
         }
@@ -193,7 +193,7 @@ mod hpu_test {
                         let bw = spec.int_size() as usize;
                         let block = bw / device.params().pbs_params.message_width;
 
-                        let clear = rng.gen_range(0_u128..=max_val >> (width - bw));
+                        let clear = rng.random_range(0_u128..=max_val >> (width - bw));
                         let fhe = if test_trivial {
                             sks.as_ref().unwrap().create_trivial_radix(clear, block)
                         } else {
@@ -214,7 +214,7 @@ mod hpu_test {
                     .filter(|ty| matches!(ty, zhc::builder::Type::PlaintextInteger(_)))
                     .count();
                 let imms_u128 = (0..imm_count)
-                    .map(|_pos| rng.gen_range(0_u128..max_val))
+                    .map(|_pos| rng.random_range(0_u128..max_val))
                     .collect::<Vec<_>>();
                 let imms_typed = imms_u128
                     .iter()
@@ -852,7 +852,7 @@ mod hpu_test {
                         let bw = spec.int_size() as usize;
                         let block = bw / device.params().pbs_params.message_width;
 
-                        let clear = rng.gen_range(0..u128::MAX >> (u128::BITS - (bw as u32)));
+                        let clear = rng.random_range(0..u128::MAX >> (u128::BITS - (bw as u32)));
                         let fhe = if test_trivial {
                             sks.as_ref().unwrap().create_trivial_radix(clear, block)
                         } else {
@@ -873,7 +873,7 @@ mod hpu_test {
                     .filter(|ty| matches!(ty, zhc::builder::Type::PlaintextInteger(_)))
                     .count();
                 let imms = (0..imm_count)
-                    .map(|_pos| rng.gen_range(0..u128::MAX) as u128)
+                    .map(|_pos| rng.random_range(0..u128::MAX) as u128)
                     .collect::<Vec<_>>();
                 (srcs_clear, srcs_enc, imms)
             })

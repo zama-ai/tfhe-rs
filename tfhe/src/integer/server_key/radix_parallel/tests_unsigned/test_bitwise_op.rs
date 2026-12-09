@@ -11,7 +11,7 @@ use crate::integer::tests::uint::Uint;
 use crate::integer::{RadixCiphertext, RadixClientKey, ServerKey};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 
 create_parameterized_test!(integer_default_bitand);
@@ -142,7 +142,7 @@ where
     let cks = RadixClientKey::from((cks, NB_CTXT));
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -150,7 +150,7 @@ where
     executor.setup(&cks, sks);
 
     for _ in 0..nb_tests {
-        let clear = rng.gen::<u64>() % modulus;
+        let clear = rng.random::<u64>() % modulus;
 
         let ctxt = cks.encrypt(clear);
 
@@ -174,7 +174,7 @@ where
     let cks = RadixClientKey::from((cks, NB_CTXT));
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -183,8 +183,8 @@ where
 
     let mut clear;
     for _ in 0..nb_tests_smaller {
-        let clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen::<u64>() % modulus;
+        let clear_0 = rng.random::<u64>() % modulus;
+        let clear_1 = rng.random::<u64>() % modulus;
 
         let ctxt_0 = cks.encrypt(clear_0);
         let ctxt_1 = cks.encrypt(clear_1);
@@ -194,7 +194,7 @@ where
         clear = clear_0 & clear_1;
 
         for _ in 0..nb_tests_smaller {
-            let clear_2 = rng.gen::<u64>() % modulus;
+            let clear_2 = rng.random::<u64>() % modulus;
 
             let ctxt_2 = cks.encrypt(clear_2);
 
@@ -218,7 +218,7 @@ where
     let cks = RadixClientKey::from((cks, NB_CTXT));
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -228,8 +228,8 @@ where
     let mut clear;
 
     for _ in 0..nb_tests_smaller {
-        let clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen::<u64>() % modulus;
+        let clear_0 = rng.random::<u64>() % modulus;
+        let clear_1 = rng.random::<u64>() % modulus;
 
         let ctxt_0 = cks.encrypt(clear_0);
         let ctxt_1 = cks.encrypt(clear_1);
@@ -239,7 +239,7 @@ where
         clear = (clear_0 | clear_1) % modulus;
 
         for _ in 0..nb_tests_smaller {
-            let clear_2 = rng.gen::<u64>() % modulus;
+            let clear_2 = rng.random::<u64>() % modulus;
             let ctxt_2 = cks.encrypt(clear_2);
             ct_res = executor.execute((&ct_res, &ctxt_2));
             clear |= clear_2;
@@ -261,7 +261,7 @@ where
     let cks = RadixClientKey::from((cks, NB_CTXT));
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -270,8 +270,8 @@ where
 
     let mut clear;
     for _ in 0..nb_tests_smaller {
-        let clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen::<u64>() % modulus;
+        let clear_0 = rng.random::<u64>() % modulus;
+        let clear_1 = rng.random::<u64>() % modulus;
 
         let ctxt_0 = cks.encrypt(clear_0);
         let ctxt_1 = cks.encrypt(clear_1);
@@ -280,7 +280,7 @@ where
         clear = clear_0 ^ clear_1;
 
         for _ in 0..nb_tests_smaller {
-            let clear_2 = rng.gen::<u64>() % modulus;
+            let clear_2 = rng.random::<u64>() % modulus;
 
             let ctxt_2 = cks.encrypt(clear_2);
 

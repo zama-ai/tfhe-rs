@@ -1,4 +1,4 @@
-use rand::Rng;
+use rand::RngExt;
 use tfhe_safe_serialize::{safe_deserialize, safe_serialize};
 
 use super::{
@@ -47,11 +47,11 @@ fn test_gpu_one_time_pad_using_oprf_impl(params: TranscipheringParameters) {
     use crate::shortint::parameters::COMP_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
     use crate::transciphering::OneTimePadPlainState;
     use crate::{set_server_key, ClientKey, CompressedServerKey, Device, Seed};
-    use rand::Rng;
+    use rand::RngExt;
 
     const KEY_SET: u64 = 0x00C0_FFEE;
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let mut client_key = ClientKey::generate(
         classical_config()
@@ -66,7 +66,7 @@ fn test_gpu_one_time_pad_using_oprf_impl(params: TranscipheringParameters) {
         CompressedOneTimePadFheSecretMaskConformanceParams::try_from(&cpu_server_key).unwrap();
 
     // Server: generate a random FHE pad and store it, on CPU, then on GPU with the same seed
-    let seed = rng.gen();
+    let seed = rng.random();
     set_server_key(cpu_server_key);
     let mut cpu_mask = OneTimePadFheSecretMask::new_random(Seed(seed), 64).unwrap();
     assert_eq!(cpu_mask.current_device(), Device::Cpu);
@@ -101,7 +101,7 @@ fn test_gpu_one_time_pad_using_oprf_impl(params: TranscipheringParameters) {
     let from_storage = stored.decompress().unwrap();
     assert_eq!(from_storage.tag().as_u64(), KEY_SET);
 
-    let input: u64 = rng.gen();
+    let input: u64 = rng.random();
     let sym_cipher = OneTimePadPlainState::new(plain_mask.clone())
         .try_encrypt(input)
         .unwrap();
@@ -156,7 +156,7 @@ fn test_gpu_one_time_pad_transcipher_from_shared_pad() {
     test_case_one_time_pad_transcipher_from_shared_pad(&client_key);
 
     let plain_mask = OneTimePadPlainSecretMask::new(vec![0x1F, 0x3E, 0x5D, 0x7C], 32);
-    let clear: u32 = rand::thread_rng().gen();
+    let clear: u32 = rand::rng().random();
     let input = OneTimePadPlainState::new(plain_mask.clone())
         .try_encrypt(clear)
         .unwrap();

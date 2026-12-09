@@ -22,7 +22,7 @@ use benchmark_spec::tfhe::transciphering::kreyvium::KreyviumFlavor;
 use benchmark_spec::tfhe::transciphering::TranscipheringBench;
 use benchmark_spec::{BenchmarkMetric, BenchmarkSpec};
 use criterion::{criterion_group, BatchSize, Criterion};
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use std::hint::black_box;
 use tfhe::keycache::NamedParam;
 use tfhe::shortint::prelude::*;
@@ -39,11 +39,11 @@ const KEYSTREAM_BYTES: usize = KEYSTREAM_BITS / 8;
 pub fn cpu_kreyvium_transciphering(c: &mut Criterion) {
     let bench_name = "transciphering::cpu::kreyvium";
 
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
 
-    let key_bytes: [u8; 16] = rng.gen();
-    let iv_bytes: [u8; 16] = rng.gen();
+    let key_bytes: [u8; 16] = rng.random();
+    let iv_bytes: [u8; 16] = rng.random();
 
     let mut group = c.benchmark_group(bench_name);
     group

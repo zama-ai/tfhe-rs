@@ -15,7 +15,7 @@ use crate::integer::tests::int::Int;
 use crate::integer::{RadixCiphertext, RadixClientKey, ServerKey, SignedRadixCiphertext};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 
 create_parameterized_test!(integer_signed_unchecked_left_shift);
@@ -38,7 +38,7 @@ where
     let cks = RadixClientKey::from((cks, NB_CTXT));
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     executor.setup(&cks, sks);
 
@@ -49,8 +49,8 @@ where
     let nb_bits = modulus.ilog2() + 1; // We are using signed numbers
 
     for _ in 0..nb_tests {
-        let clear = rng.gen::<i64>() % modulus;
-        let clear_shift = rng.gen::<u32>();
+        let clear = rng.random::<i64>() % modulus;
+        let clear_shift = rng.random::<u32>();
 
         let ct = cks.encrypt_signed(clear);
 
@@ -69,7 +69,7 @@ where
         {
             // The shift amount lies in [nb_bits, modulus), so it encrypts without
             // wrapping and is a genuine overshift: a left shift must return 0.
-            let clear_shift = rng.gen_range(nb_bits..modulus as u32);
+            let clear_shift = rng.random_range(nb_bits..modulus as u32);
             let shift = cks.encrypt(clear_shift as u64);
 
             let ct_res = executor.execute((&ct, &shift));
@@ -93,7 +93,7 @@ where
     let cks = RadixClientKey::from((cks, NB_CTXT));
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     executor.setup(&cks, sks);
 
@@ -104,8 +104,8 @@ where
     let nb_bits = modulus.ilog2() + 1; // We are using signed numbers
 
     for _ in 0..nb_tests {
-        let clear = rng.gen::<i64>() % modulus;
-        let clear_shift = rng.gen::<u32>();
+        let clear = rng.random::<i64>() % modulus;
+        let clear_shift = rng.random::<u32>();
 
         let ct = cks.encrypt_signed(clear);
 
@@ -125,7 +125,7 @@ where
             // The shift amount lies in [nb_bits, modulus), so it encrypts without
             // wrapping and is a genuine overshift: an arithmetic right shift
             // saturates to the sign bit (-1 if negative, 0 otherwise).
-            let clear_shift = rng.gen_range(nb_bits..modulus as u32);
+            let clear_shift = rng.random_range(nb_bits..modulus as u32);
             let shift = cks.encrypt(clear_shift as u64);
             let ct_res = executor.execute((&ct, &shift));
             let dec_res: i64 = cks.decrypt_signed(&ct_res);

@@ -95,7 +95,6 @@ pub mod aes_ctr_parallel_generic_tests {
     use crate::generators::aes_ctr::{Aes128BlockCipher, Aes128Key, BYTES_PER_AES_CALL};
     use rand::prelude::*;
     use rand::rngs::ThreadRng;
-    use rand::thread_rng;
     use rayon::prelude::*;
 
     const REPEATS: usize = 1_000_000;
@@ -348,11 +347,11 @@ pub mod aes_ctr_parallel_generic_tests {
     /// the RustCrypto `ctr` crate. CTR mode XORs plaintext with AES keystream, so encrypting
     /// zeros gives the raw keystream for comparison.
     pub fn test_forking_conformance_with_ctr_crate<G: Aes128BlockCipher>() {
-        let mut rng = thread_rng();
+        let mut rng = rand::rng();
 
         fn random_tuple_that_equals(rng: &mut ThreadRng, x: u64) -> (u64, u64) {
             loop {
-                let a: u64 = rng.gen_range(1..=x);
+                let a: u64 = rng.random_range(1..=x);
                 if x.is_multiple_of(a) {
                     let b = x / a;
                     return (a, b);
@@ -361,9 +360,9 @@ pub mod aes_ctr_parallel_generic_tests {
         }
 
         for _ in 0..1_000 {
-            let key = Aes128Key(rng.gen());
-            let aes_idx: u128 = rng.gen_range(0..u128::MAX);
-            let offset: u128 = rng.gen();
+            let key = Aes128Key(rng.random());
+            let aes_idx: u128 = rng.random_range(0..u128::MAX);
+            let offset: u128 = rng.random();
 
             for byte_idx in 0..BYTES_PER_AES_CALL {
                 let (mut gen, mut cipher) = make_ctr_pair::<G>(key, aes_idx, byte_idx, offset);

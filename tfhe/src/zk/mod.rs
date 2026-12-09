@@ -7,7 +7,7 @@ use crate::named::Named;
 #[cfg(feature = "shortint")]
 use crate::shortint::parameters::CompactPublicKeyEncryptionParameters;
 use backward_compatibility::*;
-use rand_core::RngCore;
+use rand_core::TryRng;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::Bound;
@@ -15,12 +15,12 @@ use std::fmt::Debug;
 use tfhe_versionable::Versionize;
 
 use tfhe_zk_pok::proofs::pke::{
-    commit as commit_v1, crs_gen as crs_gen_v1, prove as prove_v1, verify as verify_v1,
+    commit as commit_v1, crs_gen_from_seed as crs_gen_v1, prove as prove_v1, verify as verify_v1,
     CompactPkeV1ProofConformanceParams, Proof as ProofV1, PublicCommit as PublicCommitV1,
 };
 
 use tfhe_zk_pok::proofs::pke_v2::{
-    commit as commit_v2, crs_gen as crs_gen_v2, CompactPkeV2ProofConformanceParams,
+    commit as commit_v2, crs_gen_from_seed as crs_gen_v2, CompactPkeV2ProofConformanceParams,
     Proof as ProofV2, PublicCommit as PublicCommitV2, VerificationPairingMode,
 };
 
@@ -372,7 +372,7 @@ impl CompactPkeCrs {
         ciphertext_modulus: CiphertextModulus<Scalar>,
         plaintext_modulus: Scalar,
         msbs_zero_padding_bit_count: ZkMSBZeroPaddingBitCount,
-        rng: &mut impl RngCore,
+        rng: &mut impl TryRng,
     ) -> crate::Result<Self>
     where
         Scalar: UnsignedInteger + CastInto<u64> + Debug,
@@ -386,6 +386,9 @@ impl CompactPkeCrs {
             plaintext_modulus,
             CompactPkeZkScheme::V1,
         )?;
+        let mut seed = [0; 32];
+        rng.try_fill_bytes(&mut seed)
+            .map_err(|err| err.to_string())?;
         let public_params = crs_gen_v1(
             d.0,
             k.0,
@@ -393,7 +396,7 @@ impl CompactPkeCrs {
             q,
             t.cast_into(),
             msbs_zero_padding_bit_count.0,
-            rng,
+            seed,
         );
 
         Ok(Self::PkeV1(public_params))
@@ -407,7 +410,7 @@ impl CompactPkeCrs {
         ciphertext_modulus: CiphertextModulus<Scalar>,
         plaintext_modulus: Scalar,
         msbs_zero_padding_bit_count: ZkMSBZeroPaddingBitCount,
-        rng: &mut impl RngCore,
+        rng: &mut impl TryRng,
     ) -> crate::Result<Self>
     where
         Scalar: UnsignedInteger + CastInto<u64> + Debug,
@@ -421,6 +424,9 @@ impl CompactPkeCrs {
             plaintext_modulus,
             CompactPkeZkScheme::V2,
         )?;
+        let mut seed = [0; 32];
+        rng.try_fill_bytes(&mut seed)
+            .map_err(|err| err.to_string())?;
         let public_params = crs_gen_v2(
             d.0,
             k.0,
@@ -428,7 +434,7 @@ impl CompactPkeCrs {
             q,
             t.cast_into(),
             msbs_zero_padding_bit_count.0,
-            rng,
+            seed,
         );
 
         Ok(Self::PkeV2(public_params))
@@ -750,7 +756,7 @@ mod test {
         bad_params.carry_modulus = CarryModulus(8);
         bad_params.message_modulus = MessageModulus(8);
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         let crs = CompactPkeCrs::new(
             params.encryption_lwe_dimension,
@@ -781,7 +787,7 @@ mod test {
     fn test_crs_serialization() {
         let params = PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         let crs = CompactPkeCrs::new(
             params.encryption_lwe_dimension,

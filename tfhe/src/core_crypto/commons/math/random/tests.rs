@@ -7,6 +7,25 @@ use crate::core_crypto::commons::test_tools::*;
 use itertools::Itertools;
 use std::ops::AddAssign;
 
+#[test]
+fn test_bounded_try_rng() {
+    use rand_core::TryRng;
+
+    let mut child = new_random_generator()
+        .try_fork(1, 4)
+        .unwrap()
+        .next()
+        .unwrap();
+    let mut bytes = [0; 5];
+    assert!(child.try_fill_bytes(&mut bytes).is_err());
+    assert_eq!(bytes, [0; 5]);
+    assert!(child.try_next_u64().is_err());
+    assert_eq!(child.remaining_bytes(), Some(4));
+    child.try_next_u32().unwrap();
+    assert_eq!(child.remaining_bytes(), Some(0));
+    assert!(child.try_next_u32().is_err());
+}
+
 fn test_normal_random_three_sigma<T: UnsignedTorus>() {
     //! test if the normal random generation with std_dev is below 3*std_dev (99.7%)
 

@@ -1,6 +1,6 @@
 //! [`Uint`]: unsigned clear integer with a *runtime* bit-width, the clear model for
 //! unsigned radix ciphertexts in tests.
-use rand::{Rng, RngCore};
+use rand::{Rng, RngExt};
 
 /// Unsigned clear integer with a *runtime* bit-width, for testing widths that
 /// have no Rust primitive (6, 12, 40 bits, ...). Values are always kept
@@ -55,8 +55,8 @@ impl Uint {
     }
 
     /// Input generator drawing uniformly in `0..2^bits`.
-    pub(crate) fn random(bits: u32) -> impl Fn(&mut dyn RngCore) -> Self {
-        move |rng| Self::new(rng.gen(), bits)
+    pub(crate) fn random(bits: u32) -> impl Fn(&mut dyn Rng) -> Self {
+        move |rng| Self::new(rng.random(), bits)
     }
     pub(crate) fn assert_same_width(self, other: Self) {
         assert_eq!(

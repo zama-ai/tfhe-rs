@@ -33,7 +33,7 @@ use benchmark_spec::{
 };
 use criterion::measurement::WallTime;
 use criterion::{criterion_group, BenchmarkGroup, Criterion, Throughput};
-use rand::Rng;
+use rand::RngExt;
 use rayon::prelude::*;
 use std::env;
 use std::hint::black_box;
@@ -68,7 +68,7 @@ fn bench_bit_sizes() -> Vec<usize> {
 }
 
 fn random_seed() -> Seed {
-    Seed(rand::thread_rng().gen())
+    Seed(rand::rng().random())
 }
 
 /// Production meta parameters to benchmark, with the name of their compute parameters. They hold
@@ -238,10 +238,10 @@ fn bench_unmask(
 
     // Client: encrypt the inputs with the decrypted pad
     let plain_mask: OneTimePadPlainSecretMask = mask.decrypt(client_key);
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let num_inputs = n_bits / u64::BITS as usize;
     let list = StreamCiphertextList::builder()
-        .extend((0..num_inputs).map(|_| rng.gen::<u64>()))
+        .extend((0..num_inputs).map(|_| rng.random::<u64>()))
         .build(&mut OneTimePadPlainState::new(plain_mask))
         .unwrap();
 
@@ -278,10 +278,10 @@ fn bench_unmask_cold(
 
     // Client: encrypt the inputs with the decrypted pad
     let plain_mask: OneTimePadPlainSecretMask = mask.decrypt(client_key);
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let num_inputs = n_bits / u64::BITS as usize;
     let list = StreamCiphertextList::builder()
-        .extend((0..num_inputs).map(|_| rng.gen::<u64>()))
+        .extend((0..num_inputs).map(|_| rng.random::<u64>()))
         .build(&mut OneTimePadPlainState::new(plain_mask))
         .unwrap();
 

@@ -15,7 +15,7 @@ use crate::integer::tests::int::Int;
 use crate::integer::{BooleanBlock, RadixClientKey, ServerKey, SignedRadixCiphertext};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 
 create_parameterized_test!(integer_signed_unchecked_scalar_sub);
@@ -81,7 +81,7 @@ where
     let cks = RadixClientKey::from((cks, NB_CTXT));
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let modulus = (cks.parameters().message_modulus().0.pow(NB_CTXT as u32) / 2) as i64;
 
@@ -104,8 +104,8 @@ where
     }
 
     for _ in 0..nb_tests {
-        let clear_0 = rng.gen::<i64>() % modulus;
-        let clear_1 = rng.gen::<i64>() % modulus;
+        let clear_0 = rng.random::<i64>() % modulus;
+        let clear_1 = rng.random::<i64>() % modulus;
 
         let ctxt_0 = cks.encrypt_signed(clear_0);
 
@@ -155,7 +155,7 @@ where
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     executor.setup(&cks, sks.clone());
 
@@ -169,8 +169,8 @@ where
         }
 
         for _ in 0..nb_tests {
-            let clear_lhs = rng.gen::<i64>() % modulus;
-            let mut clear_rhs = rng.gen::<i64>() % modulus;
+            let clear_lhs = rng.random::<i64>() % modulus;
+            let mut clear_rhs = rng.random::<i64>() % modulus;
 
             let mut ct_rhs = cks.encrypt_signed_radix(clear_rhs, num_blocks);
 
@@ -180,13 +180,13 @@ where
             let dec_res: i64 = cks.decrypt_signed_radix(&ct_rhs);
             assert_eq!(dec_res, clear_rhs);
 
-            let mut clear_lhs = rng.gen::<i64>() % modulus;
+            let mut clear_lhs = rng.random::<i64>() % modulus;
             while sks.is_left_scalar_sub_possible(clear_lhs, &ct_rhs).is_ok() {
                 ct_rhs = executor.execute((clear_lhs, &ct_rhs));
                 clear_rhs = signed_sub_under_modulus(clear_lhs, clear_rhs, modulus);
                 let dec_res: i64 = cks.decrypt_signed_radix(&ct_rhs);
                 assert_eq!(dec_res, clear_rhs);
-                clear_lhs = rng.gen::<i64>() % modulus;
+                clear_lhs = rng.random::<i64>() % modulus;
             }
         }
     }
@@ -205,7 +205,7 @@ where
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     executor.setup(&cks, sks.clone());
 
@@ -219,8 +219,8 @@ where
         }
 
         for _ in 0..nb_tests {
-            let clear_0 = rng.gen::<i64>() % modulus;
-            let clear_1 = rng.gen::<i64>() % modulus;
+            let clear_0 = rng.random::<i64>() % modulus;
+            let clear_1 = rng.random::<i64>() % modulus;
 
             let ctxt_1 = cks.encrypt_signed_radix(clear_1, num_blocks);
 

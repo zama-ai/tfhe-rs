@@ -5,7 +5,7 @@ use benchmark_spec::{
     BenchmarkMetric, BenchmarkSpec, CiphertextKind, CsvResultWriter, HlapiBench, KeyKind,
     OperandType, PrecisionTag,
 };
-use rand::Rng;
+use rand::RngExt;
 use std::path::Path;
 use tfhe::integer::U256;
 use tfhe::keycache::NamedParam;
@@ -18,7 +18,7 @@ use tfhe::{
 };
 
 pub fn ct_sizes(results_file: &Path) {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let mut benchmark_test_result = CsvResultWriter::from_path(results_file);
 
@@ -89,7 +89,7 @@ pub fn ct_sizes(results_file: &Path) {
             write_to_json(&spec, display_name, &operator, 0, vec![]);
         };
 
-        let plaintext = rng.gen::<u64>();
+        let plaintext = rng.random::<u64>();
 
         let regular_ct = FheUint64::encrypt(plaintext, &client_key);
         let regular_ct_size = bincode::serialize(&regular_ct).unwrap().len();
@@ -175,7 +175,7 @@ fn compact_list_spec(param_name: &str, bits: u32, num_elements: u64) -> Benchmar
 pub fn cpk_and_cctl_sizes(results_file: &Path) {
     const NB_CTXT: u64 = 5;
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let mut benchmark_test_result = CsvResultWriter::from_path(results_file);
 
@@ -214,7 +214,7 @@ pub fn cpk_and_cctl_sizes(results_file: &Path) {
 
         let spec = compact_list_spec(&params.name(), 32, NB_CTXT);
 
-        let vec_inputs: Vec<_> = (0..NB_CTXT).map(|_| rng.gen::<u32>()).collect();
+        let vec_inputs: Vec<_> = (0..NB_CTXT).map(|_| rng.random::<u32>()).collect();
 
         let encrypted_inputs = CompactCiphertextList::builder(&public_key)
             .extend(vec_inputs.iter().copied())
@@ -252,7 +252,9 @@ pub fn cpk_and_cctl_sizes(results_file: &Path) {
 
         let spec = compact_list_spec(&params.name(), 256, NB_CTXT);
 
-        let vec_inputs: Vec<_> = (0..NB_CTXT).map(|_| U256::from(rng.gen::<u32>())).collect();
+        let vec_inputs: Vec<_> = (0..NB_CTXT)
+            .map(|_| U256::from(rng.random::<u32>()))
+            .collect();
 
         let encrypted_inputs = CompactCiphertextList::builder(&public_key)
             .extend(vec_inputs.iter().copied())

@@ -23,7 +23,7 @@ use crate::shortint::parameters::test_params::{
 use crate::shortint::parameters::*;
 use crate::shortint::OprfSeed;
 use crate::Tag;
-use rand::Rng;
+use rand::RngExt;
 use statrs::distribution::ContinuousCDF;
 use std::collections::HashMap;
 use std::num::NonZeroU64;
@@ -205,7 +205,7 @@ where
     // TFHE_OPRF_TEST_SEED forces the seed, to replay a failing run: it is the only source of
     // randomness of this test, so it is enough to reproduce a failure bit for bit.
     let seed: u128 = std::env::var("TFHE_OPRF_TEST_SEED").ok().map_or_else(
-        || rand::thread_rng().gen(),
+        || rand::rng().random(),
         |forced| {
             forced
                 .trim()
@@ -831,14 +831,14 @@ fn subtest_unsigned_integer_bounded<TestRunner: OprfReRandTestRunner>(
     test_runner: &mut TestRunner,
     prf_re_randomization_context: &PrfReRandomizationContext,
 ) {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     const OUTPUT_BIT_COUNT: u64 = 16;
 
     let message_bits: u64 = cks.parameters().message_modulus().0.ilog2().into();
 
     let num_blocks = OUTPUT_BIT_COUNT.div_ceil(message_bits);
     let random_bit_count_range = 1..=OUTPUT_BIT_COUNT;
-    let random_bit_count = rng.gen_range(random_bit_count_range);
+    let random_bit_count = rng.random_range(random_bit_count_range);
     let random_value_range = 0..=1 << random_bit_count;
     let random_block_count = random_bit_count.div_ceil(message_bits);
 
@@ -903,7 +903,7 @@ fn subtest_integer_bounded_padding_stays_trivial<TestRunner: OprfReRandTestRunne
     test_runner: &mut TestRunner,
     prf_re_randomization_context: &PrfReRandomizationContext,
 ) {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     const OUTPUT_BIT_COUNT: u64 = 16;
 
     let prf_seed = prf_seed.into_bytes();
@@ -914,7 +914,7 @@ fn subtest_integer_bounded_padding_stays_trivial<TestRunner: OprfReRandTestRunne
     let num_blocks = OUTPUT_BIT_COUNT.div_ceil(message_bits);
     // at most num_blocks - 1 of random to leave at least one block of trivial padding
     let random_bit_count_range = 1..=(num_blocks - 1) * message_bits;
-    let random_bit_count = rng.gen_range(random_bit_count_range);
+    let random_bit_count = rng.random_range(random_bit_count_range);
     let random_block_count = random_bit_count.div_ceil(message_bits);
 
     {
@@ -968,7 +968,7 @@ fn subtest_unsigned_integer_custom_range<TestRunner: OprfReRandTestRunner>(
     test_runner: &mut TestRunner,
     prf_re_randomization_context: &PrfReRandomizationContext,
 ) {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     // INPUT_RANDOM_BIT_COUNT needs to be >= OUTPUT_BIT_COUNT for the checks we run (it also makes
     // no sense in production to generate less bits than what the output value can hold since you
     // would not be able to generate all the possible values of the range)
@@ -979,12 +979,12 @@ fn subtest_unsigned_integer_custom_range<TestRunner: OprfReRandTestRunner>(
 
     let output_num_blocks = OUTPUT_BIT_COUNT.div_ceil(message_bits);
     let excluded_upper_bound = {
-        let mut result = NonZeroU64::new(rng.gen_range(1..=1 << OUTPUT_BIT_COUNT)).unwrap();
+        let mut result = NonZeroU64::new(rng.random_range(1..=1 << OUTPUT_BIT_COUNT)).unwrap();
 
         // Custom range does not accept power of two range, since other primitives are more
         // efficient
         while result.is_power_of_two() {
-            result = NonZeroU64::new(rng.gen_range(1..=1 << OUTPUT_BIT_COUNT)).unwrap();
+            result = NonZeroU64::new(rng.random_range(1..=1 << OUTPUT_BIT_COUNT)).unwrap();
         }
 
         result
@@ -1103,7 +1103,7 @@ fn subtest_signed_integer_bounded<TestRunner: OprfReRandTestRunner>(
     test_runner: &mut TestRunner,
     prf_re_randomization_context: &PrfReRandomizationContext,
 ) {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     const OUTPUT_BIT_COUNT: u64 = 16;
 
     let message_bits: u64 = cks.parameters().message_modulus().0.ilog2().into();
@@ -1112,7 +1112,7 @@ fn subtest_signed_integer_bounded<TestRunner: OprfReRandTestRunner>(
     // For signed values on n_bits we need to stay < 2^(n_bits - 1)
     // since that value is a signed negative value
     let random_bit_count_range = 1..=(OUTPUT_BIT_COUNT - 1);
-    let random_bit_count = rng.gen_range(random_bit_count_range);
+    let random_bit_count = rng.random_range(random_bit_count_range);
     let random_value_range = 0..=1 << random_bit_count;
     let random_block_count = random_bit_count.div_ceil(message_bits);
 
@@ -1151,12 +1151,12 @@ where
     P: Into<TestParameters>,
     E: OprfReRandTestRunner,
 {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let cks = test_runner.setup(param.into());
 
     // One seed for the test, do not use this in production, re-using a seed is bad
-    let prf_seed: [u8; 256 / 8] = core::array::from_fn(|_| rng.gen());
+    let prf_seed: [u8; 256 / 8] = core::array::from_fn(|_| rng.random());
     println!("prf_seed={prf_seed:?}");
     let prf_seed = prf_seed.as_slice();
 

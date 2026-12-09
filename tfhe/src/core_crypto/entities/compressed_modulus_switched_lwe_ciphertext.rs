@@ -207,7 +207,7 @@ impl<Scalar: UnsignedInteger> ParameterSetConformant
 mod test {
     use super::*;
     use crate::core_crypto::fft_impl::common::modulus_switch;
-    use rand::{Fill, Rng};
+    use rand::{Fill, RngExt};
 
     #[test]
     fn ms_compression_() {
@@ -245,15 +245,11 @@ mod test {
         ms_compression::<u64, u64, u128>(63, 63);
     }
 
-    fn ms_compression<
-        Scalar: UnsignedTorus + CastInto<SwitchedScalar>,
+    fn ms_compression<Scalar, SwitchedScalar, PackingScalar>(log_modulus: usize, len: usize)
+    where
+        Scalar: UnsignedTorus + CastInto<SwitchedScalar> + Fill,
         SwitchedScalar: UnsignedTorus,
         PackingScalar: UnsignedTorus + CastFrom<SwitchedScalar>,
-    >(
-        log_modulus: usize,
-        len: usize,
-    ) where
-        [Scalar]: Fill,
         usize: CastFrom<PackingScalar> + CastFrom<Scalar>,
     {
         let ciphertext_modulus = CiphertextModulus::new_native();
@@ -261,7 +257,7 @@ mod test {
         let mut lwe = LweCiphertext::new(Scalar::ZERO, LweSize(len), ciphertext_modulus);
 
         // We don't care about the exact content here
-        rand::thread_rng().fill(lwe.as_mut());
+        rand::rng().fill(lwe.as_mut());
 
         let lwe_msed_before_packing = lwe_ciphertext_modulus_switch::<_, SwitchedScalar, _>(
             lwe.as_view(),
@@ -293,7 +289,8 @@ mod test {
         let mut lwe = LweCiphertext::new(0, LweSize(len), ciphertext_modulus);
 
         // We don't care about the exact content here
-        rand::thread_rng().fill(lwe.as_mut());
+        lwe.as_mut()
+            .fill_with(|| rand::random_range(0..=usize::MAX));
 
         let msed = lwe_ciphertext_modulus_switch::<_, usize, _>(
             lwe.as_view(),

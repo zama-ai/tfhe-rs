@@ -8,7 +8,7 @@ use crate::integer::tests::create_parameterized_test_classical_params;
 use crate::integer::{RadixCiphertext, ServerKey, SignedRadixCiphertext, U256};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 
 /// Number of loop iteration within randomized tests
 pub(crate) const NB_TESTS: usize = 30;
@@ -41,12 +41,12 @@ create_parameterized_test_classical_params!(integer_scalar_blockslice_assign);
 fn integer_encrypt_decrypt(param: ClassicPBSParameters) {
     let (cks, _) = KEY_CACHE.get_from_params(param);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let modulus = param.message_modulus.0.pow(NB_CTXT as u32);
 
     for _ in 0..NB_TESTS {
-        let clear = rng.gen::<u64>() % modulus;
+        let clear = rng.random::<u64>() % modulus;
 
         let ct = cks.encrypt_radix(clear, NB_CTXT);
 
@@ -59,10 +59,10 @@ fn integer_encrypt_decrypt(param: ClassicPBSParameters) {
 fn integer_encrypt_decrypt_128_bits(param: ClassicPBSParameters) {
     let (cks, _) = KEY_CACHE.get_from_params(param);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let num_block = 128u32.div_ceil(param.message_modulus.0.ilog2()) as usize;
     for _ in 0..10 {
-        let clear = rng.gen::<u128>();
+        let clear = rng.random::<u128>();
 
         let ct = cks.encrypt_radix(clear, num_block);
 
@@ -147,12 +147,12 @@ fn integer_encrypt_decrypt_256_bits_specific_values(param: ClassicPBSParameters)
 fn integer_encrypt_decrypt_256_bits(param: ClassicPBSParameters) {
     let (cks, _) = KEY_CACHE.get_from_params(param);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let num_block = 256u32.div_ceil(param.message_modulus.0.ilog2()) as usize;
 
     for _ in 0..10 {
-        let clear0 = rng.gen::<u128>();
-        let clear1 = rng.gen::<u128>();
+        let clear0 = rng.random::<u128>();
+        let clear1 = rng.random::<u128>();
 
         let clear = crate::integer::U256::from((clear0, clear1));
 
@@ -170,12 +170,12 @@ fn integer_encrypt_auto_cast(param: ClassicPBSParameters) {
     // radix properly applies upcasting/downcasting
 
     let (cks, _) = KEY_CACHE.get_from_params(param);
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let num_blocks = 32u32.div_ceil(param.message_modulus.0.ilog2()) as usize;
 
     // Positive signed value
-    let value = rng.gen_range(0..=i32::MAX);
+    let value = rng.random_range(0..=i32::MAX);
     let ct = cks.encrypt_signed_radix(value, num_blocks * 2);
     let d: i64 = cks.decrypt_signed_radix(&ct);
     assert_eq!(i64::from(value), d);
@@ -192,7 +192,7 @@ fn integer_encrypt_auto_cast(param: ClassicPBSParameters) {
 
     // Negative signed value
     for block_count in [odd_block_count, num_blocks * 2, num_blocks.div_ceil(2)] {
-        let value = rng.gen_range(i8::MIN..0);
+        let value = rng.random_range(i8::MIN..0);
         let ct = cks.encrypt_signed_radix(value, block_count);
         let d: i64 = cks.decrypt_signed_radix(&ct);
         assert_eq!(i64::from(value), d);
@@ -203,7 +203,7 @@ fn integer_encrypt_auto_cast(param: ClassicPBSParameters) {
     }
 
     // Unsigned value
-    let value = rng.gen::<u32>();
+    let value = rng.random::<u32>();
     let ct = cks.encrypt_radix(value, num_blocks * 2);
     let d: u64 = cks.decrypt_radix(&ct);
     assert_eq!(u64::from(value), d);
@@ -221,7 +221,7 @@ fn integer_unchecked_add(param: ClassicPBSParameters) {
 fn integer_unchecked_small_scalar_mul(param: ClassicPBSParameters) {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = param.message_modulus.0.pow(NB_CTXT as u32);
@@ -229,9 +229,9 @@ fn integer_unchecked_small_scalar_mul(param: ClassicPBSParameters) {
     let scalar_modulus = param.message_modulus.0;
 
     for _ in 0..NB_TESTS {
-        let clear = rng.gen::<u64>() % modulus;
+        let clear = rng.random::<u64>() % modulus;
 
-        let scalar = rng.gen::<u64>() % scalar_modulus;
+        let scalar = rng.random::<u64>() % scalar_modulus;
 
         let ct = cks.encrypt_radix(clear, NB_CTXT);
 
@@ -247,15 +247,15 @@ fn integer_unchecked_small_scalar_mul(param: ClassicPBSParameters) {
 fn integer_blockshift(param: ClassicPBSParameters) {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = param.message_modulus.0.pow(NB_CTXT as u32);
 
     for _ in 0..NB_TESTS {
-        let clear = rng.gen::<u64>() % modulus;
+        let clear = rng.random::<u64>() % modulus;
 
-        let power = rng.gen::<u64>() % NB_CTXT as u64;
+        let power = rng.random::<u64>() % NB_CTXT as u64;
 
         let ct = cks.encrypt_radix(clear, NB_CTXT);
 
@@ -274,15 +274,15 @@ fn integer_blockshift(param: ClassicPBSParameters) {
 fn integer_blockshift_right(param: ClassicPBSParameters) {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = param.message_modulus.0.pow(NB_CTXT as u32);
 
     for _ in 0..NB_TESTS {
-        let clear = rng.gen::<u64>() % modulus;
+        let clear = rng.random::<u64>() % modulus;
 
-        let power = rng.gen::<u64>() % NB_CTXT as u64;
+        let power = rng.random::<u64>() % NB_CTXT as u64;
 
         let ct = cks.encrypt_radix(clear, NB_CTXT);
 
@@ -336,7 +336,7 @@ fn integer_unchecked_scalar_decomposition_overflow(param: ClassicPBSParameters) 
     // The purpose here is to check the behaviour when the scalar value has less bits
     // than the ciphertext.
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let num_block = (128_f64 / (param.message_modulus.0 as f64).log(2.0)).ceil() as usize;
 
@@ -344,8 +344,8 @@ fn integer_unchecked_scalar_decomposition_overflow(param: ClassicPBSParameters) 
 
     // Check addition
     // --------------
-    let scalar = rng.gen::<u64>();
-    let clear_0 = rng.gen::<u128>();
+    let scalar = rng.random::<u64>();
+    let clear_0 = rng.random::<u128>();
     let ct_0 = cks.encrypt_radix(clear_0, num_block);
 
     let ct_res = sks.unchecked_scalar_add(&ct_0, scalar);
@@ -355,8 +355,8 @@ fn integer_unchecked_scalar_decomposition_overflow(param: ClassicPBSParameters) 
 
     // Check subtraction
     // -----------------
-    let scalar = rng.gen::<u64>();
-    let clear_0 = rng.gen::<u128>();
+    let scalar = rng.random::<u64>();
+    let clear_0 = rng.random::<u128>();
     let ct_0 = cks.encrypt_radix(clear_0, num_block);
 
     let ct_res = sks.unchecked_scalar_sub(&ct_0, scalar);

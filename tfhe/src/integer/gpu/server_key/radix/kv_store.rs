@@ -761,7 +761,7 @@ impl CudaServerKey {
 
 #[cfg(test)]
 mod tests {
-    use rand::Rng;
+    use rand::RngExt;
 
     use super::*;
     use crate::integer::gpu::ciphertext::{CudaSignedRadixCiphertext, CudaUnsignedRadixCiphertext};
@@ -825,13 +825,13 @@ mod tests {
         let num_keys = 100;
         let streams = CudaStreams::new_multi_gpu();
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         let mut clear_store = BTreeMap::new();
         let mut gpu_kv_store = CudaKVStore::new();
         for _ in 0..num_keys {
-            let key = rng.gen::<u32>();
-            let value = rng.gen::<u64>();
+            let key = rng.random::<u32>();
+            let value = rng.random::<u64>();
 
             let ct = cks.encrypt_radix(value, num_blocks);
             let d_ct = CudaUnsignedRadixCiphertext::from_radix_ciphertext(&ct, &streams);
@@ -903,13 +903,13 @@ mod tests {
         let num_keys = 100;
         let streams = CudaStreams::new_multi_gpu();
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         let mut clear_store = BTreeMap::new();
         let mut gpu_kv_store = CudaKVStore::new();
         for _ in 0..num_keys {
-            let key = rng.gen::<u32>();
-            let value = rng.gen::<i64>();
+            let key = rng.random::<u32>();
+            let value = rng.random::<i64>();
 
             let ct = cks.encrypt_signed_radix(value, num_blocks);
             let d_ct = CudaSignedRadixCiphertext::from_signed_radix_ciphertext(&ct, &streams);

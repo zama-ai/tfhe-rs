@@ -36,7 +36,7 @@ fn non_pow2_scenarios() -> Vec<usize> {
 fn encrypt_data(cks: &ClientKey, num_elements: usize, rng: &mut ThreadRng) -> Vec<FheUint64> {
     (0..num_elements)
         .map(|_| {
-            let v: u64 = rng.gen();
+            let v: u64 = rng.random();
             FheUint64::encrypt(v, cks)
         })
         .collect()
@@ -57,14 +57,19 @@ fn bench_bitonic_shuffle_inner<F>(
         .sample_size(10)
         .measurement_time(std::time::Duration::from_secs(60));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for &num_elements in scenarios {
         let bench_id = bench_id_suffix(num_elements);
 
         group.bench_function(&bench_id, |b| {
             b.iter_batched(
-                || (encrypt_data(cks, num_elements, &mut rng), Seed(rng.gen())),
+                || {
+                    (
+                        encrypt_data(cks, num_elements, &mut rng),
+                        Seed(rng.random()),
+                    )
+                },
                 |(data, seed)| {
                     let res =
                         bitonic_shuffle(data, key_size, seed).expect("bitonic_shuffle failed");
@@ -141,7 +146,7 @@ fn bench_shuffle_config<T>(
 ) where
     T: FheIntegerType + FheEncrypt<u128, ClientKey> + Clone + Send + Sync,
 {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let key_size = BitonicShuffleKeySize::num_bits(key_bits);
     let params = cks.computation_parameters();
     let params_name = params.name();
@@ -167,7 +172,7 @@ fn bench_shuffle_config<T>(
 
     let encrypt_dataset = |rng: &mut ThreadRng| -> Vec<T> {
         (0..num_elements)
-            .map(|_| T::encrypt(rng.gen::<u128>(), cks))
+            .map(|_| T::encrypt(rng.random::<u128>(), cks))
             .collect()
     };
 
@@ -175,7 +180,7 @@ fn bench_shuffle_config<T>(
         BenchmarkType::Latency => {
             group.bench_function(&bench_id, |b| {
                 b.iter_batched(
-                    || (encrypt_dataset(&mut rng), Seed(rng.gen())),
+                    || (encrypt_dataset(&mut rng), Seed(rng.random())),
                     |(data, seed)| {
                         let res =
                             bitonic_shuffle(data, key_size, seed).expect("bitonic_shuffle failed");
@@ -200,7 +205,7 @@ fn bench_shuffle_config<T>(
                     use benchmark::find_optimal_batch::find_optimal_batch;
                     let setup = |batch_size: usize| -> Vec<(Vec<T>, Seed)> {
                         (0..batch_size)
-                            .map(|_| (encrypt_dataset(&mut rng), Seed(rng.gen())))
+                            .map(|_| (encrypt_dataset(&mut rng), Seed(rng.random())))
                             .collect()
                     };
                     let run = |inputs: &mut Vec<(Vec<T>, Seed)>, batch_size: usize| {
@@ -219,7 +224,7 @@ fn bench_shuffle_config<T>(
                 b.iter_batched(
                     || {
                         (0..num_ops)
-                            .map(|_| (encrypt_dataset(&mut rng), Seed(rng.gen())))
+                            .map(|_| (encrypt_dataset(&mut rng), Seed(rng.random())))
                             .collect::<Vec<_>>()
                     },
                     |inputs| {
@@ -280,17 +285,17 @@ fn bench_unchecked_with_keys_cpu_inner(
         .sample_size(10)
         .measurement_time(std::time::Duration::from_secs(60));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     for &num_elements in power_of_two_scenarios().iter() {
         let bench_id = format!("{DATA_BITS}_bits::{num_elements}_elements");
         group.bench_function(&bench_id, |b| {
             b.iter_batched(
                 || {
                     let data: Vec<_> = (0..num_elements)
-                        .map(|_| data_cks.encrypt(rng.gen::<u64>()))
+                        .map(|_| data_cks.encrypt(rng.random::<u64>()))
                         .collect();
                     let keys: Vec<_> = (0..num_elements)
-                        .map(|_| key_cks.encrypt(rng.gen::<u64>()))
+                        .map(|_| key_cks.encrypt(rng.random::<u64>()))
                         .collect();
                     (data, keys)
                 },
