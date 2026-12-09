@@ -2,6 +2,7 @@
 
 #include "device.h"
 #include "helper_profile.cuh"
+#include "integer/integer.cuh"
 #include "integer/integer.h"
 #include "integer/radix_ciphertext.h"
 #include "integer/rerand.h"
@@ -10,11 +11,14 @@
 #include "utils/helper.cuh"
 #include "zk/zk_utilities.h"
 
+/// Adds the encryptions of zero to the ciphertexts, then bootstraps them with
+/// the compute keys `bsks` and `ksks` and an identity lookup table.
 template <typename Torus, class params>
 void host_rerand_inplace(
     CudaStreams const streams, Torus *lwe_array,
     const Torus *lwe_flattened_encryptions_of_zero_compact_array_in,
-    Torus *const *ksk, int_rerand_mem<Torus> *mem_ptr) {
+    Torus *const *rerand_ksks, int_rerand_mem<Torus> *mem_ptr,
+    void *const *bsks, Torus *const *ksks) {
   auto rerand_mode = mem_ptr->rerand_mode;
   auto expanded_zero_lwes = mem_ptr->tmp_expanded_zero_lwes;
   auto num_lwes = mem_ptr->num_lwes;
@@ -66,7 +70,7 @@ void host_rerand_inplace(
     // Keyswitch
     execute_keyswitch_async<Torus>(
         streams.get_ith(0), lwes_to_be_added, lwe_trivial_indexes,
-        expanded_zero_lwes, lwe_trivial_indexes, ksk, input_dimension,
+        expanded_zero_lwes, lwe_trivial_indexes, rerand_ksks, input_dimension,
         output_dimension, ks_base_log, ks_level, num_lwes, true);
   }
 
@@ -80,6 +84,13 @@ void host_rerand_inplace(
   host_addition<Torus>(streams.stream(0), streams.gpu_index(0), &lwes_ffi,
                        &lwes_ffi, &ksed_zero_lwes_ffi, num_lwes,
                        message_modulus, carry_modulus);
+  // The degrees and noise levels of lwes_ffi are scratch and are dropped
+  // below: the caller keeps the degrees of its ciphertexts, as the identity
+  // does not change the encrypted values and the input degrees are tighter than
+  // the degree of the lookup table, which is the max degree.
+  integer_radix_apply_univariate_lookup_table<Torus>(
+      streams, &lwes_ffi, &lwes_ffi, bsks, ksks, mem_ptr->identity_lut,
+      num_lwes);
   release_cpu_radix_ciphertext_async(&lwes_ffi);
   release_cpu_radix_ciphertext_async(&ksed_zero_lwes_ffi);
   compact_lwe_lists.release();
@@ -91,30 +102,34 @@ void host_rerand_inplace(
 /// place
 /// @param lwe_flattened_encryptions_of_zero_compact_array_in  Flattened compact
 ///        encryptions of zero used as noise source
-/// @param ksk                     Keyswitch key pointers (one per GPU)
+/// @param rerand_ksks             Re-randomization keyswitch key pointers (one
+/// per GPU), only read in RERAND_WITH_KS mode
 /// @param mem_ptr                 Pre-allocated re-randomization scratch buffer
+/// @param bsks                    Compute bootstrapping key pointers (one per
+/// GPU)
+/// @param ksks                    Compute keyswitch key pointers (one per GPU)
 template <typename Torus>
 void host_rerand_inplace_dispatch(
     CudaStreams const streams, Torus *lwe_array,
     const Torus *lwe_flattened_encryptions_of_zero_compact_array_in,
-    Torus *const *ksk, int_rerand_mem<Torus> *mem_ptr) {
+    Torus *const *rerand_ksks, int_rerand_mem<Torus> *mem_ptr,
+    void *const *bsks, Torus *const *ksks) {
   DISPATCH_POLY_SIZE(mem_ptr->params.big_lwe_dimension, AmortizedDegreePolicy,
                      host_rerand_inplace<Torus, Params>(
                          streams, lwe_array,
                          lwe_flattened_encryptions_of_zero_compact_array_in,
-                         ksk, mem_ptr));
+                         rerand_ksks, mem_ptr, bsks, ksks));
 }
 
 template <typename Torus>
-__host__ uint64_t scratch_cuda_rerand(CudaStreams streams,
-                                      int_rerand_mem<Torus> **mem_ptr,
-                                      uint32_t num_lwes,
-                                      int_radix_params params,
-                                      bool allocate_gpu_memory,
-                                      RERAND_MODE rerand_mode) {
+__host__ uint64_t scratch_cuda_rerand(
+    CudaStreams streams, int_rerand_mem<Torus> **mem_ptr, uint32_t num_lwes,
+    int_radix_params compute_params, int_radix_params params,
+    bool allocate_gpu_memory, RERAND_MODE rerand_mode) {
 
   uint64_t size_tracker = 0;
-  *mem_ptr = new int_rerand_mem<Torus>(streams, params, num_lwes, rerand_mode,
-                                       allocate_gpu_memory, size_tracker);
+  *mem_ptr =
+      new int_rerand_mem<Torus>(streams, compute_params, params, num_lwes,
+                                rerand_mode, allocate_gpu_memory, size_tracker);
   return size_tracker;
 }

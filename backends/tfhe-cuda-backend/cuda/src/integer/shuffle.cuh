@@ -839,7 +839,7 @@ __host__ void host_oprf_bitonic_shuffle(
 
     host_rerand_inplace_dispatch<Torus>(
         streams, keys_ptr, lwe_flattened_encryptions_of_zero_compact_array_in,
-        rerand_ksks, rerand_mem);
+        rerand_ksks, rerand_mem, bsks, ksks);
   }
 
   host_bitonic_shuffle<Torus>(streams, mem_ptr->keys_ptrs, values, num_values,

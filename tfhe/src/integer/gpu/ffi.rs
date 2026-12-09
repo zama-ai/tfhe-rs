@@ -4766,17 +4766,48 @@ pub(crate) unsafe fn cuda_backend_unchecked_cmux<T: UnsignedInteger>(
     update_noise_degree(radix_lwe_out, &cuda_ffi_radix_lwe_out);
 }
 
+/// Parameters of the re-randomization keyswitch and backend mode: with a keyswitch when
+/// `rerand_keyswitch_key` is given, otherwise the encryptions of zero are added directly. In that
+/// mode only `input_lwe_dimension` is read: it sizes the expanded encryptions of zero.
+fn rerand_ksk_params_and_mode(
+    rerand_keyswitch_key: Option<&CudaLweKeyswitchKey<u64>>,
+    radix_lwe_dimension: LweDimension,
+) -> (CudaLweKeyswitchKeyParamsFFI, RerandMode) {
+    rerand_keyswitch_key.map_or_else(
+        || {
+            (
+                CudaLweKeyswitchKeyParamsFFI {
+                    input_lwe_dimension: u32::try_from(radix_lwe_dimension.0).unwrap(),
+                    output_lwe_dimension: 0,
+                    level_count: 0,
+                    base_log: 0,
+                },
+                RerandMode::WithoutKs,
+            )
+        },
+        |ksk| (ksk.params_ffi(), RerandMode::WithKs),
+    )
+}
+
 #[allow(clippy::too_many_arguments)]
+/// Re-randomizes `lwe_array` with the encryptions of zero `zero_lwes`, keyswitched by
+/// `rerand_keyswitch_key` when it is given, then bootstraps it with `bsk` and `keyswitch_key` and
+/// an identity lookup table.
+///
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
-pub(crate) unsafe fn cuda_backend_rerand_assign<T: UnsignedInteger>(
+/// - When `rerand_keyswitch_key` is `None`, the null pointer passed to the backend is never
+///   dereferenced because the encryptions of zero are added directly.
+pub(crate) unsafe fn cuda_backend_rerand_assign(
     streams: &CudaStreams,
-    lwe_array: &mut CudaLweCiphertextList<T>,
-    zero_lwes: &CudaLweCompactCiphertextList<T>,
-    keyswitch_key: &CudaLweKeyswitchKey<T>,
+    lwe_array: &mut CudaLweCiphertextList<u64>,
+    zero_lwes: &CudaLweCompactCiphertextList<u64>,
+    rerand_keyswitch_key: Option<&CudaLweKeyswitchKey<u64>>,
+    bsk: &impl CudaBootstrapKey,
+    keyswitch_key: &CudaLweKeyswitchKey<u64>,
     message_modulus: MessageModulus,
     carry_modulus: CarryModulus,
     num_blocks: u32,
@@ -4794,116 +4825,88 @@ pub(crate) unsafe fn cuda_backend_rerand_assign<T: UnsignedInteger>(
         "GPU error: first stream is on GPU {}, first output pointer is on GPU {}",
         streams.gpu_indexes[0].get(),
         zero_lwes.0.d_vec.gpu_index(0).get(),
+    );
+    assert_eq!(
+        streams.gpu_indexes[0],
+        bsk.gpu_index(0),
+        "GPU error: first stream is on GPU {}, first bsk pointer is on GPU {}",
+        streams.gpu_indexes[0].get(),
+        bsk.gpu_index(0).get(),
     );
     assert_eq!(
         streams.gpu_indexes[0],
         keyswitch_key.d_vec.gpu_index(0),
-        "GPU error: first stream is on GPU {}, first output pointer is on GPU {}",
+        "GPU error: first stream is on GPU {}, first ksk pointer is on GPU {}",
         streams.gpu_indexes[0].get(),
         keyswitch_key.d_vec.gpu_index(0).get(),
     );
+    if let Some(rerand_keyswitch_key) = rerand_keyswitch_key {
+        assert_eq!(
+            streams.gpu_indexes[0],
+            rerand_keyswitch_key.d_vec.gpu_index(0),
+            "GPU error: first stream is on GPU {}, first rerand ksk pointer is on GPU {}",
+            streams.gpu_indexes[0].get(),
+            rerand_keyswitch_key.d_vec.gpu_index(0).get(),
+        );
+    }
+
+    let (rerand_ksk_params, rerand_mode) =
+        rerand_ksk_params_and_mode(rerand_keyswitch_key, lwe_array.lwe_dimension());
+    let rerand_ksks_ptr =
+        rerand_keyswitch_key.map_or(std::ptr::null(), |ksk| ksk.d_vec.ptr.as_ptr());
 
     let mut mem_ptr: *mut i8 = std::ptr::null_mut();
     scratch_cuda_rerand_64_async(
         streams.ffi(),
         std::ptr::addr_of_mut!(mem_ptr),
+        bsk.params_ffi(),
         keyswitch_key.params_ffi(),
+        rerand_ksk_params,
         num_blocks,
         u32::try_from(message_modulus.0).unwrap(),
         u32::try_from(carry_modulus.0).unwrap(),
         true,
-        RerandMode::WithKs as u32,
+        rerand_mode as u32,
     );
     cuda_rerand_64_async(
         streams.ffi(),
         lwe_array.0.d_vec.as_mut_c_ptr(0),
         zero_lwes.0.d_vec.as_c_ptr(0),
         mem_ptr,
+        bsk.ptrs().as_ptr(),
         keyswitch_key.d_vec.ptr.as_ptr(),
+        rerand_ksks_ptr,
     );
     cleanup_cuda_rerand_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
 }
 
 #[allow(clippy::too_many_arguments)]
-/// # Safety
-///
-/// - `mem_ptr` must have been allocated by `scratch_cuda_rerand_64_async` and must be freed by
-///   `cleanup_cuda_rerand_64`. It must not be used after cleanup.
-/// - The null KSK pointer is safe because `WithoutKs` mode never dereferences it.
-/// - `small_lwe_dimension`, `ks_level`, and `ks_base_log` are zeroed sentinel values that are
-///   unused in `WithoutKs` mode.
-/// - The data must not be moved or dropped while being used by the CUDA kernel.
-/// - This function assumes exclusive access to the passed data; violating this may lead to
-///   undefined behavior.
-pub(crate) unsafe fn cuda_backend_rerand_without_keyswitch_assign<T: UnsignedInteger>(
-    streams: &CudaStreams,
-    lwe_array: &mut CudaLweCiphertextList<T>,
-    zero_lwes: &CudaLweCompactCiphertextList<T>,
-    message_modulus: MessageModulus,
-    carry_modulus: CarryModulus,
-    num_blocks: u32,
-) {
-    assert_eq!(
-        streams.gpu_indexes[0],
-        lwe_array.0.d_vec.gpu_index(0),
-        "GPU error: first stream is on GPU {}, first output pointer is on GPU {}",
-        streams.gpu_indexes[0].get(),
-        lwe_array.0.d_vec.gpu_index(0).get(),
-    );
-    assert_eq!(
-        streams.gpu_indexes[0],
-        zero_lwes.0.d_vec.gpu_index(0),
-        "GPU error: first stream is on GPU {}, first output pointer is on GPU {}",
-        streams.gpu_indexes[0].get(),
-        zero_lwes.0.d_vec.gpu_index(0).get(),
-    );
-
-    let mut mem_ptr: *mut i8 = std::ptr::null_mut();
-    scratch_cuda_rerand_64_async(
-        streams.ffi(),
-        std::ptr::addr_of_mut!(mem_ptr),
-        CudaLweKeyswitchKeyParamsFFI {
-            input_lwe_dimension: u32::try_from(lwe_array.0.lwe_dimension.0).unwrap(),
-            output_lwe_dimension: 0,
-            level_count: 0,
-            base_log: 0,
-        },
-        num_blocks,
-        u32::try_from(message_modulus.0).unwrap(),
-        u32::try_from(carry_modulus.0).unwrap(),
-        true,
-        RerandMode::WithoutKs as u32,
-    );
-    cuda_rerand_64_async(
-        streams.ffi(),
-        lwe_array.0.d_vec.as_mut_c_ptr(0),
-        zero_lwes.0.d_vec.as_c_ptr(0),
-        mem_ptr,
-        // KSK pointer is null — WithoutKs mode never dereferences it
-        std::ptr::null(),
-    );
-    cleanup_cuda_rerand_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
-}
-
 pub(crate) fn cuda_backend_get_rerand_size_on_gpu(
     streams: &CudaStreams,
+    bsk: &impl CudaBootstrapKey,
+    keyswitch_key: &CudaLweKeyswitchKey<u64>,
+    rerand_keyswitch_key: Option<&CudaLweKeyswitchKey<u64>>,
+    radix_lwe_dimension: LweDimension,
     message_modulus: MessageModulus,
     carry_modulus: CarryModulus,
-    ksk_params: CudaLweKeyswitchKeyParamsFFI,
     num_blocks: LweCiphertextCount,
-    mode: RerandMode,
 ) -> u64 {
+    let (rerand_ksk_params, rerand_mode) =
+        rerand_ksk_params_and_mode(rerand_keyswitch_key, radix_lwe_dimension);
+
     let mut mem_ptr: *mut i8 = std::ptr::null_mut();
     let size_tracker = unsafe {
         scratch_cuda_rerand_64_async(
             streams.ffi(),
             std::ptr::addr_of_mut!(mem_ptr),
-            ksk_params,
+            bsk.params_ffi(),
+            keyswitch_key.params_ffi(),
+            rerand_ksk_params,
             u32::try_from(num_blocks.0).unwrap(),
             u32::try_from(message_modulus.0).unwrap(),
             u32::try_from(carry_modulus.0).unwrap(),
             false,
-            mode as u32,
+            rerand_mode as u32,
         )
     };
     unsafe {

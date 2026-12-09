@@ -27,7 +27,7 @@ const NUM_BLOCKS: usize = 32;
 
 /// Checks that every block of `re_randomized` is a re-randomization of the matching one of `input`.
 #[track_caller]
-fn assert_re_randomization_properties<T: AsShortintCiphertextSlice>(
+pub(crate) fn assert_re_randomization_properties<T: AsShortintCiphertextSlice>(
     client_key: &ClientKey,
     input: &T,
     re_randomized: &T,
