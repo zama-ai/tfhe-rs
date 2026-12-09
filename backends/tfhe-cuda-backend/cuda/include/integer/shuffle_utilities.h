@@ -563,8 +563,8 @@ template <typename Torus> struct int_oprf_bitonic_shuffle_buffer {
                                         data_num_blocks, num_values,
                                         allocate_gpu_memory, size_tracker) {
     this->rerand_memory = new int_rerand_mem<Torus>(
-        streams, rerand_params, num_values * key_num_blocks, rerand_mode,
-        allocate_gpu_memory, size_tracker);
+        streams, params, rerand_params, num_values * key_num_blocks,
+        rerand_mode, allocate_gpu_memory, size_tracker);
   }
 
   void release(CudaStreams streams) {

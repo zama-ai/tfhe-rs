@@ -816,7 +816,7 @@ where
             &prf_random_bits_rle_bytes,
         );
 
-        result.re_randomize(*re_randomization_key, rerand_seed, streams)
+        result.re_randomize(*re_randomization_key, target_sks, rerand_seed, streams)
     }
 
     pub(crate) fn bootstrapping_key(&self) -> &CudaBootstrappingKey<u64> {

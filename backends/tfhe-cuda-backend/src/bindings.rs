@@ -2707,7 +2707,9 @@ unsafe extern "C" {
     pub fn scratch_cuda_rerand_64_async(
         streams: CudaStreamsFFI,
         mem_ptr: *mut *mut i8,
+        bsk_params: CudaLweBootstrapKeyParamsFFI,
         ksk_params: CudaLweKeyswitchKeyParamsFFI,
+        rerand_ksk_params: CudaLweKeyswitchKeyParamsFFI,
         lwe_ciphertext_count: u32,
         message_modulus: u32,
         carry_modulus: u32,
@@ -2721,7 +2723,9 @@ unsafe extern "C" {
         lwe_array: *mut ffi::c_void,
         lwe_flattened_encryptions_of_zero_compact_array_in: *const ffi::c_void,
         mem_ptr: *mut i8,
-        ksk: *const *mut ffi::c_void,
+        bsks: *const *mut ffi::c_void,
+        ksks: *const *mut ffi::c_void,
+        rerand_ksks: *const *mut ffi::c_void,
     );
 }
 unsafe extern "C" {

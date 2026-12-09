@@ -18,8 +18,6 @@ use crate::high_level_api::traits::{
     RotateRightAssign,
 };
 #[cfg(feature = "gpu")]
-use crate::integer::gpu::ciphertext::re_randomization::CudaReRandomizationKey as IntegerCudaReRandomizationKey;
-#[cfg(feature = "gpu")]
 use crate::integer::gpu::ciphertext::CudaIntegerRadixCiphertext;
 use crate::{FheBool, FheInt, FheUint};
 use std::borrow::Borrow;
@@ -2783,17 +2781,9 @@ where
                     cuda_key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                 let streams = &cuda_key.streams;
                 let ct = &*self.ciphertext.on_gpu(streams);
-                match rerand_key {
-                    IntegerCudaReRandomizationKey::LegacyDedicatedCPK { .. } => {
-                        Ok(cuda_key.key.key.get_rerand_size_on_gpu(ct, streams))
-                    }
-                    IntegerCudaReRandomizationKey::DerivedCPKWithoutKeySwitch { .. } => {
-                        Ok(cuda_key
-                            .key
-                            .key
-                            .get_rerand_without_ks_size_on_gpu(ct, streams))
-                    }
-                }
+                Ok(cuda_key
+                    .pbs_key()
+                    .get_rerand_size_on_gpu(ct, rerand_key, streams))
             } else {
                 Ok(0)
             }

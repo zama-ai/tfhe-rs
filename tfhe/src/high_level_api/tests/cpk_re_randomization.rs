@@ -3,6 +3,10 @@ use crate::high_level_api::{
     CompactPublicKey, CompressedCiphertextListBuilder, FheBool, FheInt8, FheUint64,
     ReRandomizationContext,
 };
+use crate::integer::block_decomposition::DecomposableInto;
+use crate::integer::ciphertext::test::assert_re_randomization_properties;
+use crate::integer::ciphertext::AsShortintCiphertextSlice;
+use crate::integer::encryption::create_clear_radix_block_iterator;
 use crate::shortint::parameters::v1_5::meta::cpu::V1_5_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_BIG_ZKV2_TUNIFORM_2M128;
 use crate::shortint::parameters::v1_6::meta::cpu::V1_6_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_BIG_ZKV2_TUNIFORM_2M128;
 use crate::shortint::parameters::MetaParameters;
@@ -10,6 +14,24 @@ use crate::{
     set_server_key, ClientKey, CompressedServerKey, ReRandomizationMode, ReRandomizationSupport,
     ServerKey,
 };
+
+/// Checks that every block of `re_randomized` is a re-randomization of the matching one of `input`,
+/// which encrypts `clear`.
+#[track_caller]
+fn assert_radix_re_randomized<T, Clear>(cks: &ClientKey, input: &T, re_randomized: &T, clear: Clear)
+where
+    T: AsShortintCiphertextSlice,
+    Clear: DecomposableInto<u64>,
+{
+    let integer_cks = &cks.key.key;
+    let clears: Vec<u64> = create_clear_radix_block_iterator(
+        clear,
+        integer_cks.parameters().message_modulus(),
+        input.as_ciphertext_slice().len(),
+    )
+    .collect();
+    assert_re_randomization_properties(integer_cks, input, re_randomized, &clears);
+}
 
 fn execute_re_rand_test(cks: &ClientKey, cpk: &CompactPublicKey) {
     let compact_public_encryption_domain_separator = *b"TFHE_Enc";
@@ -55,6 +77,8 @@ fn execute_re_rand_test(cks: &ClientKey, cpk: &CompactPublicKey) {
 
         let mut seed_gen = re_rand_context.finalize();
 
+        let (a_before, b_before) = (a.clone(), b.clone());
+
         match ServerKey::current_server_key_re_randomization_support().unwrap() {
             ReRandomizationSupport::NoSupport => {
                 panic!("This test runs rerand, the current ServerKey does not support it")
@@ -87,6 +111,19 @@ fn execute_re_rand_test(cks: &ClientKey, cpk: &CompactPublicKey) {
 
         assert!(a.re_randomization_metadata().data().is_empty());
         assert!(b.re_randomization_metadata().data().is_empty());
+
+        assert_radix_re_randomized(
+            cks,
+            &a_before.into_raw_parts().0,
+            &a.clone().into_raw_parts().0,
+            clear_a,
+        );
+        assert_radix_re_randomized(
+            cks,
+            &b_before.into_raw_parts().0,
+            &b.clone().into_raw_parts().0,
+            clear_b,
+        );
 
         let c = a + b;
         let dec: u64 = c.decrypt(cks);
@@ -136,6 +173,8 @@ fn execute_re_rand_test(cks: &ClientKey, cpk: &CompactPublicKey) {
 
         let mut seed_gen = re_rand_context.finalize();
 
+        let (a_before, b_before) = (a.clone(), b.clone());
+
         match ServerKey::current_server_key_re_randomization_support().unwrap() {
             ReRandomizationSupport::NoSupport => {
                 panic!("This test runs rerand, the current ServerKey does not support it")
@@ -168,6 +207,19 @@ fn execute_re_rand_test(cks: &ClientKey, cpk: &CompactPublicKey) {
 
         assert!(a.re_randomization_metadata().data().is_empty());
         assert!(b.re_randomization_metadata().data().is_empty());
+
+        assert_radix_re_randomized(
+            cks,
+            &a_before.into_raw_parts().0,
+            &a.clone().into_raw_parts().0,
+            clear_a,
+        );
+        assert_radix_re_randomized(
+            cks,
+            &b_before.into_raw_parts().0,
+            &b.clone().into_raw_parts().0,
+            clear_b,
+        );
 
         let c = a + b;
         let dec: i8 = c.decrypt(cks);
@@ -216,6 +268,8 @@ fn execute_re_rand_test(cks: &ClientKey, cpk: &CompactPublicKey) {
 
                 let mut seed_gen = re_rand_context.finalize();
 
+                let (a_before, b_before) = (a.clone(), b.clone());
+
                 match ServerKey::current_server_key_re_randomization_support().unwrap() {
                     ReRandomizationSupport::NoSupport => {
                         panic!("This test runs rerand, the current ServerKey does not support it")
@@ -248,6 +302,19 @@ fn execute_re_rand_test(cks: &ClientKey, cpk: &CompactPublicKey) {
 
                 assert!(a.re_randomization_metadata().data().is_empty());
                 assert!(b.re_randomization_metadata().data().is_empty());
+
+                crate::shortint::ciphertext::test::assert_re_randomization_properties(
+                    &cks.key.key.key,
+                    &a_before.into_raw_parts(),
+                    &a.clone().into_raw_parts(),
+                    u64::from(clear_a),
+                );
+                crate::shortint::ciphertext::test::assert_re_randomization_properties(
+                    &cks.key.key.key,
+                    &b_before.into_raw_parts(),
+                    &b.clone().into_raw_parts(),
+                    u64::from(clear_b),
+                );
 
                 let c = a & b;
                 let dec: bool = c.decrypt(cks);

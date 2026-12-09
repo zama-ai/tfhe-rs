@@ -11,13 +11,12 @@ use crate::integer::gpu::ciphertext::{
 use crate::integer::gpu::key_switching_key::CudaKeySwitchingKeyMaterial;
 use crate::integer::gpu::server_key::CudaDynamicKeyswitchingKey;
 use crate::integer::gpu::{
-    cuda_backend_get_rerand_size_on_gpu, cuda_backend_rerand_assign,
-    cuda_backend_rerand_without_keyswitch_assign, CudaServerKey, RerandMode,
+    cuda_backend_get_rerand_size_on_gpu, cuda_backend_rerand_assign, CudaServerKey,
 };
 use crate::integer::CompactPublicKey;
-use crate::shortint::ciphertext::NoiseLevel;
+use crate::shortint::ciphertext::{MaxDegree, NoiseLevel};
+use crate::shortint::parameters::AtomicPatternKind;
 use crate::shortint::PBSOrder;
-use tfhe_cuda_backend::bindings::CudaLweKeyswitchKeyParamsFFI;
 
 #[derive(Clone, Copy)]
 pub enum CudaReRandomizationKey<'key> {
@@ -86,44 +85,60 @@ impl<'key> CudaReRandomizationKey<'key> {
 }
 
 impl CudaUnsignedRadixCiphertext {
+    /// Re-randomizes the blocks, then bootstraps them with `sks` without changing the values they
+    /// encrypt nor their degrees.
     pub fn re_randomize(
         &mut self,
         re_randomization_key: CudaReRandomizationKey<'_>,
+        sks: &CudaServerKey,
         seed: ReRandomizationSeed,
         streams: &CudaStreams,
     ) -> crate::Result<()> {
         self.ciphertext
-            .re_randomize(re_randomization_key, seed, streams)
+            .re_randomize(re_randomization_key, sks, seed, streams)
     }
 }
 
 impl CudaSignedRadixCiphertext {
+    /// Re-randomizes the blocks, then bootstraps them with `sks` without changing the values they
+    /// encrypt nor their degrees.
     pub fn re_randomize(
         &mut self,
         re_randomization_key: CudaReRandomizationKey<'_>,
+        sks: &CudaServerKey,
         seed: ReRandomizationSeed,
         streams: &CudaStreams,
     ) -> crate::Result<()> {
         self.ciphertext
-            .re_randomize(re_randomization_key, seed, streams)
+            .re_randomize(re_randomization_key, sks, seed, streams)
     }
 }
 
 impl CudaBooleanBlock {
+    /// Re-randomizes the block, then bootstraps it with `sks` without changing the value it
+    /// encrypts nor its degree.
     pub fn re_randomize(
         &mut self,
         re_randomization_key: CudaReRandomizationKey<'_>,
+        sks: &CudaServerKey,
         seed: ReRandomizationSeed,
         streams: &CudaStreams,
     ) -> crate::Result<()> {
-        self.0.re_randomize(re_randomization_key, seed, streams)
+        self.0
+            .re_randomize(re_randomization_key, sks, seed, streams)
     }
 }
 
 impl CudaRadixCiphertext {
+    /// Re-randomizes the blocks, then bootstraps them with `sks` and an identity lookup table:
+    /// the outputs have the noise of a bootstrap output and keep the degrees of the inputs.
+    ///
+    /// If one of the blocks cannot be re-randomized with the provided keys, an error is returned
+    /// and no block is modified.
     pub fn re_randomize(
         &mut self,
         re_randomization_key: CudaReRandomizationKey<'_>,
+        sks: &CudaServerKey,
         seed: ReRandomizationSeed,
         streams: &CudaStreams,
     ) -> crate::Result<()> {
@@ -134,19 +149,142 @@ impl CudaRadixCiphertext {
             } => self.re_randomize_ciphertexts_with_keyswitch(
                 compact_public_key,
                 key_switching_key_material,
+                sks,
                 seed,
                 streams,
             ),
             CudaReRandomizationKey::DerivedCPKWithoutKeySwitch {
                 cpk: compact_public_key,
-            } => self.re_randomize_ciphertexts_without_keyswitch(compact_public_key, seed, streams),
+            } => self.re_randomize_ciphertexts_without_keyswitch(
+                compact_public_key,
+                sks,
+                seed,
+                streams,
+            ),
         }
+    }
+
+    /// Checks that the blocks can be re-randomized then bootstrapped by `sks` without changing
+    /// the values they encrypt.
+    fn check_can_be_re_randomized(&self, sks: &CudaServerKey) -> crate::Result<()> {
+        let CudaDynamicKeyswitchingKey::Standard(_) = &sks.key_switching_key else {
+            return Err(crate::error!(
+                "Tried to re-randomize with a CudaServerKey whose atomic pattern is not \
+                supported on GPU, only the standard atomic pattern is supported.",
+            ));
+        };
+        // The GPU lookup table application always keyswitches before bootstrapping
+        if sks.pbs_order != PBSOrder::KeyswitchBootstrap {
+            return Err(crate::error!(
+                "Tried to re-randomize with a CudaServerKey with unsupported PBSOrder. \
+                Required PBSOrder::KeyswitchBootstrap.",
+            ));
+        }
+        let sks_atomic_pattern = AtomicPatternKind::Standard(PBSOrder::KeyswitchBootstrap);
+        // The identity lookup table returns any value up to the max degree, a higher degree means
+        // the value overflows in the padding bit
+        let sks_max_degree =
+            MaxDegree::from_msg_carry_modulus(sks.message_modulus, sks.carry_modulus);
+
+        if self.d_blocks.lwe_dimension() != sks.bootstrapping_key.output_lwe_dimension() {
+            return Err(crate::error!(
+                "Mismatched LweSize between Ciphertext being re-randomized and provided \
+                CudaServerKey.",
+            ));
+        }
+
+        if self.d_blocks.ciphertext_modulus() != sks.ciphertext_modulus {
+            return Err(crate::error!(
+                "Mismatched CiphertextModulus between Ciphertext being re-randomized \
+                and provided CudaServerKey.",
+            ));
+        }
+
+        if let Some(msg) = self.info.blocks.iter().find_map(|ct| {
+            if ct.noise_level > NoiseLevel::NOMINAL {
+                Some("Tried to re-randomize a Ciphertext with non-nominal NoiseLevel.")
+            } else if ct.atomic_pattern != sks_atomic_pattern {
+                Some(
+                    "Mismatched AtomicPatternKind between Ciphertext being re-randomized \
+                    and provided CudaServerKey.",
+                )
+            } else if ct.message_modulus != sks.message_modulus
+                || ct.carry_modulus != sks.carry_modulus
+            {
+                // The identity lookup table is built for the encoding of the server key
+                Some(
+                    "Mismatched MessageModulus or CarryModulus between Ciphertext being \
+                    re-randomized and provided CudaServerKey.",
+                )
+            } else if sks_max_degree.validate(ct.degree).is_err() {
+                Some(
+                    "Tried to re-randomize a Ciphertext whose Degree exceeds \
+                    the MaxDegree of the provided CudaServerKey.",
+                )
+            } else {
+                None
+            }
+        }) {
+            return Err(crate::error!("{}", msg));
+        }
+
+        Ok(())
+    }
+
+    /// Adds the encryptions of zero of `compact_public_key`, keyswitched by
+    /// `rerand_keyswitch_key` when it is given, then bootstraps the blocks with `sks`. The
+    /// degrees of the blocks are kept: the identity does not change the encrypted values, and
+    /// they are tighter than the degree of the lookup table, which is the max degree.
+    fn re_randomize_unchecked(
+        &mut self,
+        compact_public_key: &CompactPublicKey,
+        rerand_keyswitch_key: Option<&CudaLweKeyswitchKey<u64>>,
+        sks: &CudaServerKey,
+        seed: ReRandomizationSeed,
+        streams: &CudaStreams,
+    ) {
+        let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &sks.key_switching_key else {
+            panic!("Only the standard atomic pattern is supported on GPU")
+        };
+
+        let lwe_ciphertext_count = self.d_blocks.lwe_ciphertext_count();
+
+        let encryption_of_zero = compact_public_key
+            .key
+            .prepare_cpk_zero_for_rerand(seed, lwe_ciphertext_count);
+
+        let d_zero_lwes = CudaLweCompactCiphertextList::from_lwe_compact_ciphertext_list(
+            &encryption_of_zero,
+            streams,
+        );
+
+        // SAFETY: we have exclusive mutable access to `d_blocks` via `&mut self`,
+        // `d_zero_lwes` and the keys remain valid for the kernel duration,
+        // and the function synchronizes before returning.
+        unsafe {
+            cuda_backend_rerand_assign(
+                streams,
+                &mut self.d_blocks,
+                &d_zero_lwes,
+                rerand_keyswitch_key,
+                &sks.bootstrapping_key,
+                computing_ks_key,
+                sks.message_modulus,
+                sks.carry_modulus,
+                u32::try_from(lwe_ciphertext_count.0).unwrap(),
+            );
+        }
+
+        self.info.blocks.iter_mut().for_each(|ct| {
+            ct.noise_level = NoiseLevel::NOMINAL;
+        });
     }
 
     fn re_randomize_ciphertexts_with_keyswitch(
         &mut self,
         compact_public_key: &CompactPublicKey,
         key_switching_key_material: &CudaKeySwitchingKeyMaterial,
+        sks: &CudaServerKey,
         seed: ReRandomizationSeed,
         streams: &CudaStreams,
     ) -> crate::Result<()> {
@@ -166,8 +304,6 @@ impl CudaRadixCiphertext {
                     "Mismatched LweSize between Ciphertext being re-randomized and provided \
                 KeySwitchingKeyMaterialView.",
                 )
-            } else if ct.noise_level > NoiseLevel::NOMINAL {
-                Some("Tried to re-randomize a Ciphertext with non-nominal NoiseLevel.")
             } else {
                 None
             }
@@ -204,39 +340,15 @@ impl CudaRadixCiphertext {
             ));
         }
 
-        let lwe_ciphertext_count = self.d_blocks.lwe_ciphertext_count();
+        self.check_can_be_re_randomized(sks)?;
 
-        let encryption_of_zero = compact_public_key
-            .key
-            .prepare_cpk_zero_for_rerand(seed, lwe_ciphertext_count);
-
-        let d_zero_lwes = CudaLweCompactCiphertextList::from_lwe_compact_ciphertext_list(
-            &encryption_of_zero,
+        self.re_randomize_unchecked(
+            compact_public_key,
+            Some(&key_switching_key_material.lwe_keyswitch_key),
+            sks,
+            seed,
             streams,
         );
-
-        let first_info = self.info.blocks.first().unwrap();
-        let message_modulus = first_info.message_modulus;
-        let carry_modulus = first_info.carry_modulus;
-
-        // SAFETY: we have exclusive mutable access to `d_blocks` via `&mut self`,
-        // `d_zero_lwes` and `keyswitch_key` remain valid for the kernel duration,
-        // and the function synchronizes before returning.
-        unsafe {
-            cuda_backend_rerand_assign(
-                streams,
-                &mut self.d_blocks,
-                &d_zero_lwes,
-                &key_switching_key_material.lwe_keyswitch_key,
-                message_modulus,
-                carry_modulus,
-                u32::try_from(lwe_ciphertext_count.0).unwrap(),
-            );
-        }
-
-        self.info.blocks.iter_mut().for_each(|ct| {
-            ct.noise_level = NoiseLevel::NOMINAL;
-        });
 
         Ok(())
     }
@@ -244,6 +356,7 @@ impl CudaRadixCiphertext {
     fn re_randomize_ciphertexts_without_keyswitch(
         &mut self,
         compact_public_key: &CompactPublicKey,
+        sks: &CudaServerKey,
         seed: ReRandomizationSeed,
         streams: &CudaStreams,
     ) -> crate::Result<()> {
@@ -256,96 +369,41 @@ impl CudaRadixCiphertext {
             return Err(crate::error!("{}", err));
         }
 
-        if let Some(msg) = self.info.blocks.iter().find_map(|ct| {
-            if ct.noise_level > NoiseLevel::NOMINAL {
-                Some("Tried to re-randomize a Ciphertext with non-nominal NoiseLevel.")
-            } else {
-                None
-            }
-        }) {
-            return Err(crate::error!("{}", msg));
-        }
+        self.check_can_be_re_randomized(sks)?;
 
-        let lwe_ciphertext_count = self.d_blocks.lwe_ciphertext_count();
-        let encryption_of_zero = compact_public_key
-            .key
-            .prepare_cpk_zero_for_rerand(seed, lwe_ciphertext_count);
-
-        let d_zero_lwes = CudaLweCompactCiphertextList::from_lwe_compact_ciphertext_list(
-            &encryption_of_zero,
-            streams,
-        );
-
-        let first_info = self.info.blocks.first().unwrap();
-        let message_modulus = first_info.message_modulus;
-        let carry_modulus = first_info.carry_modulus;
-
-        // SAFETY: we have exclusive mutable access to `d_blocks` via `&mut self`,
-        // `d_zero_lwes` remains valid for the kernel duration, and the function
-        // synchronizes before returning.
-        unsafe {
-            cuda_backend_rerand_without_keyswitch_assign(
-                streams,
-                &mut self.d_blocks,
-                &d_zero_lwes,
-                message_modulus,
-                carry_modulus,
-                u32::try_from(lwe_ciphertext_count.0).unwrap(),
-            );
-        }
-
-        self.info.blocks.iter_mut().for_each(|ct| {
-            ct.noise_level = NoiseLevel::NOMINAL;
-        });
+        self.re_randomize_unchecked(compact_public_key, None, sks, seed, streams);
 
         Ok(())
     }
 }
 
 impl CudaServerKey {
-    pub fn get_rerand_without_ks_size_on_gpu<T: CudaIntegerRadixCiphertext>(
-        &self,
-        ct: &T,
-        streams: &CudaStreams,
-    ) -> u64 {
-        let num_blocks = ct.as_ref().d_blocks.lwe_ciphertext_count();
-        let output_lwe_dim =
-            u32::try_from(self.bootstrapping_key.output_lwe_dimension().0).unwrap();
-
-        let ksk_params = CudaLweKeyswitchKeyParamsFFI {
-            input_lwe_dimension: output_lwe_dim,
-            output_lwe_dimension: 0,
-            level_count: 0,
-            base_log: 0,
-        };
-
-        cuda_backend_get_rerand_size_on_gpu(
-            streams,
-            self.message_modulus,
-            self.carry_modulus,
-            ksk_params,
-            num_blocks,
-            RerandMode::WithoutKs,
-        )
-    }
+    /// GPU memory used by [`CudaRadixCiphertext::re_randomize`] on `ct` with
+    /// `re_randomization_key` and this key, in bytes.
     pub fn get_rerand_size_on_gpu<T: CudaIntegerRadixCiphertext>(
         &self,
         ct: &T,
+        re_randomization_key: CudaReRandomizationKey<'_>,
         streams: &CudaStreams,
     ) -> u64 {
-        let num_blocks = ct.as_ref().d_blocks.lwe_ciphertext_count();
-
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
+        let rerand_keyswitch_key = match re_randomization_key {
+            CudaReRandomizationKey::LegacyDedicatedCPK { ksk, .. } => Some(&ksk.lwe_keyswitch_key),
+            CudaReRandomizationKey::DerivedCPKWithoutKeySwitch { .. } => None,
+        };
+        let d_blocks = &ct.as_ref().d_blocks;
 
         cuda_backend_get_rerand_size_on_gpu(
             streams,
+            &self.bootstrapping_key,
+            computing_ks_key,
+            rerand_keyswitch_key,
+            d_blocks.lwe_dimension(),
             self.message_modulus,
             self.carry_modulus,
-            computing_ks_key.params_ffi(),
-            num_blocks,
-            RerandMode::WithKs,
+            d_blocks.lwe_ciphertext_count(),
         )
     }
 }
