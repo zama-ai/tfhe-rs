@@ -170,20 +170,18 @@ fn msm_large_n<T: MsmTestGroup>() {
     let gen = T::Group::GENERATOR.normalize();
     let gen_cuda = T::to_cuda(&gen);
 
-    // Probe CUDA availability with a trivial MSM before the sweep
+    // Run a trivial MSM before the sweep. A GPU test must fail, not pass, when the MSM fails.
     {
         let probe_points = vec![gen_cuda];
         let probe_scalars = vec![CudaScalar::from_u64(1)];
         // SAFETY: gpu_index 0 is assumed valid on any CUDA-capable machine
         let probe_stream = unsafe { cuda_create_stream_ffi(0) };
-        if T::msm(&probe_points, &probe_scalars, probe_stream, 0).is_err() {
-            // SAFETY: stream was created above and is not used after this point
-            unsafe { cuda_destroy_stream(probe_stream, 0) };
-            eprintln!("CUDA not available - Skipping test");
-            return;
-        }
+        let probe_result = T::msm(&probe_points, &probe_scalars, probe_stream, 0);
         // SAFETY: stream was created above and is not used after this point
         unsafe { cuda_destroy_stream(probe_stream, 0) };
+        if let Err(e) = probe_result {
+            panic!("{} probe MSM failed: {e}", T::LABEL);
+        }
     }
 
     // Sweep N from 1..=MAX_N: points = [G; N], scalars = [1..=N].

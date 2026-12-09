@@ -1382,6 +1382,83 @@ mod zk_pok_tests {
         }
     }
 
+    /// The kind of each item of a list, and the value that an expansion must give for each item
+    type Labelling = (Vec<DataKind>, Vec<u128>);
+
+    impl DataKind {
+        /// Two messages, each to encrypt in `num_blocks_per_msg` blocks, and two labellings of
+        /// these blocks: every block as a boolean, and a random mix of booleans and unsigned
+        /// integers. Each labelling comes with the value that an expansion must give for each of
+        /// its items. A boolean gives 1 if the message of its block is not 0, else 0. An unsigned
+        /// integer gives the value of the messages of its blocks.
+        pub(crate) fn boolean_relabellings(
+            num_blocks_per_msg: usize,
+            message_modulus: crate::shortint::MessageModulus,
+        ) -> ([u64; 2], [Labelling; 2]) {
+            // With 2 bits of message and 2 bits of carry, each group of 4 bits is the message of
+            // one packed LWE ciphertext (two blocks of 2 bits), so this value holds the 16 values
+            // of a packed LWE ciphertext
+            const ALL_PACKED_VALUES: u64 = 0xFEDC_BA98_7654_3210;
+
+            let msgs = [ALL_PACKED_VALUES, random::<u64>()];
+            let bits_per_block = message_modulus.0.ilog2() as usize;
+            let block_messages = msgs
+                .iter()
+                .flat_map(|msg| {
+                    (0..num_blocks_per_msg).map(move |block_idx| {
+                        (msg >> (block_idx * bits_per_block)) % message_modulus.0
+                    })
+                })
+                .collect::<Vec<_>>();
+
+            let mut randomly_labelled_infos = Vec::new();
+            let mut curr_block_count = 0;
+            for _ in 0..block_messages.len() {
+                if random::<bool>() {
+                    if let Some(count) = NonZeroUsize::new(curr_block_count) {
+                        randomly_labelled_infos.push(Self::Unsigned(count));
+                        curr_block_count = 0;
+                    }
+                    randomly_labelled_infos.push(Self::Boolean);
+                } else {
+                    curr_block_count += 1;
+                }
+            }
+            if let Some(count) = NonZeroUsize::new(curr_block_count) {
+                randomly_labelled_infos.push(Self::Unsigned(count));
+            }
+
+            let labellings = [
+                vec![Self::Boolean; block_messages.len()],
+                randomly_labelled_infos,
+            ]
+            .map(|infos| {
+                assert_eq!(
+                    Self::total_block_count(&infos, message_modulus).unwrap(),
+                    block_messages.len()
+                );
+                let mut remaining_messages = block_messages.as_slice();
+                let expected_values = infos
+                    .iter()
+                    .map(|kind| {
+                        let num_blocks = kind.num_blocks(message_modulus).unwrap();
+                        let (item_messages, rest) = remaining_messages.split_at(num_blocks);
+                        remaining_messages = rest;
+                        match kind {
+                            Self::Boolean => u128::from(item_messages[0] != 0),
+                            _ => item_messages.iter().rev().fold(0u128, |acc, message| {
+                                (acc << bits_per_block) | u128::from(*message)
+                            }),
+                        }
+                    })
+                    .collect();
+                (infos, expected_values)
+            });
+
+            (msgs, labellings)
+        }
+    }
+
     use super::{DataKind, ProvenCompactCiphertextList};
     use crate::conformance::{ListSizeConstraint, ParameterSetConformant};
     use crate::core_crypto::prelude::LweCiphertextCount;
@@ -1406,6 +1483,7 @@ mod zk_pok_tests {
     use crate::zk::{CompactPkeCrs, ZkComputeLoad, ZkVerificationOutcome};
     use crate::CompactCiphertextListConformanceParams;
     use rand::random;
+    use std::num::NonZeroUsize;
 
     /// A proven list without any inner list holds no ciphertext, expanding it must be an error even
     /// if its metadata describes items
@@ -2003,10 +2081,11 @@ mod zk_pok_tests {
         }
     }
 
+    /// A proven list can give the boolean kind to any of its blocks. For each block labelled
+    /// boolean the expansion gives 1 if the message of the block is not 0, else 0. The blocks of
+    /// the integers keep their messages.
     #[test]
     fn test_malicious_boolean_proven_lists() {
-        use super::DataKind;
-
         let pke_params = PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
         let ksk_params = PARAM_KEYSWITCH_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
         let fhe_params = PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
@@ -2028,96 +2107,64 @@ mod zk_pok_tests {
         let ksk = KeySwitchingKey::new((&compact_private_key, None), (&cks, &sk), ksk_params);
         let pk = CompactPublicKey::new(&compact_private_key);
 
-        let msgs = (0..2).map(|_| random::<u64>()).collect::<Vec<_>>();
+        let (msgs, labellings) =
+            DataKind::boolean_relabellings(encryption_num_blocks, pke_params.message_modulus);
+        println!("msgs: {msgs:x?}");
 
         let proven_ct = CompactCiphertextList::builder(&pk)
             .extend_with_num_blocks(msgs.iter().copied(), encryption_num_blocks)
             .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
             .unwrap();
 
-        let infos_block_count = {
-            let mut infos_block_count = 0;
-            let proven_ct_len = proven_ct.len();
-            for idx in 0..proven_ct_len {
-                infos_block_count += proven_ct
-                    .get_kind_of(idx)
-                    .unwrap()
-                    .num_blocks(pke_params.message_modulus)
-                    .unwrap();
-            }
+        for (new_infos, expected_values) in labellings {
+            println!("infos: {new_infos:?}");
+            assert_eq!(
+                DataKind::total_block_count(&new_infos, pke_params.message_modulus).unwrap(),
+                DataKind::total_block_count(&proven_ct.info, pke_params.message_modulus).unwrap()
+            );
 
-            infos_block_count
-        };
+            let mut proven_ct = proven_ct.clone();
+            *proven_ct.infos_mut() = new_infos.clone();
 
-        let mut new_infos = Vec::new();
+            let expansion_mode =
+                IntegerCompactCiphertextListExpansionMode::CastAndUnpackIfNecessary(ksk.as_view());
+            let expanders = [
+                proven_ct
+                    .verify_and_expand(&crs, &pk, metadata, expansion_mode)
+                    .unwrap(),
+                proven_ct
+                    .expand_without_verification(expansion_mode)
+                    .unwrap(),
+            ];
 
-        let mut curr_block_count = 0;
-        for _ in 0..infos_block_count {
-            let map_to_fake_boolean = random::<u8>() % 2 == 1;
-            if map_to_fake_boolean {
-                if curr_block_count != 0 {
-                    new_infos.push(DataKind::Unsigned(curr_block_count.try_into().unwrap()));
-                    curr_block_count = 0;
+            for expander in &expanders {
+                for (idx, (kind, expected)) in new_infos.iter().zip(&expected_values).enumerate() {
+                    if *kind == DataKind::Boolean {
+                        let expanded = expander.get::<BooleanBlock>(idx).unwrap().unwrap();
+                        // Check that sanitization is applied even if the original data was not
+                        // supposed to be boolean: the carry must be empty too, so this reads
+                        // message and carry
+                        let decrypted = u128::from(cks.key.decrypt_message_and_carry(&expanded.0));
+                        assert_eq!(decrypted, *expected, "boolean {idx}");
+                        assert_eq!(expanded.0.degree, Degree::new(1), "boolean {idx}");
+                    } else {
+                        let expanded = expander.get::<RadixCiphertext>(idx).unwrap().unwrap();
+                        assert_eq!(
+                            cks.decrypt_radix::<u128>(&expanded),
+                            *expected,
+                            "integer {idx}"
+                        );
+                        let max_degree = Degree::new(pke_params.message_modulus.0 - 1);
+                        assert!(
+                            expanded
+                                .blocks
+                                .iter()
+                                .all(|block| block.degree == max_degree),
+                            "integer {idx}"
+                        );
+                    }
                 }
-                new_infos.push(DataKind::Boolean);
-            } else {
-                curr_block_count += 1;
             }
-        }
-        if curr_block_count != 0 {
-            new_infos.push(DataKind::Unsigned(curr_block_count.try_into().unwrap()));
-        }
-
-        assert_eq!(
-            DataKind::total_block_count(&new_infos, pke_params.message_modulus).unwrap(),
-            infos_block_count
-        );
-
-        let boolean_block_idx = new_infos
-            .iter()
-            .enumerate()
-            .filter(|(_, kind)| matches!(kind, DataKind::Boolean))
-            .map(|(index, _)| index)
-            .collect::<Vec<_>>();
-
-        let proven_ct = {
-            let mut proven_ct = proven_ct;
-            *proven_ct.infos_mut() = new_infos;
-            proven_ct
-        };
-
-        let expander = proven_ct
-            .verify_and_expand(
-                &crs,
-                &pk,
-                metadata,
-                IntegerCompactCiphertextListExpansionMode::CastAndUnpackIfNecessary(ksk.as_view()),
-            )
-            .unwrap();
-
-        for idx in boolean_block_idx.iter().copied() {
-            let expanded = expander.get::<BooleanBlock>(idx).unwrap().unwrap();
-            let decrypted = cks.key.decrypt_message_and_carry(&expanded.0);
-            // check sanitization is applied even if the original data was not supposed to be
-            // boolean
-            assert!(decrypted < 2);
-        }
-
-        let unverified_expander = proven_ct
-            .expand_without_verification(
-                IntegerCompactCiphertextListExpansionMode::CastAndUnpackIfNecessary(ksk.as_view()),
-            )
-            .unwrap();
-
-        for idx in boolean_block_idx.iter().copied() {
-            let expanded = unverified_expander
-                .get::<BooleanBlock>(idx)
-                .unwrap()
-                .unwrap();
-            let decrypted = cks.key.decrypt_message_and_carry(&expanded.0);
-            // check sanitization is applied even if the original data was not supposed to be
-            // boolean
-            assert!(decrypted < 2);
         }
     }
 }
