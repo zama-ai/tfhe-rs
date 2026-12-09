@@ -33,14 +33,14 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    NormalityCheck, TestJsonRecorder, TestKind,
+    Layer, NormalityCheck, TestJsonRecorder, TestKind, TestedAtomicPattern,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     mean_and_variance_check, noise_check, post_squashing_and_packing_noise_check,
     DecryptionAndNoiseResult, NoiseSample,
 };
 use crate::shortint::{PaddingBit, ShortintEncoding};
-use crate::{this_function_name, GpuIndex};
+use crate::GpuIndex;
 use rayon::prelude::*;
 
 /// Test function to verify that the noise checking tools match the actual atomic patterns
@@ -49,11 +49,11 @@ fn sanity_check_encrypt_dp_ks_standard_pbs128_packing_ks_gpu(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedAtomicPattern::EncryptDpKsStandardPbs128PackingKs,
         TestKind::Sanity,
     );
     let (atomic_params, noise_squashing_params, noise_squashing_compression_params) = {
@@ -214,11 +214,11 @@ fn sanity_check_encrypt_dp_ks_standard_pbs128_gpu(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedAtomicPattern::EncryptDpKsStandardPbs128,
         TestKind::Sanity,
     );
     let (params, noise_squashing_params) = {
@@ -753,11 +753,11 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_noise_gpu(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedAtomicPattern::EncryptDpKsStandardPbs128PackingKs,
         TestKind::Noise,
     );
     let (atomic_params, noise_squashing_params, noise_squashing_compression_params) = {

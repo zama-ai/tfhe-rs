@@ -14,7 +14,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    NormalityCheck, TestJsonRecorder, TestKind,
+    Layer, NormalityCheck, TestJsonRecorder, TestKind, TestedAtomicPattern,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     mean_and_variance_check, noise_check, post_squashing_noise_check, DecryptionAndNoiseResult,
@@ -22,7 +22,6 @@ use crate::shortint::server_key::tests::noise_distribution::utils::{
 };
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
-use crate::this_function_name;
 use rayon::prelude::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -187,11 +186,11 @@ fn encrypt_dp_ks_pbs128_noise_helper(
 }
 
 fn noise_check_encrypt_dp_ks_pbs128_noise(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::HighLevelApi,
+        TestedAtomicPattern::EncryptDpKsPbs128,
         TestKind::Noise,
     );
 

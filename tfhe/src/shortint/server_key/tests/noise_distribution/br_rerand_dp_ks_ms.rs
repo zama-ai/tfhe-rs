@@ -41,12 +41,11 @@ use crate::shortint::parameters::{
 use crate::shortint::public_key::compact::{CompactPrivateKey, CompactPublicKey};
 use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulation::NoiseSimulationModulus;
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonRecorder, TestKind,
+    Layer, TestJsonRecorder, TestKind, TestedAtomicPattern,
 };
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
 use crate::shortint::{Ciphertext, PaddingBit};
-use crate::this_function_name;
 use rayon::prelude::*;
 
 /// Scalar of the dot product of the br_rerand_dp_ks_ms atomic pattern.
@@ -532,11 +531,11 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedAtomicPattern::EncryptBrRerandDpKsMs,
         TestKind::Noise,
     );
     let (compute_params, re_rand_parameters, compression_params) = {
@@ -781,11 +780,11 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedAtomicPattern::EncryptBrRerandDpKsMs,
         TestKind::Pfail,
     );
     let (compute_params, re_rand_parameters, compression_params) = {
@@ -911,11 +910,11 @@ create_parameterized_stringified_test!(noise_check_encrypt_br_rerand_dp_ks_ms_pf
 });
 
 fn sanity_check_encrypt_br_rerand_dp_ks_ms_pbs(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedAtomicPattern::EncryptBrRerandDpKsMsPbs,
         TestKind::Sanity,
     );
     let (compute_params, re_rand_parameters, compression_params) = {

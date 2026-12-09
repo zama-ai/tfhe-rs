@@ -17,7 +17,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     NoiseSimulationLweKeyswitchKey, NoiseSimulationModulus, NoiseSimulationModulusSwitchConfig,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonRecorder, TestKind,
+    Layer, TestJsonRecorder, TestKind, TestedAtomicPattern,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     mean_and_variance_check, noise_check, normality_check, pfail_check, update_ap_params_for_pfail,
@@ -28,7 +28,6 @@ use crate::shortint::server_key::tests::noise_distribution::{
 };
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
-use crate::this_function_name;
 use rayon::prelude::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -310,11 +309,11 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::HighLevelApi,
+        TestedAtomicPattern::EncryptBrRerandDpKsMs,
         TestKind::Noise,
     );
     let (compute_params, re_rand_parameters) = {
@@ -530,11 +529,11 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::HighLevelApi,
+        TestedAtomicPattern::EncryptBrRerandDpKsMs,
         TestKind::Pfail,
     );
     let (compute_params, re_rand_parameters) = {

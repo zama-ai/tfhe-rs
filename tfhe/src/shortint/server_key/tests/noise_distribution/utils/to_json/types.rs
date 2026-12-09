@@ -9,6 +9,14 @@ fn as_string<T: Display, S: Serializer>(value: &T, serializer: S) -> Result<S::O
     serializer.collect_str(value)
 }
 
+/// The string a unit enum variant is written as, so that names built from it match the JSON.
+pub(super) fn serialized_str<T: Serialize>(value: T) -> String {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .expect("unit enum variants are written as strings")
+}
+
 #[derive(Serialize, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 pub enum TestKind {
@@ -23,6 +31,56 @@ pub enum Backend {
     Cpu,
     #[cfg(feature = "gpu")]
     Gpu,
+}
+
+/// Layer of the code that runs the checked operations.
+#[derive(Serialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum Layer {
+    Shortint,
+    #[cfg(feature = "gpu")]
+    Integer,
+    #[cfg(all(feature = "integer", feature = "experimental"))]
+    HighLevelApi,
+}
+
+/// Atomic pattern (chain of operations) checked by a test. The CPU and GPU tests of an atomic
+/// pattern share a variant, so that their results can be compared. The written name is part of
+/// the test identity in the database: renaming a variant renames its tests.
+#[derive(Serialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum TestedAtomicPattern {
+    EncryptDpKsPbs,
+    EncryptDpKsMs,
+    EncryptBrDpKsPbs,
+    EncryptBrDpKsMs,
+    EncryptBrDpPackingKsMs,
+    EncryptBrRerandDpKsMs,
+    EncryptBrRerandDpKsMsPbs,
+    EncryptCpkRerandKsAnyMs,
+    EncryptCpkRerandKsAnyMsPbs,
+    EncryptCpkRerandKsAnyMsWorstCase,
+    EncryptDpKsStandardPbs128PackingKs,
+    #[cfg(feature = "gpu")]
+    EncryptCpkKsMs,
+    #[cfg(feature = "gpu")]
+    EncryptCpkKsMsPbs,
+    #[cfg(feature = "gpu")]
+    EncryptDpKsStandardPbs128,
+    #[cfg(all(feature = "integer", feature = "experimental"))]
+    EncryptCpkKsDpKsMs,
+    #[cfg(all(feature = "integer", feature = "experimental"))]
+    EncryptDpKsPbs128,
+}
+
+/// Name of a test in the results: `<kind>_check_<atomic_pattern>`. The kind is part of it
+/// because the sanity, noise and pfail tests of an atomic pattern are distinct tests.
+pub(super) fn test_name(kind: TestKind, atomic_pattern: TestedAtomicPattern) -> String {
+    format!(
+        "{}_check_{}",
+        serialized_str(kind),
+        serialized_str(atomic_pattern)
+    )
 }
 
 #[derive(Serialize)]
@@ -242,7 +300,7 @@ impl From<PfailTestResultJson> for TestResult {
 pub struct TestJsonOutput<P> {
     pub(super) name: String,
     pub(super) kind: TestKind,
-    pub(super) layer: String,
+    pub(super) layer: Layer,
     pub(super) backend: Backend,
     pub(super) param_name: String,
     pub(super) pass: bool,

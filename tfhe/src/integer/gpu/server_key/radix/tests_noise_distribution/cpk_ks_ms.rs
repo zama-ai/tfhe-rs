@@ -15,10 +15,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     DynLwe, NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey,
     NoiseSimulationModulusSwitchConfig,
 };
-use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonRecorder, TestKind,
-};
-use crate::this_function_name;
+use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{Layer, TestJsonRecorder, TestKind, TestedAtomicPattern};
 use crate::integer::gpu::server_key::radix::LweCiphertextList;
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     mean_and_variance_check, noise_check, normality_check, pfail_check,
@@ -277,11 +274,11 @@ fn cpk_ks_any_ms_pfail_helper_gpu(
 }
 
 fn noise_check_encrypt_cpk_ks_ms_noise_gpu(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedAtomicPattern::EncryptCpkKsMs,
         TestKind::Noise,
     );
     let (params, cpk_params, ksk_ds_params) = {
@@ -448,11 +445,11 @@ create_gpu_parameterized_stringified_test!(noise_check_encrypt_cpk_ks_ms_noise_g
 });
 
 fn noise_check_encrypt_cpk_ks_ms_pfail_gpu(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedAtomicPattern::EncryptCpkKsMs,
         TestKind::Pfail,
     );
     let (params, cpk_params, ksk_ds_params) = {
@@ -567,11 +564,11 @@ create_gpu_parameterized_stringified_test!(noise_check_encrypt_cpk_ks_ms_pfail_g
 });
 
 fn sanity_check_encrypt_cpk_ks_ms_pbs_gpu(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedAtomicPattern::EncryptCpkKsMsPbs,
         TestKind::Sanity,
     );
     let (params, cpk_params, ksk_ds_params) = {

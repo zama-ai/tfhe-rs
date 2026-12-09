@@ -13,7 +13,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     DynLwe, NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonRecorder, TestKind,
+    Layer, TestJsonRecorder, TestKind, TestedAtomicPattern,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::traits::{
     AllocateCenteredBinaryShiftedStandardModSwitchResult,
@@ -32,7 +32,6 @@ use crate::shortint::server_key::tests::noise_distribution::{
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
 use crate::shortint::AtomicPatternParameters;
-use crate::this_function_name;
 use rayon::prelude::*;
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::type_complexity)]
@@ -288,11 +287,11 @@ fn cpk_ks_dp_ks_any_ms_noise_helper(
 }
 
 fn noise_check_encrypt_cpk_ks_dp_ks_ms_noise(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::HighLevelApi,
+        TestedAtomicPattern::EncryptCpkKsDpKsMs,
         TestKind::Noise,
     );
     let (params, cpk_params, ksk_from_cpk_params) = {
@@ -448,11 +447,11 @@ create_parameterized_stringified_test!(noise_check_encrypt_cpk_ks_dp_ks_ms_noise
 });
 
 fn noise_check_encrypt_cpk_ks_dp_ks_ms_pfail(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::HighLevelApi,
+        TestedAtomicPattern::EncryptCpkKsDpKsMs,
         TestKind::Pfail,
     );
 
