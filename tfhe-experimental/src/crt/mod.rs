@@ -12,7 +12,7 @@ pub use server_key::CrtServerKey;
 
 use tfhe::shortint::AtomicPatternParameters;
 
-/// Generate a couple of client and server keys with given parameters, for computations on
+/// Generate a fresh pair of client and server keys with the given parameters for computations on
 /// [`CrtCiphertext`].
 ///
 /// ```rust
@@ -27,17 +27,6 @@ pub fn gen_keys_crt<P>(parameters_set: P, basis: Vec<u64>) -> (CrtClientKey, Crt
 where
     P: Into<AtomicPatternParameters>,
 {
-    #[cfg(any(test, feature = "internal-keycache"))]
-    let (cks, sks) = {
-        let cache = &tfhe::shortint::keycache::KEY_CACHE;
-        let keys = cache.get_from_param(parameters_set);
-        let pair = (keys.client_key().clone(), keys.server_key().clone());
-        if std::env::var("TFHE_RS_CLEAR_IN_MEMORY_KEY_CACHE").as_deref() == Ok("1") {
-            cache.clear_in_memory_cache();
-        }
-        pair
-    };
-    #[cfg(all(not(test), not(feature = "internal-keycache")))]
     let (cks, sks) = tfhe::shortint::gen_keys(parameters_set);
 
     (

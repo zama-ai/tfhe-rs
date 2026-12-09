@@ -225,6 +225,14 @@ impl Keycache {
         }
     }
 
+    /// Drop the cached keys when `TFHE_RS_CLEAR_IN_MEMORY_KEY_CACHE=1`.
+    /// This lets isolated test processes release the cache's copy after cloning their keys.
+    pub fn clear_in_memory_cache_if_requested(&self) {
+        if std::env::var("TFHE_RS_CLEAR_IN_MEMORY_KEY_CACHE").as_deref() == Ok("1") {
+            self.clear_in_memory_cache();
+        }
+    }
+
     pub fn clear_in_memory_cache(&self) {
         self.inner.clear_in_memory_cache();
     }

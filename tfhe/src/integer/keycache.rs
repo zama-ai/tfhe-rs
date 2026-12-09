@@ -32,15 +32,7 @@ impl IntegerKeyCache {
         let client_key = ClientKey::from(client_key.clone());
         let server_key = ServerKey::from_raw_parts(server_key.clone());
 
-        // For cargo nextest which runs in separate processes we load keys once per process, this
-        // allows to remove the copy loaded in the keycache to avoid OOM errors, the nice effect of
-        // linux file caching is that the keys will still be in RAM most likely, not requiring re
-        // re-reading from file for all processes.
-        if let Ok(val) = std::env::var("TFHE_RS_CLEAR_IN_MEMORY_KEY_CACHE") {
-            if val == "1" {
-                cache.clear_in_memory_cache()
-            }
-        }
+        cache.clear_in_memory_cache_if_requested();
 
         (client_key, server_key)
     }
