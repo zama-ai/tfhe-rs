@@ -65,7 +65,7 @@ template __device__ const double2 *get_multi_bit_ith_lwe_gth_group_kth_block(
     uint32_t grouping_factor, uint32_t polynomial_size, uint32_t glwe_dimension,
     uint32_t level_count);
 
-bool cuda_multi_bit_pbs_golden_is_supported_async(uint32_t gpu_index) {
+bool cuda_multi_bit_pbs_golden_is_supported(uint32_t gpu_index) {
   cudaDeviceProp prop{};
   cudaError_t err = cudaGetDeviceProperties(&prop, gpu_index);
   // sm_90 (Hopper) or newer: the multi-bit golden data is captured on H100 and

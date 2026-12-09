@@ -42,28 +42,28 @@ void cuda_backward_fft16x16x4_async(void *stream, uint32_t gpu_index,
 // Returns true iff the given GPU has compute capability 9.x (Hopper) or newer,
 // the only architecture the 128-bit PBS golden data is validated on. Lets the
 // pbs128 golden tests gate themselves at runtime.
-bool cuda_pbs128_golden_is_supported_async(uint32_t gpu_index);
+bool cuda_pbs128_golden_is_supported(uint32_t gpu_index);
 
 // True iff the GPU reproduces the committed PBS golden data bit for bit:
 // compute capability 8.x (Ampere) or newer, checked on A100, L40 and H100.
-bool cuda_pbs_golden_is_supported_async(uint32_t gpu_index);
+bool cuda_pbs_golden_is_supported(uint32_t gpu_index);
 
 // True iff the GPU reproduces the committed multi-bit PBS golden data of the
 // integer golden tests bit for bit: compute capability 9.x (Hopper) or newer,
 // the only architecture that data is validated on. Kept separate from the PBS
 // golden probe above so the classical and multi-bit policies can diverge.
-bool cuda_multi_bit_pbs_golden_is_supported_async(uint32_t gpu_index);
+bool cuda_multi_bit_pbs_golden_is_supported(uint32_t gpu_index);
 
 // True iff the GPU runs the FFT16x16x4 transforms and reproduces the committed
 // FFT golden data bit for bit: compute capability 8.x (Ampere) or newer,
 // checked on A100, L40 and H100. A deliberate twin of the PBS golden probe
 // above: the two policies are independent and may diverge.
-bool cuda_fft16x16x4_is_supported_async(uint32_t gpu_index);
+bool cuda_fft16x16x4_is_supported(uint32_t gpu_index);
 
 // True iff the 64-bit PBS, classic and multi-bit, is implemented for this
 // polynomial size. Single source of truth for the backend dispatch and for
 // the callers that select parameters for the GPU (tests, benchmarks).
-bool cuda_pbs_64_supports_polynomial_size_async(uint32_t polynomial_size);
+bool cuda_pbs_64_supports_polynomial_size(uint32_t polynomial_size);
 
 void cuda_convert_lwe_programmable_bootstrap_key_64_async(
     void *stream, uint32_t gpu_index, void *dest, void const *src,

@@ -279,7 +279,7 @@ pub fn is_cuda_available() -> bool {
 /// for this polynomial size. Use it to select the parameters to run on the GPU.
 pub fn is_pbs_polynomial_size_supported(polynomial_size: PolynomialSize) -> bool {
     u32::try_from(polynomial_size.0).is_ok_and(|polynomial_size| unsafe {
-        cuda_pbs_64_supports_polynomial_size_async(polynomial_size)
+        cuda_pbs_64_supports_polynomial_size(polynomial_size)
     })
 }
 

@@ -11,7 +11,7 @@ use crate::core_crypto::prelude::*;
 use aligned_vec::avec;
 use fft_data::golden_v1::*;
 use std::fmt::Write;
-use tfhe_cuda_backend::bindings::cuda_fft16x16x4_is_supported_async;
+use tfhe_cuda_backend::bindings::cuda_fft16x16x4_is_supported;
 use tfhe_cuda_backend::cuda_bind::cuda_synchronize_device;
 
 // ============================================================================
@@ -42,7 +42,7 @@ const FFT16_NUM_POLYNOMIALS: usize = 2;
 /// runs and matches the committed golden data bit for bit.
 fn fft16x16x4_is_supported() -> bool {
     // Safe: a pure runtime device-capability query with no aliasing concerns.
-    unsafe { cuda_fft16x16x4_is_supported_async(0) }
+    unsafe { cuda_fft16x16x4_is_supported(0) }
 }
 
 /// Deterministic input for the FFT16x16x4 forward transform: two fixed real

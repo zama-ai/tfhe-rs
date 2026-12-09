@@ -20,7 +20,7 @@ use crate::shortint::parameters::{
 use pbs128_golden_data::pbs128_golden_v1::*;
 use rand::Rng;
 use std::fmt::Write;
-use tfhe_cuda_backend::bindings::cuda_pbs128_golden_is_supported_async;
+use tfhe_cuda_backend::bindings::cuda_pbs128_golden_is_supported;
 use tfhe_cuda_backend::cuda_bind::cuda_synchronize_device;
 
 // ============================================================================
@@ -151,7 +151,7 @@ const MAX_PARALLEL_BATCH_SIZE: usize = 8;
 /// CUDA backend.
 fn hopper_or_newer_is_supported() -> bool {
     // Safe: a pure runtime device-capability query with no aliasing concerns.
-    unsafe { cuda_pbs128_golden_is_supported_async(0) }
+    unsafe { cuda_pbs128_golden_is_supported(0) }
 }
 
 /// Builds the deterministic secret- and encryption-random generators used to
