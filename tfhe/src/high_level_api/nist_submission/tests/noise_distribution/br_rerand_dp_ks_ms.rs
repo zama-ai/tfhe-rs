@@ -14,7 +14,9 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     DynLwe, NoiseSimulationGenericBootstrapKey, NoiseSimulationGlwe, NoiseSimulationLwe,
     NoiseSimulationLweKeyswitchKey, NoiseSimulationModulus, NoiseSimulationModulusSwitchConfig,
 };
-use crate::shortint::server_key::tests::noise_distribution::utils::to_json::TestJsonGuard;
+use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
+    TestJsonRecorder, TestKind,
+};
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     mean_and_variance_check, noise_check, normality_check, pfail_check, update_ap_params_for_pfail,
     DecryptionAndNoiseResult, NoiseSample, PfailTestMeta, PfailTestResult,
@@ -307,7 +309,12 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let recorder = TestJsonRecorder::new_cpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Noise,
+    );
     let (compute_params, re_rand_parameters) = {
         let compute_params = meta_params
             .compute_parameters
@@ -513,9 +520,9 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
     );
 
     noise_check(
-        &guard,
+        &recorder,
         mean_variance_result,
-        Some(before_ms_normality.null_hypothesis_is_valid),
+        before_ms_normality.null_hypothesis_is_valid.into(),
     );
 }
 
@@ -524,7 +531,12 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let recorder = TestJsonRecorder::new_cpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Pfail,
+    );
     let (compute_params, re_rand_parameters) = {
         let compute_params = meta_params
             .compute_parameters
@@ -629,7 +641,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
 
     let test_result = PfailTestResult { measured_fails };
 
-    pfail_check(&pfail_test_meta, test_result, &guard);
+    pfail_check(&pfail_test_meta, test_result, &recorder);
 }
 
 create_parameterized_stringified_test!(noise_check_encrypt_br_rerand_dp_ks_ms_noise {

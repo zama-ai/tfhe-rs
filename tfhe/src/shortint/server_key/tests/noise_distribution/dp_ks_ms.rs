@@ -1,5 +1,4 @@
 use super::utils::noise_simulation::*;
-use super::utils::to_json::TestResult;
 use super::utils::traits::*;
 use super::utils::{
     mean_and_variance_check, noise_check, normality_check, pfail_check, update_ap_params_for_pfail,
@@ -16,7 +15,9 @@ use crate::shortint::parameters::test_params::{
     TEST_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
 };
 use crate::shortint::parameters::{AtomicPatternParameters, CarryModulus, MetaParameters};
-use crate::shortint::server_key::tests::noise_distribution::utils::to_json::TestJsonGuard;
+use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
+    TestJsonRecorder, TestKind,
+};
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
 use crate::shortint::Ciphertext;
@@ -171,7 +172,12 @@ where
 /// implemented in shortint
 fn sanity_check_encrypt_dp_ks_pbs(meta_params: MetaParameters, filename_suffix: &str) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let recorder = TestJsonRecorder::new_cpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Sanity,
+    );
     let params = meta_params
         .compute_parameters
         .with_deterministic_execution();
@@ -215,9 +221,7 @@ fn sanity_check_encrypt_dp_ks_pbs(meta_params: MetaParameters, filename_suffix: 
         .iter()
         .all(|(lhs, rhs)| lhs.as_lwe_64() == rhs.ct.as_view());
 
-    guard
-        .write_results(all_result_match, None, TestResult::Empty {})
-        .unwrap();
+    recorder.write_without_result(all_result_match, None);
 
     // We check each step to preserve failure details and print the invalid case if one occurs
     for (pbs_result, shortint_res) in results.iter() {
@@ -349,7 +353,12 @@ fn encrypt_dp_ks_any_ms_pfail_helper(
 
 fn noise_check_encrypt_dp_ks_ms_noise(meta_params: MetaParameters, filename_suffix: &str) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let recorder = TestJsonRecorder::new_cpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Noise,
+    );
     let params = meta_params
         .compute_parameters
         .with_deterministic_execution();
@@ -438,9 +447,9 @@ fn noise_check_encrypt_dp_ks_ms_noise(meta_params: MetaParameters, filename_suff
     );
 
     noise_check(
-        &guard,
+        &recorder,
         mean_variance_result,
-        Some(before_ms_normality.null_hypothesis_is_valid),
+        before_ms_normality.null_hypothesis_is_valid.into(),
     );
 }
 
@@ -453,7 +462,12 @@ create_parameterized_stringified_test!(noise_check_encrypt_dp_ks_ms_noise {
 
 fn noise_check_encrypt_dp_ks_ms_pfail(meta_params: MetaParameters, filename_suffix: &str) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let recorder = TestJsonRecorder::new_cpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Pfail,
+    );
     let (pfail_test_meta, params) = {
         let mut ap_params = meta_params
             .compute_parameters
@@ -512,7 +526,7 @@ fn noise_check_encrypt_dp_ks_ms_pfail(meta_params: MetaParameters, filename_suff
 
     let test_result = PfailTestResult { measured_fails };
 
-    pfail_check(&pfail_test_meta, test_result, &guard);
+    pfail_check(&pfail_test_meta, test_result, &recorder);
 }
 
 create_parameterized_stringified_test!(noise_check_encrypt_dp_ks_ms_pfail {

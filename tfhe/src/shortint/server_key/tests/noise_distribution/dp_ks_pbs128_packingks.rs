@@ -1,6 +1,5 @@
 use super::dp_ks_ms::any_ms;
 use super::utils::noise_simulation::*;
-use super::utils::to_json::TestResult;
 use super::utils::traits::*;
 use super::utils::{
     mean_and_variance_check, noise_check, pfail_check, post_squashing_and_packing_noise_check,
@@ -26,7 +25,9 @@ use crate::shortint::parameters::test_params::{
 use crate::shortint::parameters::{
     AtomicPatternParameters, CarryModulus, MetaParameters, NoiseSquashingCompressionParameters,
 };
-use crate::shortint::server_key::tests::noise_distribution::utils::to_json::TestJsonGuard;
+use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
+    NormalityCheck, TestJsonRecorder, TestKind,
+};
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
 use crate::this_function_name;
@@ -251,7 +252,12 @@ fn sanity_check_encrypt_dp_ks_standard_pbs128_packing_ks(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let recorder = TestJsonRecorder::new_cpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Sanity,
+    );
 
     let (params, noise_squashing_params, noise_squashing_compression_params) = {
         let meta_noise_squashing_params = meta_params.noise_squashing_parameters.unwrap();
@@ -345,9 +351,7 @@ fn sanity_check_encrypt_dp_ks_standard_pbs128_packing_ks(
 
     let sanity_check_valid = after_packing.as_view() == extracted.as_view();
 
-    guard
-        .write_results(sanity_check_valid, None, TestResult::Empty {})
-        .unwrap();
+    recorder.write_without_result(sanity_check_valid, None);
 
     assert_eq!(after_packing.as_view(), extracted.as_view());
 }
@@ -660,7 +664,12 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_noise(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let recorder = TestJsonRecorder::new_cpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Noise,
+    );
     let (params, noise_squashing_params, noise_squashing_compression_params) = {
         let meta_noise_squashing_params = meta_params.noise_squashing_parameters.unwrap();
         (
@@ -810,8 +819,16 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_noise(
         &noise_samples_after_packing,
         noise_squashing_compression_params,
     );
-    noise_check(&guard, mean_variance_result, None);
-    assert!(post_noise_squashing_bound_is_ok)
+    let (mean_variance_ok, variance, mean) = mean_variance_result;
+    noise_check(
+        &recorder,
+        (
+            mean_variance_ok && post_noise_squashing_bound_is_ok,
+            variance,
+            mean,
+        ),
+        NormalityCheck::NotPerformed,
+    );
 }
 
 create_parameterized_stringified_test!(
@@ -827,7 +844,12 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_pfail(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let recorder = TestJsonRecorder::new_cpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Pfail,
+    );
     let (pfail_test_meta, params, noise_squashing_params, noise_squashing_compression_params) = {
         let (params, noise_squashing_params, mut noise_squashing_compression_params) = {
             let meta_noise_squashing_params = meta_params.noise_squashing_parameters.unwrap();
@@ -998,7 +1020,7 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_pfail(
 
     let test_result = PfailTestResult { measured_fails };
 
-    pfail_check(&pfail_test_meta, test_result, &guard);
+    pfail_check(&pfail_test_meta, test_result, &recorder);
 }
 
 create_parameterized_stringified_test!(

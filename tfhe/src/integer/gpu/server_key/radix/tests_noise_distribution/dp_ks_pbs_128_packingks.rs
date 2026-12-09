@@ -33,7 +33,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonGuard, TestResult,
+    NormalityCheck, TestJsonRecorder, TestKind,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     mean_and_variance_check, noise_check, post_squashing_and_packing_noise_check,
@@ -50,7 +50,12 @@ fn sanity_check_encrypt_dp_ks_standard_pbs128_packing_ks_gpu(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let recorder = TestJsonRecorder::new_gpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Sanity,
+    );
     let (atomic_params, noise_squashing_params, noise_squashing_compression_params) = {
         let meta_noise_squashing_params = meta_params.noise_squashing_parameters.unwrap();
         (
@@ -197,13 +202,7 @@ fn sanity_check_encrypt_dp_ks_standard_pbs128_packing_ks_gpu(
     // Bodies that were not filled are discarded
     after_packing.get_mut_body().as_mut()[lwe_per_glwe.0..].fill(0);
 
-    guard
-        .write_results(
-            after_packing.as_view() == extracted_glwe.as_view(),
-            None,
-            TestResult::Empty {},
-        )
-        .unwrap();
+    recorder.write_without_result(after_packing.as_view() == extracted_glwe.as_view(), None);
 
     assert_eq!(after_packing.as_view(), extracted_glwe.as_view());
 }
@@ -216,7 +215,12 @@ fn sanity_check_encrypt_dp_ks_standard_pbs128_gpu(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let recorder = TestJsonRecorder::new_gpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Sanity,
+    );
     let (params, noise_squashing_params) = {
         let meta_noise_squashing_params = meta_params.noise_squashing_parameters.unwrap();
         (
@@ -391,13 +395,7 @@ fn sanity_check_encrypt_dp_ks_standard_pbs128_gpu(
         })
         .collect();
 
-    guard
-        .write_results(
-            vector_pattern_cpu == vector_non_pattern_cpu,
-            None,
-            TestResult::Empty {},
-        )
-        .unwrap();
+    recorder.write_without_result(vector_pattern_cpu == vector_non_pattern_cpu, None);
 
     // Compare that all the results are equivalent
     assert_eq!(vector_pattern_cpu, vector_non_pattern_cpu);
@@ -756,7 +754,12 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_noise_gpu(
     filename_suffix: &str,
 ) {
     let function_name = this_function_name!();
-    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let recorder = TestJsonRecorder::new_gpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Noise,
+    );
     let (atomic_params, noise_squashing_params, noise_squashing_compression_params) = {
         let meta_noise_squashing_params = meta_params.noise_squashing_parameters.unwrap();
         (
@@ -933,8 +936,16 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_noise_gpu(
         &noise_samples_after_packing_flattened,
         noise_squashing_compression_params,
     );
-    noise_check(&guard, mean_variance_result, None);
-    assert!(post_noise_squashing_bound_is_ok)
+    let (mean_variance_ok, variance, mean) = mean_variance_result;
+    noise_check(
+        &recorder,
+        (
+            mean_variance_ok && post_noise_squashing_bound_is_ok,
+            variance,
+            mean,
+        ),
+        NormalityCheck::NotPerformed,
+    );
 }
 
 create_gpu_parameterized_stringified_test!(
