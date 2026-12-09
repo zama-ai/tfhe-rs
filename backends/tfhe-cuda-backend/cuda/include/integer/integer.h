@@ -65,6 +65,15 @@ typedef struct {
   uint32_t lwe_dimension;
 } CudaRadixCiphertextFFI;
 
+// No computation is done on squashed noise ciphertexts, so they track no
+// per-block degree nor noise level.
+typedef struct {
+  void *ptr;
+  uint32_t num_radix_blocks;
+  uint32_t max_num_radix_blocks;
+  uint32_t lwe_dimension;
+} CudaSquashedRadixCiphertextFFI;
+
 typedef struct {
   uint64_t const *chosen_multiplier_has_at_least_one_set;
   uint64_t const *decomposed_chosen_multiplier;
@@ -625,7 +634,7 @@ uint64_t scratch_cuda_apply_noise_squashing_async(
     uint32_t message_modulus, uint32_t carry_modulus, bool allocate_gpu_memory);
 
 void cuda_apply_noise_squashing_async(
-    CudaStreamsFFI streams, CudaRadixCiphertextFFI *output_radix_lwe,
+    CudaStreamsFFI streams, CudaSquashedRadixCiphertextFFI *output_radix_lwe,
     CudaRadixCiphertextFFI const *input_radix_lwe, int8_t *mem_ptr,
     void *const *ksks, void *const *bsks);
 

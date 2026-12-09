@@ -3250,25 +3250,29 @@ void host_single_borrow_propagate(CudaStreams streams,
   mem->internal_streams.main_stream_0_wait_for_internal_streams(streams);
 }
 
-/// Brings blocks to the noise squashing parameters, with a keyswitch then a
-/// 128-bit PBS per output block.
-///
-/// pack_by_pairs, given to the scratch, selects what each PBS takes. Example
-/// with 4 input blocks b0..b3 of 2 message bits and 2 carry bits:
-///
-///   pack_by_pairs | output blocks  | input of each PBS         | input needs
-///   true          | 2 (half, ceil) | b0 + 4 * b1, b2 + 4 * b3  | empty carries
-///   false         | 4 (as many)    | b0, b1, b2, b3            | nothing more
-///
-/// false is for blocks that hold data in their carry bits, which leaves no
-/// room to pack them by pairs. Any other number of output blocks is refused.
+/** @brief Brings blocks to the noise squashing parameters, with a keyswitch
+ * then a 128-bit PBS per output block.
+ *
+ * pack_by_pairs, given to the scratch, selects what each PBS takes. Example
+ * with 4 input blocks b0..b3 of 2 message bits and 2 carry bits:
+ *
+ *   pack_by_pairs | output blocks  | input of each PBS         | input needs
+ *   true          | 2 (half, ceil) | b0 + 4 * b1, b2 + 4 * b3  | empty carries
+ *   false         | 4 (as many)    | b0, b1, b2, b3            | nothing more
+ *
+ * false is for blocks that hold data in their carry bits, which leaves no
+ * room to pack them by pairs. Any other number of output blocks is refused.
+ * @tparam InputTorus integer type of the input radix ciphertext
+ * @param lwe_array_out destination squashed radix ciphertext (128-bit)
+ * @param lwe_array_in input radix ciphertext to be squashed
+ * @param lut noise squashing LUT, created by the matching scratch function
+ */
 template <typename InputTorus, typename KSTorus>
-__host__ void
-integer_radix_apply_noise_squashing(CudaStreams streams,
-                                    CudaRadixCiphertextFFI *lwe_array_out,
-                                    CudaRadixCiphertextFFI const *lwe_array_in,
-                                    int_noise_squashing_lut<InputTorus> *lut,
-                                    void *const *bsks, KSTorus *const *ksks) {
+__host__ void integer_radix_apply_noise_squashing(
+    CudaStreams streams, CudaSquashedRadixCiphertextFFI *lwe_array_out,
+    CudaRadixCiphertextFFI const *lwe_array_in,
+    int_noise_squashing_lut<InputTorus> *lut, void *const *bsks,
+    KSTorus *const *ksks) {
 
   PUSH_RANGE("apply noise squashing")
   auto params = lut->params;
@@ -3362,12 +3366,6 @@ integer_radix_apply_noise_squashing(CudaStreams streams,
 
     /// Synchronize all GPUs
     streams.synchronize();
-  }
-  for (uint i = 0; i < lut->num_blocks; i++) {
-    lwe_array_out->degrees[i] = lut->degrees[0];
-    lwe_array_out->noise_levels[i] = NoiseLevel::NOMINAL;
-    CHECK_NOISE_LEVEL(lwe_array_out->noise_levels[i], params.message_modulus,
-                      params.carry_modulus);
   }
   POP_RANGE()
 }

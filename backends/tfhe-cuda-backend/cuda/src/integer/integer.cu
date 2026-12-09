@@ -303,10 +303,10 @@ uint64_t scratch_cuda_apply_noise_squashing_async(
 }
 
 void cuda_apply_noise_squashing_async(
-    CudaStreamsFFI streams, CudaRadixCiphertextFFI *output_radix_lwe,
+    CudaStreamsFFI streams, CudaSquashedRadixCiphertextFFI *output_radix_lwe,
     CudaRadixCiphertextFFI const *input_radix_lwe, int8_t *mem_ptr,
     void *const *ksks, void *const *bsks) {
-  PANIC_IF_FALSE(output_radix_lwe != input_radix_lwe,
+  PANIC_IF_FALSE((void *)output_radix_lwe != (void *)input_radix_lwe,
                  "Output and input pointers must be different for out-of-place "
                  "operations");
 
