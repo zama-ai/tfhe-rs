@@ -10,3 +10,8 @@ if(TFHE_CUDA_BACKEND_BUILD_BENCHMARKS)
   message(STATUS "Building the benchmark tool")
   add_subdirectory(benchmarks)
 endif()
+
+if(VERIFICATION_TRACE)
+  message(STATUS "Building the verification trace driver")
+  add_subdirectory(verification)
+endif()
