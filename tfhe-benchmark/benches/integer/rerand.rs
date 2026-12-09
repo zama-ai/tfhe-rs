@@ -231,7 +231,7 @@ mod cuda {
         BENCH_PARAM_KEYSWITCH_PKE_TO_BIG_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
         BENCH_PARAM_PKE_TO_BIG_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128_ZKV1,
     };
-    use benchmark::utilities::cuda_integer_utils::cuda_local_streams;
+    use benchmark::utilities::cuda_integer_utils::{cuda_local_keys, cuda_local_streams};
     use benchmark::utilities::{throughput_num_threads, write_to_json, OperatorType};
     use benchmark_spec::{
         get_bench_type, BenchmarkSpec, BenchmarkType, FheType, IntegerBench, IntegerRerandMode,
@@ -245,6 +245,7 @@ mod cuda {
     use tfhe::integer::gpu::ciphertext::re_randomization::CudaReRandomizationKey;
     use tfhe::integer::gpu::ciphertext::{CudaIntegerRadixCiphertext, CudaUnsignedRadixCiphertext};
     use tfhe::integer::gpu::key_switching_key::CudaKeySwitchingKeyMaterial;
+    use tfhe::integer::gpu::CudaServerKey;
     use tfhe::integer::key_switching_key::KeySwitchingKey;
     use tfhe::integer::{gen_keys_radix, CompactPrivateKey, CompactPublicKey};
     use tfhe::keycache::NamedParam;
@@ -353,6 +354,7 @@ mod cuda {
                 let decompressed = d_decompressed.to_radix_ciphertext(&streams);
 
                 let mut d_re_randomized = d_decompressed.duplicate(&streams);
+                let d_sks = CudaServerKey::new(cks, &streams);
 
                 bench_group.bench_function(&bench_id, |b| {
                     b.iter_batched(
@@ -370,6 +372,7 @@ mod cuda {
                             d_re_randomized
                                 .re_randomize(
                                     re_randomization_key,
+                                    &d_sks,
                                     seed_gen.next_seed().unwrap(),
                                     &streams,
                                 )
@@ -387,6 +390,7 @@ mod cuda {
 
                 let local_streams = cuda_local_streams(num_blocks, elements as usize);
                 let num_gpus = get_number_of_gpus() as usize;
+                let gpu_sks_vec = cuda_local_keys(cks);
 
                 // Only create per-GPU KSK copies for the legacy mode
                 let d_ksk_material_vec: Option<Vec<CudaKeySwitchingKeyMaterial>> =
@@ -486,7 +490,12 @@ mod cuda {
                                     };
 
                                     d_re_randomized
-                                        .re_randomize(re_randomization_key, seed, local_stream)
+                                        .re_randomize(
+                                            re_randomization_key,
+                                            &gpu_sks_vec[i % num_gpus],
+                                            seed,
+                                            local_stream,
+                                        )
                                         .unwrap();
 
                                     _ = black_box(&d_re_randomized);
