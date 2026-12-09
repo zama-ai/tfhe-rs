@@ -9,8 +9,8 @@ NOISE_CHECK_RECORDED_PARAM ?= test_meta_param_cpu_2_2_ks_pbs_pke_to_small_zkv2_t
 test_noise_check_recorded: install_cargo_nextest
 	@# First run the sanity checks to make sure the atomic patterns are correct
 	RUSTFLAGS="$(RUSTFLAGS)" cargo nextest run --cargo-profile $(CARGO_PROFILE) \
-		--features=boolean,shortint,integer,experimental -p tfhe \
+		--features=shortint,integer,experimental -p tfhe \
 		-E "test(/^shortint::.*::test_sanity_check_.*_$(NOISE_CHECK_RECORDED_PARAM)$$/)"
 	RUSTFLAGS="$(RUSTFLAGS)" cargo nextest run --cargo-profile $(CARGO_PROFILE) \
-		--features=boolean,shortint,integer,experimental -p tfhe --no-capture \
+		--features=shortint,integer,experimental -p tfhe --no-capture \
 		-E "test(/^shortint::.*::test_noise_check_.*_$(NOISE_CHECK_RECORDED_PARAM)$$/)"
