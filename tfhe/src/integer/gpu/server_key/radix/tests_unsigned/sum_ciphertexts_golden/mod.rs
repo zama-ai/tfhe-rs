@@ -178,8 +178,11 @@ where
 
     // Single GPU: a multi-GPU stream set would split the work across devices.
     let streams = CudaStreams::new_single_gpu(GpuIndex::new(0));
-    let sks =
-        CudaServerKey::new_with_encryption_generator(&cks, &mut encryption_generator, &streams);
+    let sks = CudaServerKey::new_with_encryption_generator(
+        cks.as_ref(),
+        &mut encryption_generator,
+        &streams,
+    );
     let cks = RadixClientKey::from((cks, NUM_BLOCKS));
 
     let modulus = cks.parameters().message_modulus().0.pow(NUM_BLOCKS as u32);

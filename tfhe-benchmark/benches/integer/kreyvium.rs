@@ -16,10 +16,9 @@ pub mod cuda {
     use tfhe::core_crypto::gpu::CudaStreams;
     use tfhe::integer::gpu::ciphertext::CudaUnsignedRadixCiphertext;
     use tfhe::integer::gpu::CudaServerKey;
-    use tfhe::integer::keycache::KEY_CACHE;
-    use tfhe::integer::{RadixCiphertext, RadixClientKey};
+    use tfhe::integer::RadixCiphertext;
     use tfhe::keycache::NamedParam;
-    use tfhe::shortint::{AtomicPatternParameters, Ciphertext};
+    use tfhe::shortint::{AtomicPatternParameters, Ciphertext, ClientKey};
 
     /// Kreyvium key width, which is also what one benchmark element (one keystream lane) is worth
     /// in the JSON metadata, whatever the number of lanes running in parallel.
@@ -37,10 +36,10 @@ pub mod cuda {
             .unwrap_or(DEFAULT_ELEMENTS_PER_GPU)
     }
 
-    fn encrypt_bits(cks: &RadixClientKey, bits: &[u64]) -> RadixCiphertext {
+    fn encrypt_bits(cks: &ClientKey, bits: &[u64]) -> RadixCiphertext {
         RadixCiphertext::from(
             bits.iter()
-                .map(|&bit| cks.encrypt_one_block(bit))
+                .map(|&bit| cks.encrypt(bit))
                 .collect::<Vec<Ciphertext>>(),
         )
     }
@@ -91,9 +90,8 @@ pub mod cuda {
         let iv_bits = vec![0u64; KREYVIUM_KEY_BITS];
 
         let streams = CudaStreams::new_multi_gpu();
-        let (cpu_cks, _) = KEY_CACHE.get_from_params(atomic_param);
-        let sks = CudaServerKey::new(&cpu_cks, &streams);
-        let cks = RadixClientKey::from((cpu_cks, 1));
+        let cks = ClientKey::new(atomic_param);
+        let sks = CudaServerKey::from_shortint_client_key(&cks, &streams);
 
         let ct_key = encrypt_bits(&cks, &key_bits);
         let ct_iv = encrypt_bits(&cks, &iv_bits);
@@ -217,9 +215,8 @@ pub mod cuda {
         let key_bits = vec![0u64; KREYVIUM_KEY_BITS * num_inputs];
         let iv_bits = vec![0u64; KREYVIUM_KEY_BITS * num_inputs];
 
-        let (cpu_cks, _) = KEY_CACHE.get_from_params(atomic_param);
-        let sks = CudaServerKey::new(&cpu_cks, &streams);
-        let cks = RadixClientKey::from((cpu_cks, 1));
+        let cks = ClientKey::new(atomic_param);
+        let sks = CudaServerKey::from_shortint_client_key(&cks, &streams);
 
         let ct_key = encrypt_bits(&cks, &key_bits);
         let ct_iv = encrypt_bits(&cks, &iv_bits);

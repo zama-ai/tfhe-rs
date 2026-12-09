@@ -214,6 +214,14 @@ impl CudaServerKey {
     where
         C: AsRef<ClientKey>,
     {
+        Self::from_shortint_client_key(&cks.as_ref().key, streams)
+    }
+
+    /// Generates a CUDA server key directly from a shortint client key.
+    pub fn from_shortint_client_key(
+        cks: &crate::shortint::ClientKey,
+        streams: &CudaStreams,
+    ) -> Self {
         let mut engine = ShortintEngine::new();
         Self::new_with_encryption_generator(cks, &mut engine.encryption_generator, streams)
     }
@@ -221,17 +229,13 @@ impl CudaServerKey {
     /// Same as [`Self::new`], but draws every random value of the bootstrapping and key
     /// switching keys from `encryption_generator`, so a caller holding a seeded generator gets
     /// reproducible keys (e.g. the golden-value tests).
-    pub(crate) fn new_with_encryption_generator<C>(
-        cks: C,
+    pub(crate) fn new_with_encryption_generator(
+        cks: &crate::shortint::ClientKey,
         encryption_generator: &mut EncryptionRandomGenerator<DefaultRandomGenerator>,
         streams: &CudaStreams,
-    ) -> Self
-    where
-        C: AsRef<ClientKey>,
-    {
-        let cks = cks.as_ref();
+    ) -> Self {
         // Generate a regular keyset and convert to the GPU
-        let AtomicPatternClientKey::Standard(std_cks) = &cks.key.atomic_pattern else {
+        let AtomicPatternClientKey::Standard(std_cks) = &cks.atomic_pattern else {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
 
