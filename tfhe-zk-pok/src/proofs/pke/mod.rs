@@ -687,6 +687,23 @@ pub fn crs_gen<G: Curve>(
     }
 }
 
+/// Generates a CRS from a fresh, secret seed drawn from a cryptographically secure RNG.
+/// Knowledge of the seed reveals the CRS trapdoor.
+pub fn crs_gen_from_seed<G: Curve>(
+    d: usize,
+    k: usize,
+    b: u64,
+    q: u64,
+    t: u64,
+    msbs_zero_padding_bit_count: u64,
+    seed: [u8; 32],
+) -> PublicParams<G> {
+    use rand::rngs::StdRng;
+    use rand::SeedableRng;
+    let mut rng = StdRng::from_seed(seed);
+    crs_gen(d, k, b, q, t, msbs_zero_padding_bit_count, &mut rng)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn commit<G: Curve>(
     a: Vec<i64>,

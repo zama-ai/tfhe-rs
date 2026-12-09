@@ -15,12 +15,12 @@ use std::fmt::Debug;
 use tfhe_versionable::Versionize;
 
 use tfhe_zk_pok::proofs::pke::{
-    commit as commit_v1, crs_gen as crs_gen_v1, prove as prove_v1, verify as verify_v1,
+    commit as commit_v1, crs_gen_from_seed as crs_gen_v1, prove as prove_v1, verify as verify_v1,
     CompactPkeV1ProofConformanceParams, Proof as ProofV1, PublicCommit as PublicCommitV1,
 };
 
 use tfhe_zk_pok::proofs::pke_v2::{
-    commit as commit_v2, crs_gen as crs_gen_v2, CompactPkeV2ProofConformanceParams,
+    commit as commit_v2, crs_gen_from_seed as crs_gen_v2, CompactPkeV2ProofConformanceParams,
     Proof as ProofV2, PublicCommit as PublicCommitV2, VerificationPairingMode,
 };
 
@@ -386,6 +386,8 @@ impl CompactPkeCrs {
             plaintext_modulus,
             CompactPkeZkScheme::V1,
         )?;
+        let mut seed = [0; 32];
+        rng.fill_bytes(&mut seed);
         let public_params = crs_gen_v1(
             d.0,
             k.0,
@@ -393,7 +395,7 @@ impl CompactPkeCrs {
             q,
             t.cast_into(),
             msbs_zero_padding_bit_count.0,
-            rng,
+            seed,
         );
 
         Ok(Self::PkeV1(public_params))
@@ -421,6 +423,8 @@ impl CompactPkeCrs {
             plaintext_modulus,
             CompactPkeZkScheme::V2,
         )?;
+        let mut seed = [0; 32];
+        rng.fill_bytes(&mut seed);
         let public_params = crs_gen_v2(
             d.0,
             k.0,
@@ -428,7 +432,7 @@ impl CompactPkeCrs {
             q,
             t.cast_into(),
             msbs_zero_padding_bit_count.0,
-            rng,
+            seed,
         );
 
         Ok(Self::PkeV2(public_params))

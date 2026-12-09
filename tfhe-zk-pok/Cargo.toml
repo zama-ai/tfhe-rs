@@ -17,7 +17,8 @@ ark-bls12-381 = "0.6.0"
 ark-ec = { workspace = true, features = ["parallel"] }
 ark-ff = { workspace = true, features = ["parallel"] }
 ark-poly = { version = "0.6.0", features = ["parallel"] }
-rand = { workspace = true }
+# Keep compatible with the rand version used by ark-std.
+rand = "0.8"
 rayon = { workspace = true }
 shake = { workspace = true }
 serde = { workspace = true, features = ["default", "derive"] }
