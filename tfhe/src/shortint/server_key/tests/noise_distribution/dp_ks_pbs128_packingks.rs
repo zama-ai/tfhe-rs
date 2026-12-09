@@ -26,11 +26,10 @@ use crate::shortint::parameters::{
     AtomicPatternParameters, CarryModulus, MetaParameters, NoiseSquashingCompressionParameters,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    NormalityCheck, TestJsonRecorder, TestKind,
+    Layer, NormalityCheck, TestJsonRecorder, TestKind, TestedChain,
 };
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
-use crate::this_function_name;
 use rayon::prelude::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -251,11 +250,11 @@ fn sanity_check_encrypt_dp_ks_standard_pbs128_packing_ks(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedChain::EncryptDpKsStandardPbs128PackingKs,
         TestKind::Sanity,
     );
 
@@ -663,11 +662,11 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_noise(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedChain::EncryptDpKsStandardPbs128PackingKs,
         TestKind::Noise,
     );
     let (params, noise_squashing_params, noise_squashing_compression_params) = {
@@ -843,11 +842,11 @@ fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_pfail(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedChain::EncryptDpKsStandardPbs128PackingKs,
         TestKind::Pfail,
     );
     let (pfail_test_meta, params, noise_squashing_params, noise_squashing_compression_params) = {

@@ -24,7 +24,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     NoiseSimulationLwePackingKeyswitchKey, NoiseSimulationModulus,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonRecorder, TestKind,
+    Layer, TestJsonRecorder, TestKind, TestedChain,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     expected_pfail_for_precision, mean_and_variance_check, noise_check, normality_check,
@@ -35,17 +35,17 @@ use crate::shortint::server_key::tests::noise_distribution::{
     should_run_short_pfail_tests_debug, should_use_single_key_debug,
 };
 use crate::shortint::{AtomicPatternParameters, CarryModulus, MessageModulus, ShortintEncoding};
-use crate::{this_function_name, GpuIndex};
+use crate::GpuIndex;
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
 
 pub const SAMPLES_PER_MSG_PACKING_KS_NOISE: usize = 1000;
 
 fn sanity_check_encrypt_br_dp_packing_ks_ms(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedChain::EncryptBrDpPackingKsMs,
         TestKind::Sanity,
     );
     let (params, comp_params) = (
@@ -417,11 +417,11 @@ fn noise_check_encrypt_br_dp_packing_ks_ms_noise_gpu(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedChain::EncryptBrDpPackingKsMs,
         TestKind::Noise,
     );
     let (params, comp_params) = (
@@ -617,11 +617,11 @@ fn noise_check_encrypt_br_dp_packing_ks_ms_pfail_gpu(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedChain::EncryptBrDpPackingKsMs,
         TestKind::Pfail,
     );
     let (pfail_test_meta, params, comp_params) = {

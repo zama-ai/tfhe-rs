@@ -16,12 +16,11 @@ use crate::shortint::parameters::test_params::{
 };
 use crate::shortint::parameters::{AtomicPatternParameters, CarryModulus, MetaParameters};
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonRecorder, TestKind,
+    Layer, TestJsonRecorder, TestKind, TestedChain,
 };
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
 use crate::shortint::Ciphertext;
-use crate::this_function_name;
 use rayon::prelude::*;
 
 pub fn any_ms<InputCt, DriftTechniqueResult, MsResult, DriftKey, Resources>(
@@ -171,11 +170,11 @@ where
 /// Test function to verify that the noise checking tools match the actual atomic patterns
 /// implemented in shortint
 fn sanity_check_encrypt_dp_ks_pbs(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedChain::EncryptDpKsPbs,
         TestKind::Sanity,
     );
     let params = meta_params
@@ -352,11 +351,11 @@ fn encrypt_dp_ks_any_ms_pfail_helper(
 }
 
 fn noise_check_encrypt_dp_ks_ms_noise(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedChain::EncryptDpKsMs,
         TestKind::Noise,
     );
     let params = meta_params
@@ -461,11 +460,11 @@ create_parameterized_stringified_test!(noise_check_encrypt_dp_ks_ms_noise {
 });
 
 fn noise_check_encrypt_dp_ks_ms_pfail(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedChain::EncryptDpKsMs,
         TestKind::Pfail,
     );
     let (pfail_test_meta, params) = {

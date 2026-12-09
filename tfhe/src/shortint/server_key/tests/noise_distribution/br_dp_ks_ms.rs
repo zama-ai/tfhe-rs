@@ -26,11 +26,12 @@ use crate::shortint::parameters::{AtomicPatternParameters, CarryModulus, MetaPar
 use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulation::{
     DynLwe, NoiseSimulationModulus,
 };
-use crate::shortint::server_key::tests::noise_distribution::utils::to_json::TestJsonRecorder;
+use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
+    Layer, TestJsonRecorder, TestedChain,
+};
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
 use crate::shortint::Ciphertext;
-use crate::this_function_name;
 use rayon::prelude::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -120,11 +121,11 @@ pub(crate) fn sanity_check_encrypt_br_dp_ks_pbs(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedChain::EncryptBrDpKsPbs,
         TestKind::Sanity,
     );
 
@@ -336,11 +337,11 @@ pub(crate) fn noise_check_encrypt_br_dp_ks_ms_noise(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedChain::EncryptBrDpKsMs,
         TestKind::Noise,
     );
     let params = meta_params
@@ -467,11 +468,11 @@ pub(crate) fn noise_check_encrypt_br_dp_ks_ms_pfail(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedChain::EncryptBrDpKsMs,
         TestKind::Pfail,
     );
     let (pfail_test_meta, params) = {

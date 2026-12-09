@@ -4,8 +4,7 @@
 use super::*;
 use serde_json::{json, Value};
 
-const NAME: &str = "some_check";
-const LAYER: &str = "shortint";
+const NAME: &str = "noise_check_encrypt_dp_ks_ms";
 const PARAM_NAME: &str = "TEST_META_PARAM";
 
 fn output(
@@ -17,7 +16,7 @@ fn output(
     TestJsonOutput {
         name: NAME.to_string(),
         kind,
-        layer: LAYER.to_string(),
+        layer: Layer::Shortint,
         backend: Backend::Cpu,
         param_name: PARAM_NAME.to_string(),
         pass,
@@ -32,7 +31,7 @@ fn expected(kind: &str, pass: bool, warning: Option<&str>, results: &Value) -> V
     json!({
         "name": NAME,
         "kind": kind,
-        "layer": LAYER,
+        "layer": "shortint",
         "backend": "cpu",
         "param_name": PARAM_NAME,
         "pass": pass,
@@ -273,4 +272,30 @@ fn test_infinite_measurement_is_rejected_ci_run_filter() {
 #[should_panic(expected = "is negative")]
 fn test_negative_log2_value_is_rejected_ci_run_filter() {
     BoundedMeasurement::with_log2(-pow2(-129), pow2(-128), None);
+}
+
+#[test]
+fn test_name_is_kind_and_chain_ci_run_filter() {
+    let chain = TestedChain::EncryptDpKsMs;
+    assert_eq!(
+        test_name(TestKind::Sanity, chain),
+        "sanity_check_encrypt_dp_ks_ms"
+    );
+    assert_eq!(
+        test_name(TestKind::Noise, chain),
+        "noise_check_encrypt_dp_ks_ms"
+    );
+    assert_eq!(
+        test_name(TestKind::Pfail, chain),
+        "pfail_check_encrypt_dp_ks_ms"
+    );
+}
+
+#[test]
+fn test_layer_format_ci_run_filter() {
+    assert_eq!(serialized_str(Layer::Shortint), "shortint");
+    #[cfg(feature = "gpu")]
+    assert_eq!(serialized_str(Layer::Integer), "integer");
+    #[cfg(all(feature = "integer", feature = "experimental"))]
+    assert_eq!(serialized_str(Layer::HighLevelApi), "high_level_api");
 }
