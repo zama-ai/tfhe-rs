@@ -49,11 +49,4 @@ impl<G: ByteRandomGenerator> Seeder for DeterministicSeeder<G> {
     fn seed(&mut self) -> Seed {
         Seed(u128::generate_one(&mut self.generator, Uniform))
     }
-
-    fn is_available() -> bool
-    where
-        Self: Sized,
-    {
-        true
-    }
 }

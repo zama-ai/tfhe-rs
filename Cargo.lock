@@ -3738,7 +3738,6 @@ dependencies = [
  "criterion",
  "ctr",
  "getrandom 0.2.17",
- "libc",
  "rand 0.8.6",
  "rayon",
  "serde",

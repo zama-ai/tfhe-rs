@@ -26,11 +26,11 @@ tfhe = { version = "~1.9.0", features = ["shortint", "integer"] }
 
 **TFHE-rs** currently supports the following platforms:
 
-| OS      | x86_64                              | aarch64     |
-|---------|-------------------------------------|-------------|
-| Linux   | Supported                           | Supported\* |
-| macOS   | Supported                           | Supported\* |
-| Windows | Supported with `RDSEED` instruction | Unsupported |
+| OS      | x86_64    | aarch64     |
+|---------|-----------|-------------|
+| Linux   | Supported | Supported   |
+| macOS   | Supported | Supported   |
+| Windows | Supported | Unsupported |
 
 By default, **TFHE-rs** makes the assumption that hardware AES features are enabled on the target CPU. The required CPU features are:
 - x86_64: sse2, aesni
