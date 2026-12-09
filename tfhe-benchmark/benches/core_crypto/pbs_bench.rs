@@ -947,9 +947,8 @@ mod cuda {
     use super::BenchPbsParams;
     use benchmark::params::{core_benchmark_parameters, core_multi_bit_benchmark_parameters};
     use benchmark::utilities::{
-        cuda_local_keys_core, cuda_local_streams_core, is_gpu_pbs_polynomial_size_supported,
-        throughput_num_threads, write_to_json, CpuKeys, CpuKeysBuilder, CudaIndexes, CudaLocalKeys,
-        OperatorType,
+        cuda_local_keys_core, cuda_local_streams_core, throughput_num_threads, write_to_json,
+        CpuKeys, CpuKeysBuilder, CudaIndexes, CudaLocalKeys, OperatorType,
     };
     use benchmark_spec::{get_bench_type, BenchmarkSpec, BenchmarkType, CoreCryptoBench};
     use criterion::{Criterion, Throughput};
@@ -960,7 +959,8 @@ mod cuda {
     use tfhe::core_crypto::gpu::lwe_ciphertext_list::CudaLweCiphertextList;
     use tfhe::core_crypto::gpu::{
         cuda_multi_bit_programmable_bootstrap_lwe_ciphertext,
-        cuda_programmable_bootstrap_lwe_ciphertext, get_number_of_gpus, CudaStreams,
+        cuda_programmable_bootstrap_lwe_ciphertext, get_number_of_gpus,
+        is_pbs_polynomial_size_supported, CudaStreams,
     };
     use tfhe::core_crypto::prelude::*;
 
@@ -984,7 +984,7 @@ mod cuda {
             SecretRandomGenerator::<DefaultRandomGenerator>::new(seeder.seed());
 
         for (name, params) in parameters.iter() {
-            if !is_gpu_pbs_polynomial_size_supported(params.polynomial_size) {
+            if !is_pbs_polynomial_size_supported(params.polynomial_size) {
                 println!(
                     "[WARNING] polynomial size is not supported by the GPU PBS for parameters set '{}' (got: {})",
                     name, params.polynomial_size.0
@@ -1242,7 +1242,7 @@ mod cuda {
             SecretRandomGenerator::<DefaultRandomGenerator>::new(seeder.seed());
 
         for (name, params, grouping_factor) in parameters.iter() {
-            if !is_gpu_pbs_polynomial_size_supported(params.polynomial_size) {
+            if !is_pbs_polynomial_size_supported(params.polynomial_size) {
                 println!(
                     "[WARNING] polynomial size is not supported by the GPU PBS for parameters set '{}' (got: {})",
                     name, params.polynomial_size.0

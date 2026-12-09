@@ -60,6 +60,11 @@ bool cuda_multi_bit_pbs_golden_is_supported_async(uint32_t gpu_index);
 // above: the two policies are independent and may diverge.
 bool cuda_fft16x16x4_is_supported_async(uint32_t gpu_index);
 
+// True iff the 64-bit PBS, classic and multi-bit, is implemented for this
+// polynomial size. Single source of truth for the backend dispatch and for
+// the callers that select parameters for the GPU (tests, benchmarks).
+bool cuda_pbs_64_supports_polynomial_size_async(uint32_t polynomial_size);
+
 void cuda_convert_lwe_programmable_bootstrap_key_64_async(
     void *stream, uint32_t gpu_index, void *dest, void const *src,
     CudaLweBootstrapKeyParamsFFI bsk_params);

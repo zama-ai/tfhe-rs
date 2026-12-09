@@ -275,6 +275,14 @@ pub fn is_cuda_available() -> bool {
     result == 1u32
 }
 
+/// Whether the CUDA backend implements the 64-bit programmable bootstrap, classic and multi-bit,
+/// for this polynomial size. Use it to select the parameters to run on the GPU.
+pub fn is_pbs_polynomial_size_supported(polynomial_size: PolynomialSize) -> bool {
+    u32::try_from(polynomial_size.0).is_ok_and(|polynomial_size| unsafe {
+        cuda_pbs_64_supports_polynomial_size_async(polynomial_size)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

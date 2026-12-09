@@ -63,6 +63,9 @@ public:
 // Degree type used only for the specialized PBS based on FFT16x16x4
 // In that case each thread works with 32 elements.
 template <int N> class AccumulatorDegree {
+  static_assert(N == 2048, "AccumulatorDegree is only defined for the "
+                           "specialized PBS, which works on N = 2048");
+
 public:
   constexpr static int degree = N;
   constexpr static int opt = 32;

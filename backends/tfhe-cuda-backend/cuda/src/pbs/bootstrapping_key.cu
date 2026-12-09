@@ -284,6 +284,10 @@ bool cuda_fft16x16x4_is_supported_async(uint32_t gpu_index) {
   return prop.major >= 8;
 }
 
+bool cuda_pbs_64_supports_polynomial_size_async(uint32_t polynomial_size) {
+  return pbs_64_supports_polynomial_size(polynomial_size);
+}
+
 void cuda_convert_lwe_programmable_bootstrap_key_u128_async(
     cudaStream_t stream, uint32_t gpu_index, double *dest,
     __uint128_t const *src, uint32_t polynomial_size,
