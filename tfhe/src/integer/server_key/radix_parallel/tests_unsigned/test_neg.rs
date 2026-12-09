@@ -15,7 +15,7 @@ use crate::integer::{BooleanBlock, RadixCiphertext, RadixClientKey, ServerKey};
 use crate::shortint::ciphertext::MaxDegree;
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 
 create_parameterized_test!(integer_default_neg);
@@ -68,7 +68,7 @@ where
     let sks = Arc::new(sks);
     let cks = RadixClientKey::from((cks, NB_CTXT));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let modulus = unsigned_modulus(cks.parameters().message_modulus(), NB_CTXT as u32);
 
@@ -83,7 +83,7 @@ where
     let mut expected_degrees = ExpectedDegrees::new(Degree::new(0), NB_CTXT);
 
     for _ in 0..nb_tests {
-        let clear = rng.gen::<u64>() % modulus;
+        let clear = rng.random::<u64>() % modulus;
 
         let ctxt = cks.encrypt(clear);
 
@@ -178,7 +178,7 @@ where
 
     // Whenever the negation is accepted, doing it must leave every block within what
     // it can hold.
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let notable_degrees = [
         0,
         1,
@@ -189,10 +189,10 @@ where
     for _ in 0..nb_tests {
         let degrees = (0..NB_CTXT)
             .map(|_| {
-                if rng.gen_bool(0.5) {
-                    notable_degrees[rng.gen_range(0..notable_degrees.len())]
+                if rng.random_bool(0.5) {
+                    notable_degrees[rng.random_range(0..notable_degrees.len())]
                 } else {
-                    rng.gen_range(0..=max_degree.get())
+                    rng.random_range(0..=max_degree.get())
                 }
             })
             .collect::<Vec<_>>();

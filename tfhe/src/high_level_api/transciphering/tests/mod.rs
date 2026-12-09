@@ -45,7 +45,7 @@ fn test_case_one_time_pad_squashed_noise(
     use crate::prelude::*;
     use crate::transciphering::{KeyStreamLayout, OneTimePadPlainSecretMask};
     use crate::CompressedSquashedNoiseCiphertextListConformanceParams;
-    use rand::Rng;
+    use rand::RngExt;
 
     let conformance_params =
         CompressedSquashedNoiseOneTimePadFheSecretMaskConformanceParams::try_from(cpu_server_key)
@@ -56,9 +56,9 @@ fn test_case_one_time_pad_squashed_noise(
         KeyStreamLayout::single_bit(),
     );
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let n_bits = 64;
-    let pad_bytes: Vec<u8> = (0..n_bits / 8).map(|_| rng.gen()).collect();
+    let pad_bytes: Vec<u8> = (0..n_bits / 8).map(|_| rng.random()).collect();
     let plain_mask = OneTimePadPlainSecretMask::new(pad_bytes, n_bits);
 
     let squashed = OneTimePadFheSecretMask::try_encrypt(plain_mask.clone(), client_key)
@@ -104,13 +104,13 @@ fn test_case_stream_ciphertext_list(client_key: &crate::ClientKey) {
         OneTimePadPlainSecretMask, OneTimePadPlainState, StreamCipherKind,
     };
     use crate::{FheBool, FheInt8, FheUint4};
-    use rand::Rng;
+    use rand::RngExt;
 
-    let mut rng = rand::thread_rng();
-    let input_a: u64 = rng.gen();
-    let input_b: bool = rng.gen();
-    let input_c: i8 = rng.gen();
-    let input_d: u8 = rng.gen_range(0..16);
+    let mut rng = rand::rng();
+    let input_a: u64 = rng.random();
+    let input_b: bool = rng.random();
+    let input_c: i8 = rng.random();
+    let input_d: u8 = rng.random_range(0..16);
 
     let mut builder = StreamCiphertextList::builder();
     builder
@@ -122,7 +122,7 @@ fn test_case_stream_ciphertext_list(client_key: &crate::ClientKey) {
     let n_bits = builder.n_bits();
     assert_eq!(n_bits, 64 + 8 + 8 + 8);
 
-    let pad_bytes: Vec<u8> = (0..n_bits / 8).map(|_| rng.gen()).collect();
+    let pad_bytes: Vec<u8> = (0..n_bits / 8).map(|_| rng.random()).collect();
     let pad = OneTimePadPlainSecretMask::new(pad_bytes, n_bits);
 
     // Client: encrypt the values with the pad
@@ -185,12 +185,12 @@ fn test_case_one_time_pad_using_oprf(client_key: &crate::ClientKey) {
     use crate::prelude::*;
     use crate::transciphering::{OneTimePadPlainSecretMask, OneTimePadPlainState};
     use crate::Seed;
-    use rand::Rng;
+    use rand::RngExt;
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // Server: generate a random FHE pad
-    let seed = rng.gen();
+    let seed = rng.random();
     let fhe_mask = OneTimePadFheSecretMask::new_random(Seed(seed), 64).unwrap();
     assert_eq!(fhe_mask.tag(), client_key.tag());
 
@@ -215,7 +215,7 @@ fn test_case_one_time_pad_using_oprf(client_key: &crate::ClientKey) {
 
     // Client: encrypt with the pad
     let mut sym = OneTimePadPlainState::new(plain_mask);
-    let input: u64 = rng.gen();
+    let input: u64 = rng.random();
     let sym_cipher = sym.try_encrypt(input).unwrap();
 
     // Server: transcipher with the pad re-generated from the same seed, then with the
@@ -245,10 +245,10 @@ fn test_case_one_time_pad_rejected_inputs(client_key: &crate::ClientKey) {
         StreamCipher,
     };
     use crate::{FheBool, FheInt14, FheUint16, FheUint32, FheUint8};
-    use rand::Rng;
+    use rand::RngExt;
 
-    let mut rng = rand::thread_rng();
-    let pad_bytes: Vec<u8> = (0..2).map(|_| rng.gen()).collect();
+    let mut rng = rand::rng();
+    let pad_bytes: Vec<u8> = (0..2).map(|_| rng.random()).collect();
     let new_pad = || OneTimePadPlainSecretMask::new(pad_bytes.clone(), 16);
 
     let fhe_mask = OneTimePadFheSecretMask::try_encrypt(new_pad(), client_key).unwrap();
@@ -284,13 +284,13 @@ fn test_case_one_time_pad_rejected_inputs(client_key: &crate::ClientKey) {
 
     // Longer than the pad of the session
     let mut longer_pad_bytes = pad_bytes.clone();
-    longer_pad_bytes.extend([rng.gen::<u8>(), rng.gen()]);
+    longer_pad_bytes.extend([rng.random::<u8>(), rng.random()]);
     let long = OneTimePadPlainState::new(OneTimePadPlainSecretMask::new(longer_pad_bytes, 32))
-        .try_encrypt(rng.gen::<u32>())
+        .try_encrypt(rng.random::<u32>())
         .unwrap();
     assert!(fhe_stream.transcipher::<FheUint32>(&long).is_err());
 
-    let input: u16 = rng.gen();
+    let input: u16 = rng.random();
     let honest = OneTimePadPlainState::new(new_pad())
         .try_encrypt(input)
         .unwrap();
@@ -307,10 +307,10 @@ fn test_case_one_time_pad_transcipher_from_shared_pad(client_key: &crate::Client
     use crate::prelude::*;
     use crate::transciphering::{OneTimePadPlainSecretMask, StreamCipherKind};
     use crate::{FheBool, FheUint16, FheUint8};
-    use rand::Rng;
+    use rand::RngExt;
 
-    let mut rng = rand::thread_rng();
-    let pad_bytes: [u8; 4] = rng.gen();
+    let mut rng = rand::rng();
+    let pad_bytes: [u8; 4] = rng.random();
     let fhe_mask = OneTimePadFheSecretMask::try_encrypt(
         OneTimePadPlainSecretMask::new(pad_bytes.to_vec(), 32),
         client_key,
@@ -319,9 +319,9 @@ fn test_case_one_time_pad_transcipher_from_shared_pad(client_key: &crate::Client
 
     // A u16 at bit 0, a bool at bit 16 and a u8 at bit 24, each XORed with its pad bytes. The
     // bool takes a whole byte, its bits past the first one are left masked.
-    let a: u16 = rng.gen();
-    let b: bool = rng.gen();
-    let c: u8 = rng.gen();
+    let a: u16 = rng.random();
+    let b: bool = rng.random();
+    let c: u8 = rng.random();
     let masked = [
         a.to_le_bytes()[0] ^ pad_bytes[0],
         a.to_le_bytes()[1] ^ pad_bytes[1],
@@ -420,14 +420,14 @@ fn mixed_stream_ciphertext_list() -> (
     use super::StreamCiphertextList;
     use crate::integer::U256;
     use crate::transciphering::{OneTimePadPlainSecretMask, OneTimePadPlainState};
-    use rand::Rng;
+    use rand::RngExt;
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let values = MixedClearValues {
         // Below 2^160 - 1, so that adding 1 stays in 160 bits
-        address: U256::from((rng.gen(), u128::from(rng.gen_range(0..u32::MAX)))),
-        large: rng.gen(),
-        wide: U256::from((rng.gen(), rng.gen())),
+        address: U256::from((rng.random(), u128::from(rng.random_range(0..u32::MAX)))),
+        large: rng.random(),
+        wide: U256::from((rng.random(), rng.random())),
     };
 
     let mut builder = StreamCiphertextList::builder();
@@ -446,7 +446,7 @@ fn mixed_stream_ciphertext_list() -> (
         .push(false);
 
     let n_bits = builder.n_bits();
-    let pad_bytes: Vec<u8> = (0..n_bits.div_ceil(8)).map(|_| rng.gen()).collect();
+    let pad_bytes: Vec<u8> = (0..n_bits.div_ceil(8)).map(|_| rng.random()).collect();
     let pad = OneTimePadPlainSecretMask::new(pad_bytes, n_bits);
     let list = builder
         .build(&mut OneTimePadPlainState::new(pad.clone()))
@@ -573,15 +573,15 @@ fn test_case_several_stream_ciphertext_lists(client_key: &crate::ClientKey) {
     use crate::prelude::*;
     use crate::transciphering::{OneTimePadPlainSecretMask, OneTimePadPlainState};
     use crate::{FheBool, FheInt8, FheUint16, FheUint32, FheUint4};
-    use rand::Rng;
+    use rand::RngExt;
 
-    let mut rng = rand::thread_rng();
-    let pad_bytes: Vec<u8> = (0..16).map(|_| rng.gen()).collect();
+    let mut rng = rand::rng();
+    let pad_bytes: Vec<u8> = (0..16).map(|_| rng.random()).collect();
     let pad = OneTimePadPlainSecretMask::new(pad_bytes, 128);
-    let input_u16: u16 = rng.gen();
-    let input_i8: i8 = rng.gen();
-    let input_u32: u32 = rng.gen();
-    let input_u4: u8 = rng.gen_range(0..16);
+    let input_u16: u16 = rng.random();
+    let input_i8: i8 = rng.random();
+    let input_u32: u32 = rng.random();
+    let input_u4: u8 = rng.random_range(0..16);
 
     // Client
     let mut sym = OneTimePadPlainState::new(pad.clone());
@@ -637,15 +637,15 @@ fn test_case_stream_ciphertext_list_past_the_pad(client_key: &crate::ClientKey) 
     use crate::prelude::*;
     use crate::transciphering::{OneTimePadPlainSecretMask, OneTimePadPlainState, StreamCipher};
     use crate::{FheUint16, FheUint8};
-    use rand::Rng;
+    use rand::RngExt;
 
-    let mut rng = rand::thread_rng();
-    let input_a: u8 = rng.gen();
-    let input_b: u8 = rng.gen();
-    let input_c: u16 = rng.gen();
+    let mut rng = rand::rng();
+    let input_a: u8 = rng.random();
+    let input_b: u8 = rng.random();
+    let input_c: u16 = rng.random();
 
     // The client has 64 bits of pad, the server the first 32
-    let pad_bytes: Vec<u8> = (0..8).map(|_| rng.gen()).collect();
+    let pad_bytes: Vec<u8> = (0..8).map(|_| rng.random()).collect();
     let client_pad = OneTimePadPlainSecretMask::new(pad_bytes.clone(), 64);
     let server_pad = OneTimePadPlainSecretMask::new(pad_bytes[..4].to_vec(), 32);
 
@@ -657,8 +657,8 @@ fn test_case_stream_ciphertext_list_past_the_pad(client_key: &crate::ClientKey) 
         .build(&mut sym)
         .unwrap();
     let too_long = StreamCiphertextList::builder()
-        .push(rng.gen::<u16>())
-        .push(rng.gen::<u16>())
+        .push(rng.random::<u16>())
+        .push(rng.random::<u16>())
         .build(&mut sym)
         .unwrap();
 
@@ -708,7 +708,7 @@ fn test_case_tampered_stream_ciphertext_list(client_key: &crate::ClientKey) {
         StreamCipherKind, StreamCiphertext,
     };
     use crate::FheUint16;
-    use rand::Rng;
+    use rand::RngExt;
 
     #[derive(serde::Serialize)]
     struct StreamFields {
@@ -742,8 +742,8 @@ fn test_case_tampered_stream_ciphertext_list(client_key: &crate::ClientKey) {
     };
     let unsigned = |n_bits: u32| IntegerStreamCiphertextPart::Unsigned(n_bits.try_into().unwrap());
 
-    let mut rng = rand::thread_rng();
-    let pad_bytes: Vec<u8> = (0..4).map(|_| rng.gen()).collect();
+    let mut rng = rand::rng();
+    let pad_bytes: Vec<u8> = (0..4).map(|_| rng.random()).collect();
     let new_pad = || OneTimePadPlainSecretMask::new(pad_bytes.clone(), 32);
 
     let fhe_mask = OneTimePadFheSecretMask::try_encrypt(new_pad(), client_key).unwrap();
@@ -772,7 +772,7 @@ fn test_case_tampered_stream_ciphertext_list(client_key: &crate::ClientKey) {
         .unwrap();
     assert!(fhe_stream.transcipher_list(&kreyvium_list).is_err());
 
-    let input: u16 = rng.gen();
+    let input: u16 = rng.random();
     let honest = StreamCiphertextList::builder()
         .push(input)
         .build(&mut OneTimePadPlainState::new(new_pad()))

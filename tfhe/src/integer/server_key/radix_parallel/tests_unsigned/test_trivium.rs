@@ -2,7 +2,7 @@ use crate::integer::keycache::KEY_CACHE;
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
 use crate::integer::{RadixCiphertext, RadixClientKey};
 use crate::shortint::parameters::TestParameters;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 
 fn encrypt_bits(cks: &RadixClientKey, bits: &[u64]) -> RadixCiphertext {
@@ -285,9 +285,9 @@ where
     let num_steps = 512;
 
     for i in 0..num_runs {
-        let mut rng = rand::thread_rng();
-        let plain_key: Vec<u8> = (0..80).map(|_| rng.gen_range(0..=1)).collect();
-        let plain_iv: Vec<u8> = (0..80).map(|_| rng.gen_range(0..=1)).collect();
+        let mut rng = rand::rng();
+        let plain_key: Vec<u8> = (0..80).map(|_| rng.random_range(0..=1)).collect();
+        let plain_iv: Vec<u8> = (0..80).map(|_| rng.random_range(0..=1)).collect();
 
         let key_bits_u64: Vec<u64> = plain_key.iter().map(|&x| x as u64).collect();
         let iv_bits_u64: Vec<u64> = plain_iv.iter().map(|&x| x as u64).collect();
@@ -492,9 +492,9 @@ where
     let num_steps: usize = steps.iter().sum();
 
     for i in 0..num_runs {
-        let mut rng = rand::thread_rng();
-        let plain_key: Vec<u8> = (0..80).map(|_| rng.gen_range(0..=1)).collect();
-        let plain_iv: Vec<u8> = (0..80).map(|_| rng.gen_range(0..=1)).collect();
+        let mut rng = rand::rng();
+        let plain_key: Vec<u8> = (0..80).map(|_| rng.random_range(0..=1)).collect();
+        let plain_iv: Vec<u8> = (0..80).map(|_| rng.random_range(0..=1)).collect();
 
         let key_bits_u64: Vec<u64> = plain_key.iter().map(|&x| x as u64).collect();
         let iv_bits_u64: Vec<u64> = plain_iv.iter().map(|&x| x as u64).collect();

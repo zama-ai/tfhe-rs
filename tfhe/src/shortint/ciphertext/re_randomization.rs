@@ -576,7 +576,7 @@ impl CompactPublicKey {
 #[cfg(test)]
 pub(crate) mod test {
 
-    use rand::Rng;
+    use rand::RngExt;
 
     use super::*;
     use crate::core_crypto::commons::parameters::LweSize;
@@ -877,7 +877,7 @@ pub(crate) mod test {
 
     #[test]
     fn test_rerand_compact_list_ci_run_filter() {
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let compute_params = TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
         let cpk_params = TEST_PARAM_PKE_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128_ZKV2;
         let ks_params = TEST_PARAM_KEYSWITCH_PKE_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
@@ -893,10 +893,10 @@ pub(crate) mod test {
         let casting_key: KeySwitchingKeyView<'_> = ksk_builder.as_key_switching_key_view();
 
         let messages: [u64; CT_COUNT] =
-            core::array::from_fn(|_| rng.gen_range(0..cpk_params.message_modulus.0));
+            core::array::from_fn(|_| rng.random_range(0..cpk_params.message_modulus.0));
         let mut enc = pubk.encrypt_slice(&messages);
 
-        let nonce: [u8; 256 / 8] = core::array::from_fn(|_| rng.gen());
+        let nonce: [u8; 256 / 8] = core::array::from_fn(|_| rng.random());
         let mut re_rand_context = ReRandomizationContext::new(*b"TFHE_Rrd", *b"TFHE_Enc");
 
         re_rand_context.add_ciphertext_data_slice(enc.ct_list.as_ref());
@@ -921,7 +921,7 @@ pub(crate) mod test {
     fn test_rerand_proven_compact_list_ci_run_filter() {
         use crate::zk::{CompactPkeCrs, ZkComputeLoad};
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let compute_params = TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
         let cpk_params = TEST_PARAM_PKE_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128_ZKV2;
         let ks_params = TEST_PARAM_KEYSWITCH_PKE_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
@@ -946,7 +946,7 @@ pub(crate) mod test {
         let functions = vec![Some(vec![dyn_id; 1]); CT_COUNT];
 
         let messages: [u64; CT_COUNT] =
-            core::array::from_fn(|_| rng.gen_range(0..cpk_params.message_modulus.0));
+            core::array::from_fn(|_| rng.random_range(0..cpk_params.message_modulus.0));
         let mut enc = pubk
             .encrypt_and_prove_slice(
                 &messages,
@@ -957,7 +957,7 @@ pub(crate) mod test {
             )
             .unwrap();
 
-        let nonce: [u8; 256 / 8] = core::array::from_fn(|_| rng.gen());
+        let nonce: [u8; 256 / 8] = core::array::from_fn(|_| rng.random());
         let mut re_rand_context = ReRandomizationContext::new(*b"TFHE_Rrd", *b"TFHE_Enc");
 
         re_rand_context.add_ciphertext_data_slice(

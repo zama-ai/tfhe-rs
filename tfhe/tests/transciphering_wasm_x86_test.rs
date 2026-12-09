@@ -18,7 +18,7 @@
 
 #![cfg(feature = "integer")]
 
-use rand::Rng;
+use rand::RngExt;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -74,7 +74,7 @@ fn test_transciphering_compat_with_wasm() {
     test_path.push("tests");
     test_path.push("transciphering_wasm_x86_test");
 
-    let root_seed: u128 = rand::thread_rng().gen();
+    let root_seed: u128 = rand::rng().random();
     println!("test_transciphering_compat_with_wasm seed: 0x{root_seed:x}");
     let mut seeder = DeterministicSeeder::<DefaultRandomGenerator>::new(Seed(root_seed));
     let pad_seed = seeder.seed();

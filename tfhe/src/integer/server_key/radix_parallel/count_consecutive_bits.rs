@@ -557,7 +557,7 @@ mod test {
     use crate::integer::keycache::KEY_CACHE;
     use crate::integer::{ClientKey, RadixCiphertext};
     use crate::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128;
-    use rand::{thread_rng, Rng};
+    use rand::RngExt;
 
     #[test]
     fn test_unchecked_new_count_consecutive_bits_trivial_input_param_message_2_carry_2() {
@@ -664,11 +664,11 @@ mod test {
         } else {
             match direction {
                 Direction::Leading => {
-                    (1_u128 << (full_bits - 1)) + thread_rng().gen_range(0..1 << (full_bits - 1))
+                    (1_u128 << (full_bits - 1)) + rand::rng().random_range(0..1 << (full_bits - 1))
                 }
                 Direction::Trailing => {
                     let full_number =
-                        1_u128 + (thread_rng().gen_range(0..1 << (full_bits - 1)) << 1);
+                        1_u128 + (rand::rng().random_range(0..1 << (full_bits - 1)) << 1);
                     full_number << target_result
                 }
             }

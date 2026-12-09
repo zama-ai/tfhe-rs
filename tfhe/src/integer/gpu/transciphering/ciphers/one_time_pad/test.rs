@@ -1,6 +1,6 @@
 use std::num::NonZeroU8;
 
-use rand::Rng;
+use rand::RngExt;
 
 use super::{CudaOneTimePadFheSecretMask, CudaOneTimePadState};
 use crate::core_crypto::gpu::CudaStreams;
@@ -80,7 +80,7 @@ where
         let cpu_key = expanded_key.to_fourier();
         let gpu_key = CudaTranscipheringServerKey::from_expanded_cpu(&expanded_key, &streams);
 
-        let seed: [u8; 32] = rand::thread_rng().gen();
+        let seed: [u8; 32] = rand::rng().random();
         println!("integer_gpu_one_time_pad_new_random {transciphering_params:?} seed={seed:02x?}");
 
         // to_cpu goes through OneTimePadFheSecretMask::new, which checks the degree and noise of
@@ -316,7 +316,7 @@ where
     let transciphering_key = gpu_transciphering_key(&cks, &streams);
     let (msg_mod, carry_mod) = (cuda_sks.message_modulus, cuda_sks.carry_modulus);
 
-    let seed: [u8; 32] = rand::thread_rng().gen();
+    let seed: [u8; 32] = rand::rng().random();
     println!("integer_gpu_one_time_pad_state_matches_cpu seed={seed:02x?}");
 
     // Message sizes fill whole output blocks of 2 bits
@@ -486,7 +486,7 @@ fn integer_gpu_one_time_pad_compressed_mask(meta_params: MetaParameters) {
     let cpu_comp_key = compressed_compression_key.decompress().key;
     let cpu_decomp_key = compressed_decompression_key.decompress().key;
 
-    let seed: [u8; 32] = rand::thread_rng().gen();
+    let seed: [u8; 32] = rand::rng().random();
     println!("integer_gpu_one_time_pad_compressed_mask seed={seed:02x?}");
 
     let new_random = |n_bits: u64| {

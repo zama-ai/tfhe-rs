@@ -1,5 +1,5 @@
 use crate::integer::tests::uint::Uint;
-use rand::{Rng, RngCore};
+use rand::{Rng, RngExt};
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 pub(crate) struct Int {
@@ -25,10 +25,10 @@ impl Int {
         Self { bits: 128, value }.cast(bits)
     }
 
-    pub(crate) fn random(bits: u32) -> impl Fn(&mut dyn RngCore) -> Self {
+    pub(crate) fn random(bits: u32) -> impl Fn(&mut dyn Rng) -> Self {
         move |rng| {
             let range = Self::value_range(bits);
-            let raw = rng.gen_range(range);
+            let raw = rng.random_range(range);
             Self::new(raw, bits)
         }
     }

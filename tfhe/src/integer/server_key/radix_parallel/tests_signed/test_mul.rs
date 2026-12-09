@@ -11,7 +11,7 @@ use crate::integer::tests::create_parameterized_test;
 use crate::integer::{RadixClientKey, ServerKey, SignedRadixCiphertext};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 
 create_parameterized_test!(integer_signed_unchecked_mul);
@@ -52,7 +52,7 @@ fn integer_signed_default_overflowing_mul(param: impl Into<TestParameters>) {
 
     sks.set_deterministic_pbs_execution(true);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = (cks.parameters().message_modulus().0.pow(NB_CTXT as u32) / 2) as i64;
@@ -63,8 +63,8 @@ fn integer_signed_default_overflowing_mul(param: impl Into<TestParameters>) {
     test_inputs[1] = (-modulus, 3);
     test_inputs[2] = (-1, 26);
     for inputs in &mut test_inputs[NB_HARDCODED_VALUES..] {
-        let clear_0 = rng.gen::<i64>() % modulus;
-        let clear_1 = rng.gen::<i64>() % modulus;
+        let clear_0 = rng.random::<i64>() % modulus;
+        let clear_1 = rng.random::<i64>() % modulus;
         *inputs = (clear_0, clear_1);
     }
 
@@ -139,12 +139,12 @@ fn integer_signed_default_overflowing_mul(param: impl Into<TestParameters>) {
     }
 
     let values = [
-        (rng.gen::<i64>() % modulus, rng.gen::<i64>() % modulus),
-        (rng.gen::<i64>() % modulus, rng.gen::<i64>() % modulus),
-        (rng.gen::<i64>() % modulus, rng.gen::<i64>() % modulus),
-        (rng.gen::<i64>() % modulus, rng.gen::<i64>() % modulus),
-        (rng.gen::<i64>() % modulus, 0),
-        (0, rng.gen::<i64>() % modulus),
+        (rng.random::<i64>() % modulus, rng.random::<i64>() % modulus),
+        (rng.random::<i64>() % modulus, rng.random::<i64>() % modulus),
+        (rng.random::<i64>() % modulus, rng.random::<i64>() % modulus),
+        (rng.random::<i64>() % modulus, rng.random::<i64>() % modulus),
+        (rng.random::<i64>() % modulus, 0),
+        (0, rng.random::<i64>() % modulus),
         (0i64, -modulus),
         (-modulus, 3),
     ];
@@ -190,7 +190,7 @@ where
     let cks = RadixClientKey::from((cks, NB_CTXT));
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let modulus = (cks.parameters().message_modulus().0.pow(NB_CTXT as u32) / 2) as i64;
 
@@ -225,7 +225,7 @@ where
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = (cks.parameters().message_modulus().0.pow(NB_CTXT as u32) / 2) as i64;
@@ -235,8 +235,8 @@ where
     let mut clear;
 
     for _ in 0..nb_tests_smaller {
-        let clear_0 = rng.gen::<i64>() % modulus;
-        let clear_1 = rng.gen::<i64>() % modulus;
+        let clear_0 = rng.random::<i64>() % modulus;
+        let clear_1 = rng.random::<i64>() % modulus;
 
         let ctxt_0 = cks.encrypt_signed(clear_0);
         let ctxt_1 = cks.encrypt_signed(clear_1);

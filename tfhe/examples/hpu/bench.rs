@@ -19,7 +19,7 @@ use tfhe::*;
 use tfhe_hpu_backend::prelude::*;
 
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 
 /// Define CLI arguments
 pub use clap::Parser;
@@ -156,7 +156,7 @@ pub fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut rng: StdRng = if let Some(seed) = args.seed {
         SeedableRng::seed_from_u64((seed & u64::MAX as u128) as u64)
     } else {
-        SeedableRng::from_entropy()
+        rand::make_rng()
     };
 
     // Hpu io dump for debug  -------------------------------------------------
@@ -240,7 +240,7 @@ pub fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                             let block = bw / hpu_device.params().pbs_params.message_width;
 
                             let clear = *args.src.get(pos).unwrap_or(
-                                &rng.gen_range(0..=u128::MAX >> (u128::BITS - (bw as u32))),
+                                &rng.random_range(0..=u128::MAX >> (u128::BITS - (bw as u32))),
                             );
                             let fhe = if args.trivial {
                                 sks.create_trivial_radix(clear, block)
@@ -264,7 +264,7 @@ pub fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     let imms = (0..imm_count)
                         .map(|pos| {
                             *args.imm.get(pos).unwrap_or(
-                                &rng.gen_range(0..u128::MAX >> (u128::BITS - (*width as u32))),
+                                &rng.random_range(0..u128::MAX >> (u128::BITS - (*width as u32))),
                             )
                         })
                         .collect::<Vec<_>>();

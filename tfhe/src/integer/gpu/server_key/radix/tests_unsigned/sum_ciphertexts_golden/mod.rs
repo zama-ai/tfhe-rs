@@ -309,7 +309,7 @@ mod multi_bit {
         NUM_BLOCKS, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     };
     use crate::shortint::parameters::PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
-    use rand::Rng;
+    use rand::RngExt;
     use std::fmt::Write;
     use tfhe_cuda_backend::bindings::cuda_multi_bit_pbs_golden_is_supported_async;
 
@@ -377,9 +377,11 @@ mod multi_bit {
         assert_eq!(classical.message_modulus, multi_bit.message_modulus);
         let modulus = classical.message_modulus.0.pow(NUM_BLOCKS as u32);
 
-        let mut rng = rand::thread_rng();
-        let seed: u128 = rng.gen();
-        let messages: Vec<u64> = (0..NUM_INPUTS).map(|_| rng.gen_range(0..modulus)).collect();
+        let mut rng = rand::rng();
+        let seed: u128 = rng.random();
+        let messages: Vec<u64> = (0..NUM_INPUTS)
+            .map(|_| rng.random_range(0..modulus))
+            .collect();
         println!("seed: {seed:#034x}, messages: {messages:?}");
 
         let classical_limbs = run_sum_ciphertexts_golden(classical, seed, &messages);

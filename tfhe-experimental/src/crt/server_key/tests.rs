@@ -1,5 +1,5 @@
 use crate::crt::gen_keys_crt;
-use rand::Rng;
+use rand::RngExt;
 use tfhe::shortint::ciphertext::NoiseLevel;
 use tfhe::shortint::parameters::v1_6::V1_6_PARAM_MESSAGE_5_CARRY_1_KS_PBS_GAUSSIAN_2M128;
 use tfhe::shortint::parameters::*;
@@ -17,11 +17,11 @@ fn integer_unchecked_add_32_bits() {
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
     let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for _ in 0..NB_TESTS {
-        let clear_0 = rng.gen::<u128>() % modulus;
-        let clear_1 = rng.gen::<u128>() % modulus;
+        let clear_0 = rng.random::<u128>() % modulus;
+        let clear_1 = rng.random::<u128>() % modulus;
 
         let ct_zero = cks.encrypt(clear_0 as u64);
         let ct_one = cks.encrypt(clear_1 as u64);
@@ -45,10 +45,10 @@ fn integer_unchecked_neg_32_bits() {
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
     let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for _ in 0..NB_TESTS {
-        let clear_0 = rng.gen::<u128>() % modulus;
+        let clear_0 = rng.random::<u128>() % modulus;
 
         let ct_zero = cks.encrypt(clear_0 as u64);
 
@@ -68,11 +68,11 @@ fn integer_unchecked_sub_32_bits() {
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
     let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for _ in 0..NB_TESTS {
-        let clear_0 = rng.gen::<u128>() % modulus;
-        let clear_1 = rng.gen::<u128>() % modulus;
+        let clear_0 = rng.random::<u128>() % modulus;
+        let clear_1 = rng.random::<u128>() % modulus;
 
         let ct_zero = cks.encrypt(clear_0 as u64);
         let ct_one = cks.encrypt(clear_1 as u64);
@@ -96,11 +96,11 @@ fn integer_unchecked_scalar_add_32_bits() {
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
     let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for _ in 0..NB_TESTS {
-        let clear_0 = rng.gen::<u128>() % modulus;
-        let clear_1 = rng.gen::<u128>() % modulus;
+        let clear_0 = rng.random::<u128>() % modulus;
+        let clear_1 = rng.random::<u128>() % modulus;
 
         let ct_zero = cks.encrypt(clear_0 as u64);
 
@@ -123,11 +123,11 @@ fn integer_unchecked_scalar_sub_32_bits() {
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
     let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for _ in 0..NB_TESTS {
-        let clear_0 = rng.gen::<u128>() % modulus;
-        let clear_1 = rng.gen::<u128>() % modulus;
+        let clear_0 = rng.random::<u128>() % modulus;
+        let clear_1 = rng.random::<u128>() % modulus;
 
         let ct_zero = cks.encrypt(clear_0 as u64);
 
@@ -150,11 +150,11 @@ fn integer_unchecked_mul_parallelized_32_bits() {
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
     let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for _ in 0..NB_TESTS {
-        let clear_0 = rng.gen::<u128>() % modulus;
-        let clear_1 = rng.gen::<u128>() % modulus;
+        let clear_0 = rng.random::<u128>() % modulus;
+        let clear_1 = rng.random::<u128>() % modulus;
 
         let ct_zero = cks.encrypt(clear_0 as u64);
         let ct_one = cks.encrypt(clear_1 as u64);
@@ -179,11 +179,11 @@ fn integer_unchecked_scalar_mul_parallelized_32_bits() {
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
     let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for _ in 0..NB_TESTS {
-        let clear_0 = rng.gen::<u128>() % modulus;
-        let clear_1 = rng.gen::<u128>() % modulus;
+        let clear_0 = rng.random::<u128>() % modulus;
+        let clear_1 = rng.random::<u128>() % modulus;
 
         let ct_zero = cks.encrypt(clear_0 as u64);
 

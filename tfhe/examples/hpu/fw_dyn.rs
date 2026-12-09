@@ -27,7 +27,7 @@ use zhc::ir::OpMap;
 use zhc::PipelineExt;
 
 use rand::rngs::StdRng;
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 
 /// Define CLI arguments
 pub use clap::Parser;
@@ -234,19 +234,19 @@ impl ZhcDynOp {
     /// Random clear sources (`bws` is the width of each source), in a range that exercises the
     /// operation
     fn gen_srcs(&self, bws: &[usize], rng: &mut StdRng) -> Vec<u128> {
-        let full = |rng: &mut StdRng, bw: usize| rng.gen::<u128>() & mask(bw);
+        let full = |rng: &mut StdRng, bw: usize| rng.random::<u128>() & mask(bw);
         match self {
             // Shift amount: mostly in range, sometimes at or above the width (result is 0)
             ZhcDynOp::ShiftR(_) => vec![
                 full(rng, bws[0]),
-                rng.gen_range(0..=(bws[0] as u128 + 2).min(mask(bws[1]))),
+                rng.random_range(0..=(bws[0] as u128 + 2).min(mask(bws[1]))),
             ],
             // b equal or next to a 2 times out of 3: a > b flips around there
             ZhcDynOp::CmpGt(_) => {
                 let a = full(rng, bws[0]);
-                let b = match rng.gen_range(0..3) {
+                let b = match rng.random_range(0..3) {
                     0 => a,
-                    1 => a.wrapping_add(rng.gen_range(0..=2)).wrapping_sub(1) & mask(bws[1]),
+                    1 => a.wrapping_add(rng.random_range(0..=2)).wrapping_sub(1) & mask(bws[1]),
                     _ => full(rng, bws[1]),
                 };
                 vec![a, b]
@@ -256,7 +256,7 @@ impl ZhcDynOp {
             // length or the full width
             ZhcDynOp::MhDiv(_) => {
                 let d = rand_len(rng, bws[1]);
-                let n = if rng.gen() {
+                let n = if rng.random() {
                     rand_len(rng, bws[0])
                 } else {
                     full(rng, bws[0])
@@ -266,11 +266,11 @@ impl ZhcDynOp {
             // Amount below the balance half the time (transfer done), above it otherwise
             // (transfer refused), with balances of random length
             ZhcDynOp::Erc7984(_) => {
-                let from = rand_len(rng, bws[0]) - rng.gen_range(0..=1);
-                let amount = if rng.gen() {
-                    rng.gen_range(0..=from)
+                let from = rand_len(rng, bws[0]) - rng.random_range(0..=1);
+                let amount = if rng.random() {
+                    rng.random_range(0..=from)
                 } else {
-                    rng.gen_range(from..=mask(bws[2]))
+                    rng.random_range(from..=mask(bws[2]))
                 };
                 vec![from, full(rng, bws[1]), amount]
             }
@@ -305,8 +305,8 @@ fn mask(bw: usize) -> u128 {
 
 /// Random value whose bit length is uniform in 1..=bw (top bit set)
 fn rand_len(rng: &mut StdRng, bw: usize) -> u128 {
-    let len = rng.gen_range(1..=bw);
-    (rng.gen::<u128>() & mask(len)) | (1u128 << (len - 1))
+    let len = rng.random_range(1..=bw);
+    (rng.random::<u128>() & mask(len)) | (1u128 << (len - 1))
 }
 
 impl std::fmt::Display for ZhcDynOp {
@@ -409,7 +409,7 @@ pub fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     let mut rng: StdRng = if let Some(seed) = args.seed {
         SeedableRng::seed_from_u64((seed & u64::MAX as u128) as u64)
     } else {
-        SeedableRng::from_entropy()
+        rand::make_rng()
     };
 
     // Instantiate HpuDevice --------------------------------------------------
@@ -594,7 +594,7 @@ pub fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
                     *args
                         .imm
                         .get(pos)
-                        .unwrap_or(&rng.gen_range(0..u128::MAX >> (u128::BITS - (width as u32))))
+                        .unwrap_or(&rng.random_range(0..u128::MAX >> (u128::BITS - (width as u32))))
                 })
                 .collect::<Vec<_>>();
 

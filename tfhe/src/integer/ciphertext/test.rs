@@ -20,7 +20,7 @@ use crate::shortint::parameters::{
 };
 use crate::shortint::AtomicPatternParameters;
 use itertools::Itertools;
-use rand::Rng;
+use rand::RngExt;
 
 const NB_TESTS: usize = 10;
 const NUM_BLOCKS: usize = 32;
@@ -129,7 +129,7 @@ fn test_ciphertext_re_randomization_after_compression_impl(
     let compact_public_encryption_domain_separator = *b"TFHE_Enc";
     let metadata = b"lol".as_slice();
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let message_modulus = cks.parameters().message_modulus();
     let message_modulus_u128: u128 = message_modulus.0.into();
@@ -137,7 +137,7 @@ fn test_ciphertext_re_randomization_after_compression_impl(
     // Unsigned
     let modulus = message_modulus_u128.pow(NUM_BLOCKS as u32);
     for _ in 0..NB_TESTS {
-        let message = rng.gen::<u128>() % modulus;
+        let message = rng.random::<u128>() % modulus;
 
         let clear_radix_blocks: Vec<_> =
             create_clear_radix_block_iterator(message, message_modulus, NUM_BLOCKS).collect();
@@ -181,7 +181,7 @@ fn test_ciphertext_re_randomization_after_compression_impl(
     // Signed
     let modulus = message_modulus_u128.pow((NUM_BLOCKS - 1) as u32) as i128;
     for _ in 0..NB_TESTS {
-        let message = rng.gen::<i128>() % modulus;
+        let message = rng.random::<i128>() % modulus;
 
         let clear_radix_blocks: Vec<_> =
             create_clear_radix_block_iterator(message, message_modulus, NUM_BLOCKS).collect();
@@ -288,7 +288,7 @@ mod zk {
         TEST_PARAM_PKE_TO_BIG_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128_ZKV2,
     };
     use crate::zk::{CompactPkeCrs, ZkComputeLoad};
-    use rand::Rng;
+    use rand::RngExt;
 
     #[test]
     fn test_proven_compact_ciphertext_list_re_randomization() {
@@ -309,13 +309,13 @@ mod zk {
 
         let crs = CompactPkeCrs::from_shortint_params(pke_params, LweCiphertextCount(512)).unwrap();
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let message_modulus = pke_params.message_modulus.0 as u128;
 
         // Unsigned
         {
             let modulus = message_modulus.pow(num_blocks as u32);
-            let message = rng.gen::<u128>() % modulus;
+            let message = rng.random::<u128>() % modulus;
 
             let mut builder = ProvenCompactCiphertextList::builder(&pk);
             builder.push_with_num_blocks(message, num_blocks);
@@ -357,7 +357,7 @@ mod zk {
         // Signed
         {
             let modulus = message_modulus.pow((num_blocks - 1) as u32) as i128;
-            let message = rng.gen::<i128>() % modulus;
+            let message = rng.random::<i128>() % modulus;
 
             let mut builder = ProvenCompactCiphertextList::builder(&pk);
             builder.push_with_num_blocks(message, num_blocks);

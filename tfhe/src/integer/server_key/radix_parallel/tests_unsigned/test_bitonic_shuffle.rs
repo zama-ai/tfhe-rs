@@ -5,7 +5,7 @@ use crate::integer::server_key::radix_parallel::bitonic_shuffle::{
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
 use crate::integer::{RadixCiphertext, RadixClientKey};
 use crate::shortint::parameters::TestParameters;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 use tfhe_csprng::seeders::Seed;
 
@@ -74,11 +74,11 @@ where
 
     executor.setup(&cks, sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for &len in &[2usize, 3, 4, 5, 8, 9, 12, 16] {
-        let clear_keys: Vec<u32> = (0..len).map(|_| rng.gen::<u32>()).collect();
-        let mut clear_data: Vec<u32> = (0..len).map(|_| rng.gen::<u32>()).collect();
+        let clear_keys: Vec<u32> = (0..len).map(|_| rng.random::<u32>()).collect();
+        let mut clear_data: Vec<u32> = (0..len).map(|_| rng.random::<u32>()).collect();
 
         let enc_keys = clear_keys
             .iter()
@@ -107,8 +107,8 @@ where
     // Non-power-of-2 case with a forced MAX key to stress the padding
     {
         let len = 17;
-        let mut clear_keys: Vec<u32> = (0..len).map(|_| rng.gen::<u32>()).collect();
-        let mut clear_data: Vec<u32> = (0..len).map(|_| rng.gen::<u32>()).collect();
+        let mut clear_keys: Vec<u32> = (0..len).map(|_| rng.random::<u32>()).collect();
+        let mut clear_data: Vec<u32> = (0..len).map(|_| rng.random::<u32>()).collect();
         clear_keys[3] = u32::MAX;
         assert!(!clear_keys.len().is_power_of_two());
 
@@ -149,11 +149,11 @@ where
 
     executor.setup(&cks, sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for &len in &[2usize, 3, 4, 5, 8, 9, 12, 16] {
-        let clear_keys: Vec<u32> = (0..len).map(|_| rng.gen::<u32>()).collect();
-        let mut clear_data: Vec<u32> = (0..len).map(|_| rng.gen::<u32>()).collect();
+        let clear_keys: Vec<u32> = (0..len).map(|_| rng.random::<u32>()).collect();
+        let mut clear_data: Vec<u32> = (0..len).map(|_| rng.random::<u32>()).collect();
 
         let enc_keys = clear_keys
             .iter()
@@ -195,10 +195,10 @@ where
 
     executor.setup(&cks, sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for &len in &[2usize, 3, 5, 8, 9] {
-        let mut clear_data: Vec<u32> = (0..len).map(|_| rng.gen::<u32>()).collect();
+        let mut clear_data: Vec<u32> = (0..len).map(|_| rng.random::<u32>()).collect();
         let enc_data = clear_data
             .iter()
             .map(|&v| cks.encrypt(v as u64))
@@ -273,7 +273,7 @@ where
 
     executor.setup(&cks, sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let bits_per_block = cks.parameters().message_modulus().0.ilog2() as usize;
 
     // Keys with arbitrary block counts (independent of the data block count)
@@ -281,9 +281,9 @@ where
         let len = 4usize;
         let key_value_modulus: u64 = 1u64 << (key_num_blocks as u32 * bits_per_block as u32);
         let clear_keys: Vec<u32> = (0..len)
-            .map(|_| (rng.gen::<u64>() % key_value_modulus) as u32)
+            .map(|_| (rng.random::<u64>() % key_value_modulus) as u32)
             .collect();
-        let mut clear_data: Vec<u32> = (0..len).map(|_| rng.gen::<u32>()).collect();
+        let mut clear_data: Vec<u32> = (0..len).map(|_| rng.random::<u32>()).collect();
 
         let key_cks = RadixClientKey::from((cpu_cks.clone(), key_num_blocks));
         let enc_keys: Vec<RadixCiphertext> = clear_keys

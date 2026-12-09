@@ -1,4 +1,4 @@
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 
 use crate::shortint::ciphertext::NoiseLevel;
 use crate::shortint::parameters::test_params::{
@@ -48,10 +48,10 @@ fn one_time_pad_keystream_all_offsets_and_lengths() {
     let max_byte_count = 3usize;
     let max_bit_count = max_byte_count * 8;
 
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     println!("one_time_pad_keystream_all_offsets_and_lengths seed={seed}");
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
-    let mask_bytes: Vec<u8> = (0..max_byte_count).map(|_| rng.gen()).collect();
+    let mask_bytes: Vec<u8> = (0..max_byte_count).map(|_| rng.random()).collect();
 
     for max_bit_count in 1..=max_bit_count {
         println!("max_bit_count={max_bit_count}");
@@ -106,11 +106,11 @@ fn one_time_pad_keystream_all_offsets_and_lengths() {
 
 #[test]
 fn one_time_pad_random_draws() {
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     println!("one_time_pad_random_draws seed={seed}");
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
 
-    let mask_bytes: Vec<u8> = (0..32).map(|_| rng.gen()).collect();
+    let mask_bytes: Vec<u8> = (0..32).map(|_| rng.random()).collect();
     // Cloning for tests, don't do that in production
     let ref_bytes = mask_bytes.clone();
     let bit_count = 8 * mask_bytes.len();
@@ -120,7 +120,7 @@ fn one_time_pad_random_draws() {
     let mut remaining = bit_count;
 
     while remaining != 0 {
-        let n_bits = rng.gen_range(0..=remaining);
+        let n_bits = rng.random_range(0..=remaining);
 
         println!("n_bits: {n_bits}");
 
@@ -141,10 +141,10 @@ fn one_time_pad_random_draws() {
 
 #[test]
 fn one_time_pad_encrypt_decrypt() {
-    let mut rng = rand::thread_rng();
-    let mask_bytes: Vec<u8> = (0..16).map(|_| rng.gen()).collect();
+    let mut rng = rand::rng();
+    let mask_bytes: Vec<u8> = (0..16).map(|_| rng.random()).collect();
     let bit_count = 8 * mask_bytes.len();
-    let data: Vec<u8> = (0..5).map(|_| rng.gen()).collect();
+    let data: Vec<u8> = (0..5).map(|_| rng.random()).collect();
 
     let mut otp = OneTimePadPlainState::new(OneTimePadPlainSecretMask::new(mask_bytes, bit_count));
 
@@ -278,7 +278,7 @@ fn one_time_pad_fhe_keystream_matches_plain_all_offsets_and_lengths_impl(
 ) {
     let bits_per_ct = usize::from(layout.bits_per_ct().get());
 
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     println!(
         "one_time_pad_fhe_keystream_matches_plain_all_offsets_and_lengths \
         bits_per_ct={bits_per_ct} seed={seed}"
@@ -287,7 +287,7 @@ fn one_time_pad_fhe_keystream_matches_plain_all_offsets_and_lengths_impl(
 
     let byte_count = 3usize;
     let max_bit_count = byte_count * 8;
-    let mask_bytes: Vec<u8> = (0..byte_count).map(|_| rng.gen()).collect();
+    let mask_bytes: Vec<u8> = (0..byte_count).map(|_| rng.random()).collect();
 
     // Mask sizes must be a multiple of the number of bits per ciphertext
     for max_bit_count in (0..=max_bit_count).step_by(bits_per_ct) {
@@ -344,11 +344,11 @@ fn one_time_pad_fhe_keystream_matches_plain_all_offsets_and_lengths_impl(
 fn one_time_pad_fhe_sequential_draws_advance_counter() {
     let (cks, sks) = gen_keys(TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128);
 
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     println!("one_time_pad_fhe_sequential_draws_advance_counter seed={seed}");
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
 
-    let mask_bytes: Vec<u8> = (0..8).map(|_| rng.gen()).collect();
+    let mask_bytes: Vec<u8> = (0..8).map(|_| rng.random()).collect();
     let bit_count = 8 * mask_bytes.len();
 
     let plain_mask = OneTimePadPlainSecretMask::new(mask_bytes, bit_count);
@@ -437,13 +437,13 @@ fn one_time_pad_fhe_transcipher_round_trip_impl(
     layout: Option<KeyStreamLayout>,
     message_bit_counts: &[usize],
 ) {
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     println!("one_time_pad_fhe_transcipher_round_trip seed: {seed}");
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
 
     let (cks, sks) = gen_keys(params);
 
-    let mask_bytes: Vec<u8> = (0..8).map(|_| rng.gen()).collect();
+    let mask_bytes: Vec<u8> = (0..8).map(|_| rng.random()).collect();
     let bit_count = 8 * mask_bytes.len();
 
     let plain_mask = OneTimePadPlainSecretMask::new(mask_bytes, bit_count);
@@ -457,7 +457,7 @@ fn one_time_pad_fhe_transcipher_round_trip_impl(
     let mut plain_otp = OneTimePadPlainState::new(plain_mask);
 
     for (i, &n_bits) in message_bit_counts.iter().enumerate() {
-        let mut message: Vec<u8> = (0..n_bits.div_ceil(8)).map(|_| rng.gen()).collect();
+        let mut message: Vec<u8> = (0..n_bits.div_ceil(8)).map(|_| rng.random()).collect();
         // Clear the bits above n_bits, they are not recovered by the decryption
         if let Some(last) = message.last_mut() {
             *last &= u8::MAX >> ((8 - n_bits % 8) % 8);
@@ -516,13 +516,13 @@ fn one_time_pad_fhe_transcipher_round_trip_3_3() {
 fn one_time_pad_fhe_transcipher_error_paths() {
     use rand::SeedableRng;
 
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     println!("one_time_pad_fhe_transcipher_error_paths seed: {seed}");
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
 
     let (cks, sks) = gen_keys(TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128);
 
-    let mask_bytes: Vec<u8> = (0..8).map(|_| rng.gen()).collect();
+    let mask_bytes: Vec<u8> = (0..8).map(|_| rng.random()).collect();
     let bit_count = 8 * mask_bytes.len();
 
     let plain_mask = OneTimePadPlainSecretMask::new(mask_bytes, bit_count);
@@ -533,8 +533,8 @@ fn one_time_pad_fhe_transcipher_error_paths() {
     let mut plain_otp = OneTimePadPlainState::new(plain_mask);
 
     // A ciphertext from another cipher family is refused.
-    let key_bits: [bool; 128] = std::array::from_fn(|_| rng.gen());
-    let iv_bits: [bool; 128] = std::array::from_fn(|_| rng.gen());
+    let key_bits: [bool; 128] = std::array::from_fn(|_| rng.random());
+    let iv_bits: [bool; 128] = std::array::from_fn(|_| rng.random());
     let kreyvium_ct = KreyviumPlainState::new(key_bits, iv_bits)
         .encrypt(&[0u8; 4])
         .unwrap();
@@ -553,8 +553,8 @@ fn one_time_pad_fhe_transcipher_error_paths() {
     );
 
     // Client encrypts two messages; the server sees the second one first.
-    let msg_1: Vec<u8> = (0..3).map(|_| rng.gen()).collect();
-    let msg_2: Vec<u8> = (0..4).map(|_| rng.gen()).collect();
+    let msg_1: Vec<u8> = (0..3).map(|_| rng.random()).collect();
+    let msg_2: Vec<u8> = (0..4).map(|_| rng.random()).collect();
     let ct_1 = plain_otp.encrypt(&msg_1).unwrap(); // bits 0..24
     let layout_1 = TranscipheringOutputLayout::radix(ct_1.n_bits(), sks.message_modulus).unwrap();
     let ct_2 = plain_otp.encrypt(&msg_2).unwrap(); // bits 24..56
@@ -831,7 +831,7 @@ fn one_time_pad_fhe_new_random_prefix() {
         let private_key = TranscipheringPrivateKey::new(&cks, params);
         let transciphering_key = TranscipheringServerKey::new(&private_key, &cks).unwrap();
 
-        let seed: [u8; 32] = rand::thread_rng().gen();
+        let seed: [u8; 32] = rand::rng().random();
         println!("one_time_pad_fhe_new_random_prefix params={params:?} seed={seed:02x?}");
 
         let decrypted_mask = |n_bits| -> Vec<u64> {

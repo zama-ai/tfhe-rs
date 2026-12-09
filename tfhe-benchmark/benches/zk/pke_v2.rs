@@ -1,7 +1,7 @@
 use benchmark_spec::zk::pke::{PkeBench, PkeProof, PkeVerify, ZkBound, ZkPairingMode};
 use benchmark_spec::Backend;
 use criterion::{criterion_group, criterion_main, Criterion};
-use rand::Rng;
+use rand::RngExt;
 use tfhe_zk_pok::proofs::pke_v2::{prove, verify, Bound, VerificationPairingMode};
 use tfhe_zk_pok::proofs::ComputeLoad;
 use utils::{
@@ -35,7 +35,7 @@ fn bench_pke_v2_prove(c: &mut Criterion) {
         .sample_size(15)
         .measurement_time(std::time::Duration::from_secs(60));
 
-    let rng = &mut rand::thread_rng();
+    let rng = &mut rand::rng();
 
     for ((params, param_name), load, bound) in itertools::iproduct!(
         [
@@ -56,7 +56,7 @@ fn bench_pke_v2_prove(c: &mut Criterion) {
         let bench_id = spec.to_string();
         println!("{bench_id}");
 
-        let seed: u128 = rng.gen();
+        let seed: u128 = rng.random();
 
         bench_group.bench_function(&bench_id, |b| {
             b.iter(|| {
@@ -82,7 +82,7 @@ fn bench_pke_v2_verify(c: &mut Criterion) {
         .sample_size(15)
         .measurement_time(std::time::Duration::from_secs(60));
 
-    let rng = &mut rand::thread_rng();
+    let rng = &mut rand::rng();
 
     for ((params, param_name), load, bound, pairing_mode) in itertools::iproduct!(
         [
@@ -110,7 +110,7 @@ fn bench_pke_v2_verify(c: &mut Criterion) {
         let bench_id = spec.to_string();
         println!("{bench_id}");
 
-        let seed: u128 = rng.gen();
+        let seed: u128 = rng.random();
 
         let proof = prove(
             (&public_param, &public_commit),
@@ -149,7 +149,7 @@ mod gpu {
             .sample_size(15)
             .measurement_time(std::time::Duration::from_secs(60));
 
-        let rng = &mut rand::thread_rng();
+        let rng = &mut rand::rng();
 
         for ((params, param_name), load, bound) in itertools::iproduct!(
             [
@@ -171,7 +171,7 @@ mod gpu {
             let bench_id = spec.to_string();
             println!("{bench_id}");
 
-            let seed: u128 = rng.gen();
+            let seed: u128 = rng.random();
 
             bench_group.bench_function(&bench_id, |b| {
                 b.iter(|| {
@@ -197,7 +197,7 @@ mod gpu {
             .sample_size(15)
             .measurement_time(std::time::Duration::from_secs(60));
 
-        let rng = &mut rand::thread_rng();
+        let rng = &mut rand::rng();
 
         for ((params, param_name), load, bound, pairing_mode) in itertools::iproduct!(
             [
@@ -226,7 +226,7 @@ mod gpu {
             let bench_id = spec.to_string();
             println!("{bench_id}");
 
-            let seed: u128 = rng.gen();
+            let seed: u128 = rng.random();
 
             // Use GPU prove to generate the proof
             let proof = gpu_pke_v2::prove(

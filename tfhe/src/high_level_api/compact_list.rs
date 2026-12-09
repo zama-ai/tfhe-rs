@@ -858,11 +858,11 @@ pub(crate) mod zk {
         use crate::integer::ciphertext::IntegerProvenCompactCiphertextListConformanceParams;
         use crate::shortint::parameters::*;
 
-        use rand::{thread_rng, Rng};
+        use rand::RngExt;
 
         #[test]
         fn conformance_zk_compact_ciphertext_list() {
-            let mut rng = thread_rng();
+            let mut rng = rand::rng();
 
             let params = PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
 
@@ -880,8 +880,8 @@ pub(crate) mod zk {
 
             let metadata = b"TFHE-rs";
 
-            let clear_a = rng.gen::<u64>();
-            let clear_b = rng.gen::<bool>();
+            let clear_a = rng.random::<u64>();
+            let clear_b = rng.random::<bool>();
 
             let proven_compact_list = crate::ProvenCompactCiphertextList::builder(&public_key)
                 .push(clear_a)
@@ -1176,7 +1176,7 @@ mod tests {
         set_server_key, CompactCiphertextList, CompactCiphertextListConformanceParams,
         CompactPublicKey, FheBool, FheInt64, FheUint16, FheUint2, FheUint32, FheUint8,
     };
-    use rand::{thread_rng, Rng};
+    use rand::RngExt;
     use tfhe_safe_serialize::{DeserializationConfig, SerializationConfig};
 
     #[cfg(feature = "gpu")]
@@ -1261,9 +1261,9 @@ mod tests {
 
         set_server_key(sk);
 
-        let mut rng = thread_rng();
-        let seed_a: [u8; 16] = rng.gen();
-        let seed_b: [u8; 16] = rng.gen();
+        let mut rng = rand::rng();
+        let seed_a: [u8; 16] = rng.random();
+        let seed_b: [u8; 16] = rng.random();
         println!("seeded test — seed_a: {seed_a:?}, seed_b: {seed_b:?}");
 
         let build = |seed: &[u8]| {
@@ -1910,9 +1910,9 @@ mod tests {
         let crs = CompactPkeCrs::from_config(config, 32).unwrap();
         let metadata = b"seed";
 
-        let mut rng = thread_rng();
-        let seed_a: [u8; 16] = rng.gen();
-        let seed_b: [u8; 16] = rng.gen();
+        let mut rng = rand::rng();
+        let seed_a: [u8; 16] = rng.random();
+        let seed_b: [u8; 16] = rng.random();
         println!("proven seeded test — seed_a: {seed_a:?}, seed_b: {seed_b:?}");
 
         let build = |seed: &[u8]| {

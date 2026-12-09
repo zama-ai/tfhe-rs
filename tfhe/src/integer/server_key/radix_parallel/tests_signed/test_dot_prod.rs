@@ -7,7 +7,7 @@ use crate::integer::tests::create_parameterized_test;
 use crate::integer::{BooleanBlock, RadixClientKey, ServerKey, SignedRadixCiphertext};
 use crate::shortint::ciphertext::NoiseLevel;
 use crate::shortint::parameters::TestParameters;
-use rand::{thread_rng, Rng};
+use rand::RngExt;
 use std::sync::Arc;
 
 use crate::shortint::parameters::test_params::*;
@@ -58,7 +58,7 @@ pub(crate) fn signed_default_boolean_one_hot_dot_prod_test_case<P, E>(
     let sks = Arc::new(sks);
 
     let cks = RadixClientKey::from((cks, NB_CTXT));
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
 
     dot_prod_executor.setup(&cks, sks.clone());
 
@@ -70,11 +70,11 @@ pub(crate) fn signed_default_boolean_one_hot_dot_prod_test_case<P, E>(
     }
 
     for _ in 0..nb_tests {
-        let vector_size = rng.gen_range(1..MAX_VEC_LEN);
+        let vector_size = rng.random_range(1..MAX_VEC_LEN);
 
         // 'one-hot': at most one boolean encrypts a `true`
-        let hot_index = if rng.gen_bool(0.5) {
-            Some(rng.gen_range(0..vector_size))
+        let hot_index = if rng.random_bool(0.5) {
+            Some(rng.random_range(0..vector_size))
         } else {
             None
         };
@@ -82,7 +82,7 @@ pub(crate) fn signed_default_boolean_one_hot_dot_prod_test_case<P, E>(
             .map(|i| hot_index == Some(i))
             .collect::<Vec<_>>();
         let clear_values = (0..vector_size)
-            .map(|_| rng.gen_range(-half_modulus..half_modulus))
+            .map(|_| rng.random_range(-half_modulus..half_modulus))
             .collect::<Vec<_>>();
 
         let mut e_booleans = clear_booleans
@@ -99,11 +99,11 @@ pub(crate) fn signed_default_boolean_one_hot_dot_prod_test_case<P, E>(
         if let Some(hot) = hot_index {
             // Replace the single `true` block with a non-clean, non-zero (possibly
             // non-boolean) encryption. Cleaning maps it back to `true`.
-            let non_zero = rng.gen_range(1..sks.message_modulus().0);
+            let non_zero = rng.random_range(1..sks.message_modulus().0);
             e_booleans[hot] = BooleanBlock(cks.encrypt_one_block(non_zero));
         } else {
             // All-false: just raise the noise of some block (value stays `false`).
-            let index = rng.gen_range(0..e_booleans.len());
+            let index = rng.random_range(0..e_booleans.len());
             e_booleans[index].0.set_noise_level(
                 NoiseLevel::NOMINAL + NoiseLevel(1),
                 params.max_noise_level(),
@@ -113,7 +113,7 @@ pub(crate) fn signed_default_boolean_one_hot_dot_prod_test_case<P, E>(
         // Corrupt one radix input by leaving non-empty carries (value is unchanged), so
         // the default op has to clean its radix inputs before computing.
         {
-            let index = rng.gen_range(0..e_values.len());
+            let index = rng.random_range(0..e_values.len());
             sks.unchecked_scalar_add_assign(&mut e_values[index], 1i64);
             sks.unchecked_scalar_sub_assign(&mut e_values[index], 1i64);
         }

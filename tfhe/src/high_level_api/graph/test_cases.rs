@@ -5,7 +5,7 @@
 //! over the backend so the same cases can be re-run against any backend (e.g. a
 //! future GPU backend) by passing a different `ExecutionBackend` implementation.
 use rand::rngs::ThreadRng;
-use rand::{thread_rng, Rng};
+use rand::RngExt;
 
 use crate::graph::backends::cpu::{CpuInputList, RuntimeValue};
 use crate::graph::backends::ExecutionBackend;
@@ -24,24 +24,24 @@ const SCALAR_MASK_U32: u32 = 0xFF00_FF00;
 const SCALAR_SHIFT: u32 = 5;
 
 fn rand_u32(rng: &mut ThreadRng) -> u32 {
-    rng.gen()
+    rng.random()
 }
 
 fn rand_u32_nonzero(rng: &mut ThreadRng) -> u32 {
-    rng.gen_range(1..=u32::MAX)
+    rng.random_range(1..=u32::MAX)
 }
 
 fn rand_shift_amount(rng: &mut ThreadRng) -> u32 {
-    rng.gen_range(0..32)
+    rng.random_range(0..32)
 }
 
 fn rand_i32(rng: &mut ThreadRng) -> i32 {
-    rng.gen()
+    rng.random()
 }
 
 fn rand_i32_nonzero(rng: &mut ThreadRng) -> i32 {
     loop {
-        let v: i32 = rng.gen();
+        let v: i32 = rng.random();
         if v != 0 {
             return v;
         }
@@ -65,7 +65,7 @@ fn check_uint32_binary<B: ExecutionBackend, F, G, R>(
     G: Fn(u32, u32) -> u32,
     R: Fn(&mut ThreadRng) -> u32,
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let mut cases: Vec<(u32, u32)> = edge_cases.to_vec();
     for _ in 0..NUM_RANDOM_TRIALS {
         cases.push((rand_u32(&mut rng), rhs_sample(&mut rng)));
@@ -107,10 +107,10 @@ fn check_uint32_compare<B: ExecutionBackend, F, G>(
     F: Fn(&mut ExecutionGraphBuilder, ValueId, ValueId) -> Result<ValueId, BuilderError>,
     G: Fn(u32, u32) -> bool,
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let mut cases: Vec<(u32, u32)> = edge_cases.to_vec();
     for _ in 0..NUM_RANDOM_TRIALS {
-        cases.push((rng.gen(), rng.gen()));
+        cases.push((rng.random(), rng.random()));
     }
 
     let mut b = ExecutionGraphBuilder::new();
@@ -147,10 +147,10 @@ fn check_uint32_unary<B: ExecutionBackend, F, G>(
     F: Fn(&mut ExecutionGraphBuilder, ValueId) -> Result<ValueId, BuilderError>,
     G: Fn(u32) -> u32,
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let mut cases: Vec<u32> = edge_cases.to_vec();
     for _ in 0..NUM_RANDOM_TRIALS {
-        cases.push(rng.gen());
+        cases.push(rng.random());
     }
 
     let mut b = ExecutionGraphBuilder::new();
@@ -182,10 +182,10 @@ fn check_uint32_overflowing<B: ExecutionBackend, F, G>(
     F: Fn(&mut ExecutionGraphBuilder, ValueId, ValueId) -> Result<(ValueId, ValueId), BuilderError>,
     G: Fn(u32, u32) -> (u32, bool),
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let mut cases: Vec<(u32, u32)> = edge_cases.to_vec();
     for _ in 0..NUM_RANDOM_TRIALS {
-        cases.push((rng.gen(), rng.gen()));
+        cases.push((rng.random(), rng.random()));
     }
 
     // Two outputs per case: result at 2*i, overflow flag at 2*i + 1.
@@ -225,10 +225,10 @@ fn check_uint32_scalar<B: ExecutionBackend, F, G>(
     F: Fn(&mut ExecutionGraphBuilder, ValueId) -> Result<ValueId, BuilderError>,
     G: Fn(u32) -> u32,
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let mut cases: Vec<u32> = edge_cases.to_vec();
     for _ in 0..NUM_RANDOM_TRIALS {
-        cases.push(rng.gen());
+        cases.push(rng.random());
     }
 
     let mut b = ExecutionGraphBuilder::new();
@@ -260,10 +260,10 @@ fn check_uint32_scalar_compare<B: ExecutionBackend, F, G>(
     F: Fn(&mut ExecutionGraphBuilder, ValueId) -> Result<ValueId, BuilderError>,
     G: Fn(u32) -> bool,
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let mut cases: Vec<u32> = edge_cases.to_vec();
     for _ in 0..NUM_RANDOM_TRIALS {
-        cases.push(rng.gen());
+        cases.push(rng.random());
     }
 
     let mut b = ExecutionGraphBuilder::new();
@@ -301,7 +301,7 @@ fn check_int32_binary<B: ExecutionBackend, F, G, R>(
     G: Fn(i32, i32) -> i32,
     R: Fn(&mut ThreadRng) -> i32,
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let mut cases: Vec<(i32, i32)> = edge_cases.to_vec();
     for _ in 0..NUM_RANDOM_TRIALS {
         cases.push((rand_i32(&mut rng), rhs_sample(&mut rng)));
@@ -341,10 +341,10 @@ fn check_int32_compare<B: ExecutionBackend, F, G>(
     F: Fn(&mut ExecutionGraphBuilder, ValueId, ValueId) -> Result<ValueId, BuilderError>,
     G: Fn(i32, i32) -> bool,
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let mut cases: Vec<(i32, i32)> = edge_cases.to_vec();
     for _ in 0..NUM_RANDOM_TRIALS {
-        cases.push((rng.gen(), rng.gen()));
+        cases.push((rng.random(), rng.random()));
     }
 
     let mut b = ExecutionGraphBuilder::new();
@@ -381,10 +381,10 @@ fn check_int32_unary<B: ExecutionBackend, F, G>(
     F: Fn(&mut ExecutionGraphBuilder, ValueId) -> Result<ValueId, BuilderError>,
     G: Fn(i32) -> i32,
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let mut cases: Vec<i32> = edge_cases.to_vec();
     for _ in 0..NUM_RANDOM_TRIALS {
-        cases.push(rng.gen());
+        cases.push(rng.random());
     }
 
     let mut b = ExecutionGraphBuilder::new();
@@ -416,10 +416,10 @@ fn check_int32_overflowing<B: ExecutionBackend, F, G>(
     F: Fn(&mut ExecutionGraphBuilder, ValueId, ValueId) -> Result<(ValueId, ValueId), BuilderError>,
     G: Fn(i32, i32) -> (i32, bool),
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let mut cases: Vec<(i32, i32)> = edge_cases.to_vec();
     for _ in 0..NUM_RANDOM_TRIALS {
-        cases.push((rng.gen(), rng.gen()));
+        cases.push((rng.random(), rng.random()));
     }
 
     // Two outputs per case: result at 2*i, overflow flag at 2*i + 1.
@@ -696,10 +696,10 @@ fn check_int32_shift<B: ExecutionBackend, F, G, R>(
     G: Fn(i32, u32) -> i32,
     R: Fn(&mut ThreadRng) -> u32,
 {
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     let mut cases: Vec<(i32, u32)> = edge_cases.to_vec();
     for _ in 0..NUM_RANDOM_TRIALS {
-        cases.push((rng.gen(), rhs_sample(&mut rng)));
+        cases.push((rng.random(), rhs_sample(&mut rng)));
     }
 
     let mut b = ExecutionGraphBuilder::new();
@@ -735,9 +735,9 @@ pub(crate) fn cast_fheuint32_to_fheint32_case<B: ExecutionBackend>(
     b.output(r).unwrap();
     let graph = b.build().unwrap();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     for _ in 0..NUM_RANDOM_TRIALS {
-        let a: u32 = rng.gen();
+        let a: u32 = rng.random();
         let mut inputs = CpuInputList::new();
         inputs.push(FheUint32::encrypt(a, ck));
         let outputs = backend.execute(&graph, inputs).unwrap();
@@ -756,9 +756,9 @@ pub(crate) fn cast_fheint32_to_fheuint32_case<B: ExecutionBackend>(
     b.output(r).unwrap();
     let graph = b.build().unwrap();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     for _ in 0..NUM_RANDOM_TRIALS {
-        let a: i32 = rng.gen();
+        let a: i32 = rng.random();
         let mut inputs = CpuInputList::new();
         inputs.push(FheInt32::encrypt(a, ck));
         let outputs = backend.execute(&graph, inputs).unwrap();
@@ -776,11 +776,11 @@ pub(crate) fn cmux_fheuint32_case<B: ExecutionBackend>(ck: &ClientKey, backend: 
     b.output(r).unwrap();
     let graph = b.build().unwrap();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     for _ in 0..NUM_RANDOM_TRIALS {
-        let c: bool = rng.gen();
-        let t: u32 = rng.gen();
-        let f: u32 = rng.gen();
+        let c: bool = rng.random();
+        let t: u32 = rng.random();
+        let f: u32 = rng.random();
         let mut inputs = CpuInputList::new();
         inputs.push(FheBool::encrypt(c, ck));
         inputs.push(FheUint32::encrypt(t, ck));
@@ -925,10 +925,10 @@ pub(crate) fn select_fheuint32_then_fhe_else_scalar_case<B: ExecutionBackend>(
     b.output(r).unwrap();
     let graph = b.build().unwrap();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     for _ in 0..NUM_RANDOM_TRIALS {
-        let c: bool = rng.gen();
-        let t: u32 = rng.gen();
+        let c: bool = rng.random();
+        let t: u32 = rng.random();
         let mut inputs = CpuInputList::new();
         inputs.push(FheBool::encrypt(c, ck));
         inputs.push(FheUint32::encrypt(t, ck));
@@ -950,10 +950,10 @@ pub(crate) fn select_fheuint32_then_scalar_else_fhe_case<B: ExecutionBackend>(
     b.output(r).unwrap();
     let graph = b.build().unwrap();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     for _ in 0..NUM_RANDOM_TRIALS {
-        let c: bool = rng.gen();
-        let f: u32 = rng.gen();
+        let c: bool = rng.random();
+        let f: u32 = rng.random();
         let mut inputs = CpuInputList::new();
         inputs.push(FheBool::encrypt(c, ck));
         inputs.push(FheUint32::encrypt(f, ck));
@@ -977,9 +977,9 @@ pub(crate) fn select_fheuint32_both_scalar_case<B: ExecutionBackend>(
     b.output(r).unwrap();
     let graph = b.build().unwrap();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     for _ in 0..NUM_RANDOM_TRIALS {
-        let c: bool = rng.gen();
+        let c: bool = rng.random();
         let mut inputs = CpuInputList::new();
         inputs.push(FheBool::encrypt(c, ck));
         let outputs = backend.execute(&graph, inputs).unwrap();
@@ -1000,10 +1000,10 @@ pub(crate) fn select_fheint32_then_fhe_else_scalar_case<B: ExecutionBackend>(
     b.output(r).unwrap();
     let graph = b.build().unwrap();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     for _ in 0..NUM_RANDOM_TRIALS {
-        let c: bool = rng.gen();
-        let t: i32 = rng.gen();
+        let c: bool = rng.random();
+        let t: i32 = rng.random();
         let mut inputs = CpuInputList::new();
         inputs.push(FheBool::encrypt(c, ck));
         inputs.push(FheInt32::encrypt(t, ck));
@@ -1025,10 +1025,10 @@ pub(crate) fn select_fheint32_then_scalar_else_fhe_case<B: ExecutionBackend>(
     b.output(r).unwrap();
     let graph = b.build().unwrap();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     for _ in 0..NUM_RANDOM_TRIALS {
-        let c: bool = rng.gen();
-        let f: i32 = rng.gen();
+        let c: bool = rng.random();
+        let f: i32 = rng.random();
         let mut inputs = CpuInputList::new();
         inputs.push(FheBool::encrypt(c, ck));
         inputs.push(FheInt32::encrypt(f, ck));
@@ -1052,9 +1052,9 @@ pub(crate) fn select_fheint32_both_scalar_case<B: ExecutionBackend>(
     b.output(r).unwrap();
     let graph = b.build().unwrap();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     for _ in 0..NUM_RANDOM_TRIALS {
-        let c: bool = rng.gen();
+        let c: bool = rng.random();
         let mut inputs = CpuInputList::new();
         inputs.push(FheBool::encrypt(c, ck));
         let outputs = backend.execute(&graph, inputs).unwrap();
@@ -1073,11 +1073,15 @@ pub(crate) fn contains_fheuint32_found_case<B: ExecutionBackend>(ck: &ClientKey,
     b.output(r).unwrap();
     let graph = b.build().unwrap();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     for _ in 0..NUM_RANDOM_TRIALS {
-        let haystack = [rng.gen::<u32>(), rng.gen::<u32>(), rng.gen::<u32>()];
+        let haystack = [
+            rng.random::<u32>(),
+            rng.random::<u32>(),
+            rng.random::<u32>(),
+        ];
         // Always look for an element that IS in the haystack.
-        let needle_val = haystack[rng.gen_range(0..3)];
+        let needle_val = haystack[rng.random_range(0..3)];
         let mut inputs = CpuInputList::new();
         inputs.push(FheUint32::encrypt(needle_val, ck));
         for h in haystack {
@@ -1216,7 +1220,7 @@ pub(crate) fn runtime_clear_input_via_fhe_add_case<B: ExecutionBackend>(
     }
     assert!(found_scalar_add);
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
     for _ in 0..NUM_RANDOM_TRIALS {
         let a: u32 = rand_u32(&mut rng);
         let c: u32 = rand_u32(&mut rng);

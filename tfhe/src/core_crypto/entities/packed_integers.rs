@@ -426,9 +426,9 @@ impl<Scalar: UnsignedInteger> ParameterSetConformant for PackedIntegers<Scalar> 
 #[cfg(test)]
 mod test {
     use super::*;
-    use rand::distributions::uniform::SampleUniform;
-    use rand::distributions::{Distribution, Standard};
-    use rand::Rng;
+    use rand::distr::uniform::SampleUniform;
+    use rand::distr::{Distribution, StandardUniform};
+    use rand::RngExt;
 
     #[test]
     fn pack_unpack() {
@@ -452,7 +452,7 @@ mod test {
     where
         InputScalar:
             UnsignedInteger + SampleUniform + CastInto<PackingScalar> + CastInto<OutputScalar>,
-        Standard: Distribution<InputScalar>,
+        StandardUniform: Distribution<InputScalar>,
         PackingScalar: UnsignedInteger + CastInto<OutputScalar>,
         OutputScalar: UnsignedInteger,
     {
@@ -465,13 +465,13 @@ mod test {
 
         let mut cont = vec![InputScalar::ZERO; len];
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         if log_modulus == InputScalar::BITS {
-            cont.fill_with(|| rng.gen());
+            cont.fill_with(|| rng.random());
         } else {
             let modulus = InputScalar::ONE << log_modulus;
-            cont.fill_with(|| rng.gen_range(InputScalar::ZERO..modulus));
+            cont.fill_with(|| rng.random_range(InputScalar::ZERO..modulus));
         }
 
         let packed =

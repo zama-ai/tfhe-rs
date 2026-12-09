@@ -114,7 +114,7 @@ mod tests {
     use crate::integer::gpu::server_key::CudaServerKey;
     use crate::integer::{ClientKey, RadixClientKey};
     use crate::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
-    use rand::Rng;
+    use rand::RngExt;
 
     const NUM_BLOCKS: usize = 32;
 
@@ -188,10 +188,10 @@ mod tests {
     fn test_goldschmidt_division_correction_boundary() {
         let streams = CudaStreams::new_multi_gpu();
         let (cks, sks) = keys(&streams);
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         for j in 0..16 {
-            let d = (((1u64 << 63) + (rng.gen::<u64>() >> 11)) >> (j * 4)).max(1);
+            let d = (((1u64 << 63) + (rng.random::<u64>() >> 11)) >> (j * 4)).max(1);
             let q = (u64::MAX / d).max(1);
             check(&cks, &sks, &streams, q.wrapping_mul(d), d);
             check(&cks, &sks, &streams, q.wrapping_mul(d) - 1, d);
@@ -202,7 +202,7 @@ mod tests {
     fn test_goldschmidt_division_random() {
         let streams = CudaStreams::new_multi_gpu();
         let (cks, sks) = keys(&streams);
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         // A spread of operand magnitudes, since the error budget depends on how
         // many significant bits the denominator has.
@@ -218,8 +218,8 @@ mod tests {
                 } else {
                     (1u64 << d_bits) - 1
                 };
-                let n = rng.gen_range(0..=n_max);
-                let d = rng.gen_range(1..=d_max);
+                let n = rng.random_range(0..=n_max);
+                let d = rng.random_range(1..=d_max);
                 check(&cks, &sks, &streams, n, d);
             }
         }
@@ -235,11 +235,11 @@ mod tests {
         let (cpu_cks, cpu_sks) =
             gen_keys_radix(PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128, NUM_BLOCKS);
         let sks = CudaServerKey::new(&cpu_cks, &streams);
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         for _ in 0..4 {
-            let n: u64 = rng.gen();
-            let d: u64 = rng.gen_range(1..=u64::MAX);
+            let n: u64 = rng.random();
+            let d: u64 = rng.random_range(1..=u64::MAX);
 
             let ct_n = cpu_cks.encrypt(n);
             let ct_d = cpu_cks.encrypt(d);

@@ -21,7 +21,7 @@ use std::sync::LazyLock;
 /// # Example
 ///
 /// ```rust
-/// use rand::Rng;
+/// use rand::RngExt;
 /// use tfhe::prelude::*;
 /// use tfhe::{set_server_key, ClientKey, CompressedServerKey, ConfigBuilder, FheInt32, GpuIndex};
 ///
@@ -30,9 +30,9 @@ use std::sync::LazyLock;
 /// let csks = CompressedServerKey::new(&client_key);
 /// let server_key = csks.decompress_to_gpu();
 /// set_server_key(server_key);
-/// let mut rng = rand::thread_rng();
-/// let clear_a = rng.gen_range(1..=i32::MAX);
-/// let clear_b = rng.gen_range(1..=i32::MAX);
+/// let mut rng = rand::rng();
+/// let clear_a = rng.random_range(1..=i32::MAX);
+/// let clear_b = rng.random_range(1..=i32::MAX);
 /// let mut a = FheInt32::try_encrypt(clear_a, &client_key).unwrap();
 /// let mut b = FheInt32::try_encrypt(clear_b, &client_key).unwrap();
 /// let ciphertexts_size = a.get_size_on_gpu() + b.get_size_on_gpu();

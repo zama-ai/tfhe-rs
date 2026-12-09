@@ -232,21 +232,21 @@ impl TableIndex {
 #[cfg(test)]
 mod test {
     use super::*;
-    use rand::{thread_rng, Rng};
+    use rand::RngExt;
 
     const REPEATS: usize = 1_000_000;
 
     fn any_table_index() -> impl Iterator<Item = TableIndex> {
         std::iter::repeat_with(|| {
             TableIndex::new(
-                AesIndex(thread_rng().gen()),
-                ByteIndex(thread_rng().gen::<usize>() % BYTES_PER_AES_CALL),
+                AesIndex(rand::rng().random()),
+                ByteIndex(rand::rng().random_range(0..BYTES_PER_AES_CALL)),
             )
         })
     }
 
     fn any_u128() -> impl Iterator<Item = u128> {
-        std::iter::repeat_with(|| thread_rng().gen())
+        std::iter::repeat_with(|| rand::rng().random())
     }
 
     #[test]
@@ -476,11 +476,11 @@ mod test {
                 .1
         );
 
-        let mut rng = thread_rng();
+        let mut rng = rand::rng();
 
         // decrease by something < u128::MAX, then increase by u128::MAX overflows
         for _ in 0..REPEATS {
-            let dec = rng.gen_range(0..=u128::MAX - 1);
+            let dec = rng.random_range(0..=u128::MAX - 1);
             assert!(
                 TableIndex::LAST
                     .decreased(dec)
@@ -493,7 +493,7 @@ mod test {
         // `inc` which inc > dec creates an overflow
         for _ in 0..REPEATS {
             const MID: u128 = u128::MAX / 2;
-            let n = rng.gen::<u128>();
+            let n = rng.random::<u128>();
             let (dec, inc) = if n <= MID {
                 (n, u128::MAX - n)
             } else {

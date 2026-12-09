@@ -3,7 +3,7 @@ use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionEx
 use crate::integer::{RadixCiphertext, RadixClientKey};
 use crate::shortint::parameters::TestParameters;
 use crate::transciphering::{KreyviumPlainState, StreamCipher};
-use rand::Rng;
+use rand::RngExt;
 use std::fmt::Write;
 use std::sync::Arc;
 
@@ -102,15 +102,15 @@ where
     let num_runs = 1;
     let num_steps = 64 * 50;
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for _ in 0..num_runs {
         let mut key_bits = vec![0u64; 128];
         let mut iv_bits = vec![0u64; 128];
 
         for i in 0..128 {
-            key_bits[i] = rng.gen_range(0..2);
-            iv_bits[i] = rng.gen_range(0..2);
+            key_bits[i] = rng.random_range(0..2);
+            iv_bits[i] = rng.random_range(0..2);
         }
 
         let ct_key = encrypt_bits(&cks, &key_bits);
@@ -153,14 +153,14 @@ where
     let step_chunks = vec![64, 128, 64, 192];
     let total_steps: usize = step_chunks.iter().sum();
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let mut key_bits = vec![0u64; 128];
     let mut iv_bits = vec![0u64; 128];
 
     for i in 0..128 {
-        key_bits[i] = rng.gen_range(0..2);
-        iv_bits[i] = rng.gen_range(0..2);
+        key_bits[i] = rng.random_range(0..2);
+        iv_bits[i] = rng.random_range(0..2);
     }
 
     let ct_key = encrypt_bits(&cks, &key_bits);

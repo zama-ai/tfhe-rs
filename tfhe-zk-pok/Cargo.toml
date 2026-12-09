@@ -29,7 +29,7 @@ tfhe-safe-serialize = { version = "0.1.2", path = "../utils/tfhe-safe-serialize"
 zk-cuda-backend = { version = "0.3.0", path = "../backends/zk-cuda-backend", optional = true }
 tfhe-cuda-common = { version = "0.2.0", path = "../backends/tfhe-cuda-common", optional = true }
 [target.'cfg(target_family = "wasm")'.dependencies]
-getrandom = { workspace = true, features = ["js"] }
+getrandom = { version = "0.2.17", features = ["js"] }
 wasm-par-mq = { version = "0.1.2", path = "../utils/wasm-par-mq", features = [
     "sync-api",
 ], optional = true }

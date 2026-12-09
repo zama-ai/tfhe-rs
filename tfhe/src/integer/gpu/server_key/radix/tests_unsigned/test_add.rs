@@ -18,7 +18,7 @@ use crate::integer::server_key::radix_parallel::tests_unsigned::test_sum::defaul
 use crate::integer::RadixClientKey;
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 
 create_gpu_parameterized_test!(integer_unchecked_add {
     PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
@@ -122,13 +122,15 @@ where
     let streams = CudaStreams::new_multi_gpu();
     let sks = CudaServerKey::new(&cks, &streams);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let num_ctxts = 16;
     let bits_per_block = param.message_modulus().0.ilog2();
     for num_blocks in [512, 1024, 2048] {
         let cks = RadixClientKey::from((cks.clone(), num_blocks));
         let mask = U4096::MAX >> (U4096::BITS - bits_per_block * num_blocks as u32);
-        let clears: Vec<U4096> = (0..num_ctxts).map(|_| rng.gen::<U4096>() & mask).collect();
+        let clears: Vec<U4096> = (0..num_ctxts)
+            .map(|_| rng.random::<U4096>() & mask)
+            .collect();
         let d_ctxts: Vec<CudaUnsignedRadixCiphertext> = clears
             .iter()
             .map(|&clear| {

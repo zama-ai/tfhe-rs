@@ -719,7 +719,7 @@ mod tests {
     use crate::safe_serialization::{safe_deserialize, safe_serialize};
     use crate::shortint::parameters::current_params::*;
     use crate::{generate_keys, set_server_key, ConfigBuilder, FheBool, FheInt32, FheUint32};
-    use rand::Rng;
+    use rand::RngExt;
 
     #[test]
     fn test_compressed_squashed_noise_ciphertext_list() {
@@ -753,12 +753,12 @@ mod tests {
 
         let (cks, sks) = generate_keys(config);
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
-        let clear_a = rng.gen::<i32>();
-        let clear_b = rng.gen::<u32>();
-        let clear_c = rng.gen_bool(0.5);
-        let clear_d: crate::integer::U256 = rng.gen();
+        let clear_a = rng.random::<i32>();
+        let clear_b = rng.random::<u32>();
+        let clear_c = rng.random_bool(0.5);
+        let clear_d: crate::integer::U256 = rng.random();
 
         let a = FheInt32::encrypt(clear_a, &cks);
         let b = FheUint32::encrypt(clear_b, &cks);
@@ -841,11 +841,11 @@ mod tests {
 
         set_server_key(sks.decompress_to_gpu());
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
-        let clear_a = rng.gen::<i32>();
-        let clear_b = rng.gen::<u32>();
-        let clear_c = rng.gen_bool(0.5);
+        let clear_a = rng.random::<i32>();
+        let clear_b = rng.random::<u32>();
+        let clear_c = rng.random_bool(0.5);
 
         let mut a = FheInt32::encrypt(clear_a, &cks);
         let mut b = FheUint32::encrypt(clear_b, &cks);
@@ -913,11 +913,11 @@ mod tests {
 
         set_server_key(sks.decompress_to_gpu());
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
-        let clear_a = rng.gen::<i32>();
-        let clear_b = rng.gen::<u32>();
-        let clear_c = rng.gen_bool(0.5);
+        let clear_a = rng.random::<i32>();
+        let clear_b = rng.random::<u32>();
+        let clear_c = rng.random_bool(0.5);
 
         let mut a = FheInt32::encrypt(clear_a, &cks);
         let mut b = FheUint32::encrypt(clear_b, &cks);

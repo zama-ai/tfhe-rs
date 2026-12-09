@@ -27,18 +27,18 @@ fn test_kreyvium() {
     use crate::prelude::*;
     use crate::transciphering::{KreyviumPlainKey, KreyviumPlainState};
     use crate::{generate_keys, set_server_key, ConfigBuilder};
-    use rand::Rng;
+    use rand::RngExt;
 
     let (client_key, server_key) = generate_keys(ConfigBuilder::default());
     set_server_key(server_key);
 
     // Client: pick a symmetric key + IV and encrypt a u64 with plain Kreyvium.
-    let mut rng = rand::thread_rng();
-    let key_bits: [bool; 128] = std::array::from_fn(|_| rng.gen());
-    let iv_bits: [bool; 128] = std::array::from_fn(|_| rng.gen());
+    let mut rng = rand::rng();
+    let key_bits: [bool; 128] = std::array::from_fn(|_| rng.random());
+    let iv_bits: [bool; 128] = std::array::from_fn(|_| rng.random());
     let mut sym = KreyviumPlainState::new(key_bits, iv_bits);
 
-    let input: u64 = rng.gen();
+    let input: u64 = rng.random();
     let sym_cipher = sym.try_encrypt(input).unwrap();
 
     // Client → server: ship the FHE-encrypted Kreyvium key (one-time setup).
@@ -70,14 +70,14 @@ fn test_one_time_pad() {
     use crate::prelude::*;
     use crate::transciphering::{OneTimePadPlainSecretMask, OneTimePadPlainState};
     use crate::{generate_keys, set_server_key, ConfigBuilder, FheUint32};
-    use rand::Rng;
+    use rand::RngExt;
 
     let (client_key, server_key) = generate_keys(ConfigBuilder::default());
     set_server_key(server_key);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let n_bits = 64 + 32;
-    let pad_bytes: Vec<u8> = (0..n_bits / 8).map(|_| rng.gen()).collect();
+    let pad_bytes: Vec<u8> = (0..n_bits / 8).map(|_| rng.random()).collect();
 
     // Client → server: ship the FHE-encrypted pad.
     let fhe_mask = OneTimePadFheSecretMask::try_encrypt(
@@ -94,8 +94,8 @@ fn test_one_time_pad() {
 
     // Client: consume the same pad, in order, for both inputs.
     let mut sym = OneTimePadPlainState::new(OneTimePadPlainSecretMask::new(pad_bytes, n_bits));
-    let input_a: u64 = rng.gen();
-    let input_b: u32 = rng.gen();
+    let input_a: u64 = rng.random();
+    let input_b: u32 = rng.random();
     let sym_a = sym.try_encrypt(input_a).unwrap();
     let sym_b = sym.try_encrypt(input_b).unwrap();
 
@@ -278,9 +278,9 @@ fn test_forged_boolean_is_rejected() {
     use crate::prelude::*;
     use crate::transciphering::{OneTimePadPlainSecretMask, OneTimePadPlainState, StreamCipher};
     use crate::{generate_keys, set_server_key, ConfigBuilder, FheBool};
-    use rand::Rng;
+    use rand::RngExt;
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let (client_key, server_key) = generate_keys(ConfigBuilder::default());
     set_server_key(server_key);
@@ -306,7 +306,7 @@ fn test_forged_boolean_is_rejected() {
     // The rejected input must not have consumed keystream: an honest bool at the same
     // position still transciphers.
     let mut sym = OneTimePadPlainState::new(OneTimePadPlainSecretMask::new(pad_bytes, 8));
-    let val: bool = rng.gen();
+    let val: bool = rng.random();
     let honest = sym.try_encrypt(val).unwrap();
     let transciphered: FheBool = fhe_stream.transcipher(&honest).unwrap();
     assert_eq!(val, transciphered.decrypt(&client_key));
@@ -471,9 +471,9 @@ fn test_one_time_pad_using_oprf_impl(params: TranscipheringParameters) {
     };
     use crate::transciphering::{OneTimePadPlainSecretMask, OneTimePadPlainState};
     use crate::{generate_keys, set_server_key, ConfigBuilder, Seed};
-    use rand::Rng;
+    use rand::RngExt;
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let config =
         ConfigBuilder::with_custom_parameters(PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128)
@@ -485,7 +485,7 @@ fn test_one_time_pad_using_oprf_impl(params: TranscipheringParameters) {
     set_server_key(server_key);
 
     // Server: generate a random FHE pad and compress it to store it.
-    let fhe_mask = OneTimePadFheSecretMask::new_random(Seed(rng.gen()), 64).unwrap();
+    let fhe_mask = OneTimePadFheSecretMask::new_random(Seed(rng.random()), 64).unwrap();
     let mut stored = vec![];
     safe_serialize(&fhe_mask.compress().unwrap(), &mut stored, SIZE_LIMIT).unwrap();
 
@@ -493,7 +493,7 @@ fn test_one_time_pad_using_oprf_impl(params: TranscipheringParameters) {
     let plain_mask: OneTimePadPlainSecretMask = fhe_mask.decrypt(&client_key);
     let mut sym = OneTimePadPlainState::new(plain_mask);
 
-    let input: u64 = rng.gen();
+    let input: u64 = rng.random();
     let sym_cipher = sym.try_encrypt(input).unwrap();
 
     // Server: load the stored pad, decompress it and transcipher.

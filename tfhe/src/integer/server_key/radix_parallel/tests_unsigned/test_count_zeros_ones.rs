@@ -7,7 +7,7 @@ use crate::integer::tests::create_parameterized_test;
 use crate::integer::{RadixCiphertext, RadixClientKey, ServerKey};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 
 create_parameterized_test!(integer_extensive_trivial_default_count_zeros_ones);
@@ -70,7 +70,7 @@ pub(crate) fn default_count_zeros_ones_test<P, E1, E2>(
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     count_zeros_executor.setup(&cks, sks.clone());
     count_ones_executor.setup(&cks, sks);
@@ -85,7 +85,7 @@ pub(crate) fn default_count_zeros_ones_test<P, E1, E2>(
             break;
         };
         for _ in 0..nb_tests {
-            let clear_a = rng.gen::<u128>() % modulus;
+            let clear_a = rng.random::<u128>() % modulus;
 
             let a: RadixCiphertext = cks.encrypt_radix(clear_a, num_blocks);
 
@@ -133,7 +133,7 @@ pub(crate) fn default_count_zeros_ones_many_blocks_test<P, E1, E2>(
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     count_zeros_executor.setup(&cks, sks.clone());
     count_ones_executor.setup(&cks, sks);
@@ -149,9 +149,9 @@ pub(crate) fn default_count_zeros_ones_many_blocks_test<P, E1, E2>(
         let mask = u128::MAX >> (u128::BITS - num_bits);
 
         let top_two_bits = 0b11u128 << (num_bits - 2);
-        let lone_bit = 1u128 << rng.gen_range(0..num_bits);
+        let lone_bit = 1u128 << rng.random_range(0..num_bits);
         let edge_cases = [0, mask, top_two_bits, lone_bit];
-        let random_inputs = (0..nb_tests).map(|_| rng.gen::<u128>() & mask);
+        let random_inputs = (0..nb_tests).map(|_| rng.random::<u128>() & mask);
 
         for clear_a in edge_cases.into_iter().chain(random_inputs) {
             let a: RadixCiphertext = cks.encrypt_radix(clear_a, num_blocks);
@@ -191,7 +191,7 @@ pub(crate) fn extensive_trivial_default_count_zeros_ones_test<P, E1, E2>(
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     count_zeros_executor.setup(&cks, sks.clone());
     count_ones_executor.setup(&cks, sks.clone());
@@ -204,7 +204,7 @@ pub(crate) fn extensive_trivial_default_count_zeros_ones_test<P, E1, E2>(
             break;
         };
         for _ in 0..50 {
-            let clear_a = rng.gen::<u128>() % modulus;
+            let clear_a = rng.random::<u128>() % modulus;
 
             let a: RadixCiphertext = sks.create_trivial_radix(clear_a, num_blocks as usize);
 

@@ -21,7 +21,7 @@ use crate::shortint::parameters::*;
 use crate::shortint::Ciphertext;
 use itertools::iproduct;
 use rand::rngs::StdRng;
-use rand::{Rng, RngCore, SeedableRng};
+use rand::{Rng, RngExt, SeedableRng};
 use std::sync::Arc;
 use strum::IntoEnumIterator;
 
@@ -271,7 +271,7 @@ fn parse_seed(s: &str) -> Option<u128> {
 
 fn seed_from_env_or_random() -> u128 {
     std::env::var(SEED_ENV_VAR).map_or_else(
-        |_| rand::thread_rng().gen(),
+        |_| rand::rng().random(),
         |s| {
             parse_seed(&s)
                 .unwrap_or_else(|| panic!("{SEED_ENV_VAR}={s:?} is not a valid u128 seed"))
@@ -940,11 +940,7 @@ pub(crate) trait TestClearInput: Clone + std::fmt::Debug {
     type Input;
 
     /// Draws a random clear value fitting the input size
-    fn generate_random(
-        rng: &mut dyn RngCore,
-        input_size: RadixInputSize,
-        ctx: &TestContext,
-    ) -> Self;
+    fn generate_random(rng: &mut dyn Rng, input_size: RadixInputSize, ctx: &TestContext) -> Self;
 }
 
 /// Trait for inputs of an FHE function to be tested.
@@ -973,7 +969,7 @@ pub(crate) trait TestInput: Sized {
     fn prepare(
         clear: Self::Clear,
         state: Self::State,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
         ctx: &TestContext,
     ) -> (Self, Self::Clear);
 
@@ -1045,11 +1041,7 @@ fn saturate_degree(
 impl TestClearInput for Uint {
     type Input = RadixCiphertext;
 
-    fn generate_random(
-        rng: &mut dyn RngCore,
-        input_size: RadixInputSize,
-        ctx: &TestContext,
-    ) -> Self {
+    fn generate_random(rng: &mut dyn Rng, input_size: RadixInputSize, ctx: &TestContext) -> Self {
         // The Uint stores the number of bits, this is what the radix will use to create
         // its proper size
         Self::random(ctx.radix_bits(input_size.n_blocks))(rng)
@@ -1059,23 +1051,15 @@ impl TestClearInput for Uint {
 impl TestClearInput for bool {
     type Input = BooleanBlock;
 
-    fn generate_random(
-        rng: &mut dyn RngCore,
-        _input_size: RadixInputSize,
-        _ctx: &TestContext,
-    ) -> Self {
-        rng.gen_bool(0.5)
+    fn generate_random(rng: &mut dyn Rng, _input_size: RadixInputSize, _ctx: &TestContext) -> Self {
+        rng.random_bool(0.5)
     }
 }
 
 impl TestClearInput for Int {
     type Input = SignedRadixCiphertext;
 
-    fn generate_random(
-        rng: &mut dyn RngCore,
-        input_size: RadixInputSize,
-        ctx: &TestContext,
-    ) -> Self {
+    fn generate_random(rng: &mut dyn Rng, input_size: RadixInputSize, ctx: &TestContext) -> Self {
         Self::random(ctx.radix_bits(input_size.n_blocks))(rng)
     }
 }
@@ -1083,11 +1067,7 @@ impl TestClearInput for Int {
 impl TestClearInput for Vec<Uint> {
     type Input = Vec<RadixCiphertext>;
 
-    fn generate_random(
-        rng: &mut dyn RngCore,
-        input_size: RadixInputSize,
-        ctx: &TestContext,
-    ) -> Self {
+    fn generate_random(rng: &mut dyn Rng, input_size: RadixInputSize, ctx: &TestContext) -> Self {
         (0..input_size
             .vec_len
             .expect("vector tests need a RadixInputSize with a vec_len"))
@@ -1106,7 +1086,7 @@ impl TestInput for RadixCiphertext {
     fn prepare(
         mut clear: Self::Clear,
         state: Self::State,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
         ctx: &TestContext,
     ) -> (Self, Self::Clear) {
         let n_blocks = ctx.num_blocks_for_bits(clear.bits()) as usize;
@@ -1152,7 +1132,7 @@ impl TestInput for BooleanBlock {
     fn prepare(
         clear: Self::Clear,
         _state: Self::State,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
         ctx: &TestContext,
     ) -> (Self, Self::Clear) {
         let encrypted = ctx.cks.encrypt_bool(clear);
@@ -1177,7 +1157,7 @@ impl TestInput for SignedRadixCiphertext {
     fn prepare(
         mut clear: Self::Clear,
         state: Self::State,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
         ctx: &TestContext,
     ) -> (Self, Self::Clear) {
         let n_blocks = ctx.num_blocks_for_bits(clear.bits()) as usize;
@@ -1224,7 +1204,7 @@ impl TestInput for Vec<RadixCiphertext> {
     fn prepare(
         clear: Self::Clear,
         state: Self::State,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
         ctx: &TestContext,
     ) -> (Self, Self::Clear) {
         let mut states = vec![RadixState::Clean; clear.len()];
@@ -1232,8 +1212,8 @@ impl TestInput for Vec<RadixCiphertext> {
         if state != RadixState::Clean && !clear.is_empty() {
             // Inclusive end so that a single element vec can be dirtied, and so that
             // the case where every element is dirty is reachable
-            let n_dirty = rng.gen_range(1..=clear.len());
-            let dirty_indices = (0..n_dirty).map(|_| rng.gen_range(0..clear.len()));
+            let n_dirty = rng.random_range(1..=clear.len());
+            let dirty_indices = (0..n_dirty).map(|_| rng.random_range(0..clear.len()));
 
             for dirty_index in dirty_indices {
                 states[dirty_index] = state;
@@ -1292,7 +1272,7 @@ pub(crate) trait ClearInteger:
     ///
     /// This is done this way to augment the chances of picking values that are "just" past
     /// the radix range, and not always values way beyond it.
-    fn random_scalar(rng: &mut dyn RngCore, radix_bits: u32, type_bits: u32) -> Self;
+    fn random_scalar(rng: &mut dyn Rng, radix_bits: u32, type_bits: u32) -> Self;
 }
 
 impl ClearInteger for Uint {
@@ -1323,13 +1303,13 @@ impl ClearInteger for Uint {
             .collect()
     }
 
-    fn random_scalar(rng: &mut dyn RngCore, radix_bits: u32, type_bits: u32) -> Self {
+    fn random_scalar(rng: &mut dyn Rng, radix_bits: u32, type_bits: u32) -> Self {
         let radix_bits = radix_bits.min(type_bits);
-        let value = if radix_bits < type_bits && rng.gen_bool(0.5) {
-            let bit_length = rng.gen_range(radix_bits + 1..=type_bits);
-            rng.gen_range(1u128 << (bit_length - 1)..=Self::max(bit_length).value())
+        let value = if radix_bits < type_bits && rng.random_bool(0.5) {
+            let bit_length = rng.random_range(radix_bits + 1..=type_bits);
+            rng.random_range(1u128 << (bit_length - 1)..=Self::max(bit_length).value())
         } else {
-            rng.gen_range(0..=Self::max(radix_bits).value())
+            rng.random_range(0..=Self::max(radix_bits).value())
         };
         Self::new(value, type_bits)
     }
@@ -1393,21 +1373,21 @@ impl ClearInteger for Int {
             .collect()
     }
 
-    fn random_scalar(rng: &mut dyn RngCore, radix_bits: u32, type_bits: u32) -> Self {
+    fn random_scalar(rng: &mut dyn Rng, radix_bits: u32, type_bits: u32) -> Self {
         let radix_bits = radix_bits.min(type_bits);
-        let value = if radix_bits < type_bits && rng.gen_bool(0.5) {
+        let value = if radix_bits < type_bits && rng.random_bool(0.5) {
             // A value needing exactly `bit_length` bits is in the range of `bit_length` bits
             // but out of the range of `bit_length - 1` bits, on either side of it
-            let bit_length = rng.gen_range(radix_bits + 1..=type_bits);
+            let bit_length = rng.random_range(radix_bits + 1..=type_bits);
             let inner = Self::value_range(bit_length - 1);
             let outer = Self::value_range(bit_length);
-            if rng.gen_bool(0.5) {
-                rng.gen_range(inner.end() + 1..=*outer.end())
+            if rng.random_bool(0.5) {
+                rng.random_range(inner.end() + 1..=*outer.end())
             } else {
-                rng.gen_range(*outer.start()..=inner.start() - 1)
+                rng.random_range(*outer.start()..=inner.start() - 1)
             }
         } else {
-            rng.gen_range(Self::value_range(radix_bits))
+            rng.random_range(Self::value_range(radix_bits))
         };
         Self::new(value, type_bits)
     }
@@ -1591,31 +1571,27 @@ impl<A> ShiftAmount<A> {
 
 /// Random amount of at most `amount_bits` bits against a radix of `radix_bits` bits: half of
 /// the draws shift by less than the width, the other half overshift.
-fn random_shift_amount(rng: &mut dyn RngCore, radix_bits: u32, amount_bits: u32) -> u128 {
+fn random_shift_amount(rng: &mut dyn Rng, radix_bits: u32, amount_bits: u32) -> u128 {
     assert!(
         radix_bits.ilog2() < amount_bits,
         "amounts of {amount_bits} bits cannot overshift a radix of {radix_bits} bits"
     );
     let width = u128::from(radix_bits);
-    if rng.gen_bool(0.5) {
-        rng.gen_range(0..width)
+    if rng.random_bool(0.5) {
+        rng.random_range(0..width)
     } else {
         // As in `ClearInteger::random_scalar`, the bit length is drawn first so that amounts
         // just past the width are as likely as huge ones
-        let bit_length = rng.gen_range(radix_bits.ilog2() + 1..=amount_bits);
+        let bit_length = rng.random_range(radix_bits.ilog2() + 1..=amount_bits);
         let low = (1u128 << (bit_length - 1)).max(width);
-        rng.gen_range(low..=Uint::max(bit_length).value())
+        rng.random_range(low..=Uint::max(bit_length).value())
     }
 }
 
 impl<T: ScalarType<Clear = Uint>> TestClearInput for ShiftAmount<T> {
     type Input = ShiftAmountOperand<T>;
 
-    fn generate_random(
-        rng: &mut dyn RngCore,
-        input_size: RadixInputSize,
-        ctx: &TestContext,
-    ) -> Self {
+    fn generate_random(rng: &mut dyn Rng, input_size: RadixInputSize, ctx: &TestContext) -> Self {
         let radix_bits = ctx.radix_bits(input_size.n_blocks);
         let value = random_shift_amount(rng, radix_bits, T::BITS);
         Self::new(Uint::new(value, T::BITS))
@@ -1639,7 +1615,7 @@ impl<T: ScalarType<Clear = Uint>> TestInput for ShiftAmountOperand<T> {
     fn prepare(
         clear: Self::Clear,
         _state: Self::State,
-        _rng: &mut dyn RngCore,
+        _rng: &mut dyn Rng,
         _ctx: &TestContext,
     ) -> (Self, Self::Clear) {
         (Self(T::from_clear(clear.value)), clear)
@@ -1666,18 +1642,14 @@ impl ShiftAmount<RadixCiphertext> {
 impl TestClearInput for ShiftAmount<RadixCiphertext> {
     type Input = ShiftAmountOperand<RadixCiphertext>;
 
-    fn generate_random(
-        rng: &mut dyn RngCore,
-        input_size: RadixInputSize,
-        ctx: &TestContext,
-    ) -> Self {
+    fn generate_random(rng: &mut dyn Rng, input_size: RadixInputSize, ctx: &TestContext) -> Self {
         let radix_bits = ctx.radix_bits(input_size.n_blocks);
         let value = random_shift_amount(rng, radix_bits, radix_bits);
-        let n_blocks = if rng.gen_bool(0.5) {
+        let n_blocks = if rng.random_bool(0.5) {
             input_size.n_blocks
         } else {
             let fewest_blocks = Self::fewest_blocks(value, ctx.bits_per_block());
-            rng.gen_range(fewest_blocks..=input_size.n_blocks)
+            rng.random_range(fewest_blocks..=input_size.n_blocks)
         };
         Self::new(Uint::new(value, ctx.radix_bits(n_blocks)))
     }
@@ -1693,7 +1665,7 @@ impl TestInput for ShiftAmountOperand<RadixCiphertext> {
     fn prepare(
         clear: Self::Clear,
         state: Self::State,
-        rng: &mut dyn RngCore,
+        rng: &mut dyn Rng,
         ctx: &TestContext,
     ) -> (Self, Self::Clear) {
         let (encrypted, value) = RadixCiphertext::prepare(clear.value, state, rng, ctx);
@@ -1858,11 +1830,7 @@ fn encrypted_shift_amount_edge_values(
 impl<T: ScalarType> TestClearInput for TestScalar<T> {
     type Input = T;
 
-    fn generate_random(
-        rng: &mut dyn RngCore,
-        input_size: RadixInputSize,
-        ctx: &TestContext,
-    ) -> Self {
+    fn generate_random(rng: &mut dyn Rng, input_size: RadixInputSize, ctx: &TestContext) -> Self {
         Self::new(<T::Clear as ClearInteger>::random_scalar(
             rng,
             ctx.radix_bits(input_size.n_blocks),
@@ -1885,7 +1853,7 @@ macro_rules! impl_test_input_for_scalar {
                 fn prepare(
                     clear: Self::Clear,
                     _state: (),
-                    _rng: &mut dyn RngCore,
+                    _rng: &mut dyn Rng,
                     _ctx: &TestContext,
                 ) -> (Self, Self::Clear) {
                     (clear.to_scalar(), clear)
@@ -1911,7 +1879,7 @@ macro_rules! impl_test_input_for_tuple {
         {
             type Input = ($($ty::Input,)+);
 
-            fn generate_random(rng: &mut dyn RngCore, input_size: RadixInputSize, ctx: &TestContext) -> Self {
+            fn generate_random(rng: &mut dyn Rng, input_size: RadixInputSize, ctx: &TestContext) -> Self {
                 ($($ty::generate_random(rng, input_size, ctx),)+)
             }
         }
@@ -1932,7 +1900,7 @@ macro_rules! impl_test_input_for_tuple {
             fn prepare(
                 clear: Self::Clear,
                 state: Self::State,
-                rng: &mut dyn RngCore,
+                rng: &mut dyn Rng,
                 ctx: &TestContext,
             ) -> (Self, Self::Clear) {
                 #[allow(non_snake_case)]

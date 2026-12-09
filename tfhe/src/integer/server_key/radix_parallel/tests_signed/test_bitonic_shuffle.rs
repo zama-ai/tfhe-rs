@@ -5,7 +5,7 @@ use crate::integer::server_key::radix_parallel::bitonic_shuffle::{
 use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
 use crate::integer::{RadixCiphertext, RadixClientKey, SignedRadixCiphertext};
 use crate::shortint::parameters::TestParameters;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 use tfhe_csprng::seeders::Seed;
 
@@ -74,11 +74,11 @@ where
 
     executor.setup(&cks, sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for &len in &[2usize, 3, 5, 8, 9] {
-        let clear_keys: Vec<u32> = (0..len).map(|_| rng.gen::<u32>()).collect();
-        let mut clear_data: Vec<i32> = (0..len).map(|_| rng.gen::<i32>()).collect();
+        let clear_keys: Vec<u32> = (0..len).map(|_| rng.random::<u32>()).collect();
+        let mut clear_data: Vec<i32> = (0..len).map(|_| rng.random::<i32>()).collect();
 
         let enc_keys: Vec<RadixCiphertext> = clear_keys
             .iter()
@@ -120,11 +120,11 @@ where
 
     executor.setup(&cks, sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for &len in &[2usize, 3, 5, 8, 9] {
-        let clear_keys: Vec<u32> = (0..len).map(|_| rng.gen::<u32>()).collect();
-        let mut clear_data: Vec<i32> = (0..len).map(|_| rng.gen::<i32>()).collect();
+        let clear_keys: Vec<u32> = (0..len).map(|_| rng.random::<u32>()).collect();
+        let mut clear_data: Vec<i32> = (0..len).map(|_| rng.random::<i32>()).collect();
 
         let enc_keys: Vec<RadixCiphertext> = clear_keys
             .iter()
@@ -166,10 +166,10 @@ where
 
     executor.setup(&cks, sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     for &len in &[2usize, 3, 5, 8, 9] {
-        let mut clear_data: Vec<i32> = (0..len).map(|_| rng.gen::<i32>()).collect();
+        let mut clear_data: Vec<i32> = (0..len).map(|_| rng.random::<i32>()).collect();
         let enc_data: Vec<SignedRadixCiphertext> = clear_data
             .iter()
             .map(|&v| cks.encrypt_signed(i64::from(v)))

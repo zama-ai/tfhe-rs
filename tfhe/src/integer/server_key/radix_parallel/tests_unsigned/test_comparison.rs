@@ -12,7 +12,7 @@ use crate::integer::tests::uint::Uint;
 use crate::integer::{BooleanBlock, RadixClientKey, ServerKey, U256};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::distributions::Standard;
+use rand::distr::StandardUniform;
 use rand::prelude::*;
 use std::ops::AddAssign;
 use std::sync::Arc;
@@ -36,9 +36,9 @@ pub(crate) fn test_unchecked_function<P, T, ClearF, Scalar>(
         + From<bool>,
     T: for<'a> FunctionExecutor<(&'a RadixCiphertext, &'a RadixCiphertext), BooleanBlock>,
     ClearF: Fn(Scalar, Scalar) -> Scalar,
-    Standard: Distribution<Scalar>,
+    StandardUniform: Distribution<Scalar>,
 {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let num_bits_per_block = cks.parameters().message_modulus().0.ilog2() as usize;
@@ -54,8 +54,8 @@ pub(crate) fn test_unchecked_function<P, T, ClearF, Scalar>(
     for num_block in [num_block, 1, 2, 3] {
         let max = Scalar::MAX >> (Scalar::BITS - (num_block * num_bits_per_block));
         for _ in 0..num_test {
-            let clear_a = rng.gen::<Scalar>() & max;
-            let clear_b = rng.gen::<Scalar>() & max;
+            let clear_a = rng.random::<Scalar>() & max;
+            let clear_b = rng.random::<Scalar>() & max;
             let a: RadixCiphertext = cks.as_ref().encrypt_radix(clear_a, num_block);
             let b: RadixCiphertext = cks.as_ref().encrypt_radix(clear_b, num_block);
 
@@ -214,9 +214,9 @@ pub(crate) fn test_unchecked_minmax<P, T, ClearF, Scalar>(
         + From<bool>,
     T: for<'a> FunctionExecutor<(&'a RadixCiphertext, &'a RadixCiphertext), RadixCiphertext>,
     ClearF: Fn(Scalar, Scalar) -> Scalar,
-    Standard: Distribution<Scalar>,
+    StandardUniform: Distribution<Scalar>,
 {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let (cks, sks) = KEY_CACHE.get_from_params(param);
     let num_bits_per_block = cks.parameters().message_modulus().0.ilog2() as usize;
@@ -232,8 +232,8 @@ pub(crate) fn test_unchecked_minmax<P, T, ClearF, Scalar>(
     for num_block in [num_block, 1, 2, 3] {
         let max = Scalar::MAX >> (Scalar::BITS - (num_block * num_bits_per_block));
         for _ in 0..num_test {
-            let clear_a = rng.gen::<Scalar>() & max;
-            let clear_b = rng.gen::<Scalar>() & max;
+            let clear_a = rng.random::<Scalar>() & max;
+            let clear_b = rng.random::<Scalar>() & max;
             let a: RadixCiphertext = cks.as_ref().encrypt_radix(clear_a, num_block);
             let b: RadixCiphertext = cks.as_ref().encrypt_radix(clear_b, num_block);
 
@@ -324,7 +324,7 @@ pub(crate) fn extensive_trivial_default_comparisons_test<P, E1, E2, E3, E4, E5, 
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
 
     lt_executor.setup(&cks, sks.clone());
     le_executor.setup(&cks, sks.clone());
@@ -339,8 +339,8 @@ pub(crate) fn extensive_trivial_default_comparisons_test<P, E1, E2, E3, E4, E5, 
             break;
         };
         for _ in 0..25 {
-            let clear_a = rng.gen_range(0..modulus);
-            let clear_b = rng.gen_range(0..modulus);
+            let clear_a = rng.random_range(0..modulus);
+            let clear_b = rng.random_range(0..modulus);
 
             let a: RadixCiphertext = sks.create_trivial_radix(clear_a, num_blocks);
             let b: RadixCiphertext = sks.create_trivial_radix(clear_b, num_blocks);

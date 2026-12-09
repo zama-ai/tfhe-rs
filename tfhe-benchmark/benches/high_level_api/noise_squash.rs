@@ -26,7 +26,6 @@ use benchmark_spec::{
 };
 use criterion::{Criterion, Throughput};
 use rand::prelude::*;
-use rand::thread_rng;
 use rayon::prelude::*;
 use tfhe::keycache::NamedParam;
 use tfhe::prelude::*;
@@ -81,7 +80,7 @@ fn bench_sns_only_fhe_type<FheType>(
     let mut bench_group = c.benchmark_group(tag.to_string());
     let noise_param_name = noise_param.name();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
 
     let bench_type = get_bench_type();
     let bench_spec = BenchmarkSpec::new_hlapi(
@@ -99,7 +98,7 @@ fn bench_sns_only_fhe_type<FheType>(
             #[cfg(feature = "gpu")]
             configure_gpu(&client_key);
 
-            let input = FheType::encrypt(rng.gen(), &client_key);
+            let input = FheType::encrypt(rng.random(), &client_key);
 
             bench_group.bench_function(bench_id.as_str(), |b| {
                 b.iter(|| {
@@ -129,7 +128,7 @@ fn bench_sns_only_fhe_type<FheType>(
 
                     let setup = |batch_size: usize| {
                         (0..batch_size)
-                            .map(|_| FheType::encrypt(random(), &client_key))
+                            .map(|_| FheType::encrypt(rand::random(), &client_key))
                             .collect::<Vec<_>>()
                     };
                     let run = |inputs: &mut Vec<_>, batch_size: usize| {
@@ -162,7 +161,7 @@ fn bench_sns_only_fhe_type<FheType>(
                 bench_group.bench_function(bench_id.as_str(), |b| {
                     let encrypt_values = || {
                         (0..elements)
-                            .map(|_| FheType::encrypt(rng.gen(), &client_key))
+                            .map(|_| FheType::encrypt(rng.random(), &client_key))
                             .collect::<Vec<_>>()
                     };
 
@@ -187,7 +186,7 @@ fn bench_sns_only_fhe_type<FheType>(
                 bench_group.bench_function(bench_id.as_str(), |b| {
                     let encrypt_values = || {
                         (0..elements)
-                            .map(|_| FheType::encrypt(rng.gen(), &client_key))
+                            .map(|_| FheType::encrypt(rng.random(), &client_key))
                             .collect::<Vec<_>>()
                     };
 
@@ -252,7 +251,7 @@ fn bench_decomp_sns_comp_fhe_type<FheType>(
     let mut bench_group = c.benchmark_group(tag.to_string());
     let noise_param_name = noise_param.name();
 
-    let mut rng = thread_rng();
+    let mut rng = rand::rng();
 
     let bench_type = get_bench_type();
     let bench_spec = BenchmarkSpec::new_hlapi(
@@ -270,7 +269,7 @@ fn bench_decomp_sns_comp_fhe_type<FheType>(
             #[cfg(feature = "gpu")]
             configure_gpu(&client_key);
 
-            let input = FheType::encrypt(rng.gen(), &client_key);
+            let input = FheType::encrypt(rng.random(), &client_key);
 
             let mut builder = CompressedCiphertextListBuilder::new();
             builder.push(input);
@@ -312,7 +311,7 @@ fn bench_decomp_sns_comp_fhe_type<FheType>(
                     // duration would increase dramatically (from ~1.000 seconds to ~6.000 seconds).
                     let setup = |batch_size: usize| {
                         (0..batch_size)
-                            .map(|_| FheType::encrypt(random(), &client_key))
+                            .map(|_| FheType::encrypt(rand::random(), &client_key))
                             .collect::<Vec<_>>()
                     };
                     let run = |inputs: &mut Vec<_>, batch_size: usize| {
@@ -346,7 +345,7 @@ fn bench_decomp_sns_comp_fhe_type<FheType>(
                     let compressed_values = || {
                         (0..elements)
                             .map(|_| {
-                                let input = FheType::encrypt(rng.gen(), &client_key);
+                                let input = FheType::encrypt(rng.random(), &client_key);
                                 let mut builder = CompressedCiphertextListBuilder::new();
                                 builder.push(input);
                                 builder.build().unwrap()
@@ -383,7 +382,7 @@ fn bench_decomp_sns_comp_fhe_type<FheType>(
                     let compressed_values = || {
                         (0..elements)
                             .map(|_| {
-                                let input = FheType::encrypt(rng.gen(), &client_key);
+                                let input = FheType::encrypt(rng.random(), &client_key);
                                 let mut builder = CompressedCiphertextListBuilder::new();
                                 builder.push(input);
                                 builder.build().unwrap()

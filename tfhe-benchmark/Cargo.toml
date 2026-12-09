@@ -29,6 +29,7 @@ serde = { version = "1.0", default-features = false }
 serde_json = { workspace = true }
 paste = { workspace = true }
 rand = { workspace = true }
+ark-std = { workspace = true, optional = true }
 rayon = { workspace = true }
 tfhe = { path = "../tfhe", default-features = false }
 tfhe-experimental = { path = "../tfhe-experimental", default-features = false, optional = true }
@@ -56,7 +57,7 @@ internal-keycache = [
 ]
 avx512 = ["tfhe/avx512", "tfhe-experimental?/avx512"]
 pbs-stats = ["tfhe/pbs-stats"]
-zk-pok = ["tfhe/zk-pok", "dep:tfhe-zk-pok"]
+zk-pok = ["tfhe/zk-pok", "dep:tfhe-zk-pok", "dep:ark-std"]
 experimental = ["tfhe/experimental"]
 
 [[bench]]

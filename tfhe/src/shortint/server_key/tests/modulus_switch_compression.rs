@@ -3,7 +3,7 @@ use crate::shortint::keycache::KEY_CACHE;
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::NoiseLevel;
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_test;
-use rand::Rng;
+use rand::RngExt;
 use tfhe_safe_serialize::ParameterSetConformant;
 
 create_parameterized_test!(shortint_modulus_switch_compression);
@@ -15,14 +15,14 @@ where
     let keys = KEY_CACHE.get_from_param(param);
     let (cks, sks) = (keys.client_key(), keys.server_key());
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let modulus_sup = cks.parameters().message_modulus().0 * cks.parameters().carry_modulus().0;
 
     let modulus = cks.parameters().message_modulus().0;
 
     for _ in 0..NB_TESTS {
-        let clear = rng.gen::<u64>() % modulus_sup;
+        let clear = rng.random::<u64>() % modulus_sup;
 
         let ctxt = cks.unchecked_encrypt(clear);
 
@@ -60,7 +60,7 @@ where
 
     {
         // Check conformance with cleanly encrypted ct
-        let ctxt = cks.encrypt(rng.gen::<u64>() % modulus);
+        let ctxt = cks.encrypt(rng.random::<u64>() % modulus);
 
         let compressed_ct = sks.switch_modulus_and_compress(&ctxt);
 

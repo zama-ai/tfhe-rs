@@ -3,7 +3,7 @@ use crate::integer::tests::create_parameterized_test;
 use crate::integer::{gen_keys, RadixCiphertext};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 
 create_parameterized_test!(big_radix_encrypt_decrypt_compact_128_bits_list {
     TEST_PARAM_MESSAGE_2_CARRY_2_COMPACT_PK_KS_PBS_GAUSSIAN_2M128,
@@ -25,17 +25,17 @@ fn radix_encrypt_decrypt_compact_128_bits_list(params: ClassicPBSParameters) {
     let (cks, sks) = gen_keys(params);
     let pk = crate::integer::public_key::CompactPublicKey::new(&cks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let num_block = (128f64 / (params.message_modulus.0 as f64).log(2.0)).ceil() as usize;
 
     const MAX_CT: usize = 20;
 
     let mut clear_vec = Vec::with_capacity(MAX_CT);
     for _ in 0..25 {
-        let num_ct_for_this_iter = rng.gen_range(1..=MAX_CT);
+        let num_ct_for_this_iter = rng.random_range(1..=MAX_CT);
         clear_vec.clear();
         for _ in 0..num_ct_for_this_iter {
-            let clear = rng.gen::<u128>();
+            let clear = rng.random::<u128>();
             clear_vec.push(clear);
         }
 

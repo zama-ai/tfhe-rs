@@ -20,7 +20,7 @@ use crate::shortint::parameters::{
     PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
 };
 use pbs_golden_data::pbs_golden_v1::*;
-use rand::Rng;
+use rand::RngExt;
 use std::fmt::Write;
 use tfhe_cuda_backend::bindings::cuda_pbs_golden_is_supported_async;
 use tfhe_cuda_backend::cuda_bind::cuda_synchronize_device;
@@ -489,7 +489,7 @@ fn test_regression_classical_pbs_golden() {
     // Random batch size: the golden output is per-bootstrap and must not depend
     // on how many bootstraps share the batched call. The size is printed so a
     // failure can be reproduced deterministically.
-    let batch_size = rand::thread_rng().gen_range(1..=MAX_REGRESSION_BATCH_SIZE);
+    let batch_size = rand::rng().random_range(1..=MAX_REGRESSION_BATCH_SIZE);
     println!("test_regression_classical_pbs_golden: batch size {batch_size}");
 
     let batches =
@@ -515,7 +515,7 @@ fn test_regression_multi_bit_group_4_pbs_golden() {
     // Random batch size: the golden output is per-bootstrap and must not depend
     // on how many bootstraps share the batched call. The size is printed so a
     // failure can be reproduced deterministically.
-    let batch_size = rand::thread_rng().gen_range(1..=MAX_REGRESSION_BATCH_SIZE);
+    let batch_size = rand::rng().random_range(1..=MAX_REGRESSION_BATCH_SIZE);
     println!("test_regression_multi_bit_group_4_pbs_golden: batch size {batch_size}");
 
     let batches = run_multi_bit_pbs_golden_batch(
@@ -586,10 +586,10 @@ fn preprocess_thread_work(
     output_lwe_dimension: LweDimension,
     ciphertext_modulus: CiphertextModulus<u64>,
 ) -> Vec<ThreadWork> {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
     let work: Vec<ThreadWork> = (0..NUM_PARALLEL_STREAMS)
         .map(|thread| {
-            let batch_size = rng.gen_range(1..=MAX_PARALLEL_BATCH_SIZE);
+            let batch_size = rng.random_range(1..=MAX_PARALLEL_BATCH_SIZE);
             let msg_idx = thread % inputs.len();
             let stream = CudaStreams::new_single_gpu(GpuIndex::new(0));
 

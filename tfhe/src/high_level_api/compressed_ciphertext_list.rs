@@ -1303,9 +1303,9 @@ mod tests {
         let sizes: Vec<usize> = if is_sanitizer_run {
             vec![1, 2]
         } else {
-            use rand::{thread_rng, Rng};
-            let mut rng = thread_rng();
-            let mut s: Vec<usize> = (0..10).map(|_| rng.gen_range(1..=512)).collect();
+            use rand::RngExt;
+            let mut rng = rand::rng();
+            let mut s: Vec<usize> = (0..10).map(|_| rng.random_range(1..=512)).collect();
             // Add some fixed sizes.
             s.extend([32, 64, 128, 256]);
             s

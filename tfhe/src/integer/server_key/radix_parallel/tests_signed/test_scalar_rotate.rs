@@ -15,7 +15,7 @@ use crate::integer::tests::int::Int;
 use crate::integer::{RadixClientKey, ServerKey, SignedRadixCiphertext};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 
 create_parameterized_test!(integer_signed_unchecked_scalar_rotate_left);
@@ -92,7 +92,7 @@ where
     let cks = RadixClientKey::from((cks, NB_CTXT));
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     executor.setup(&cks, sks);
 
@@ -102,8 +102,8 @@ where
     let nb_bits = modulus.ilog2() + 1; // We are using signed numbers
 
     for _ in 0..nb_tests {
-        let clear = rng.gen::<i64>() % modulus;
-        let clear_shift = rng.gen::<u32>();
+        let clear = rng.random::<i64>() % modulus;
+        let clear_shift = rng.random::<u32>();
 
         let ct = cks.encrypt_signed(clear);
 
@@ -138,7 +138,7 @@ where
     let cks = RadixClientKey::from((cks, NB_CTXT));
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     executor.setup(&cks, sks);
 
@@ -148,8 +148,8 @@ where
     let nb_bits = modulus.ilog2() + 1; // We are using signed numbers
 
     for _ in 0..nb_tests {
-        let clear = rng.gen::<i64>() % modulus;
-        let clear_shift = rng.gen::<u32>();
+        let clear = rng.random::<i64>() % modulus;
+        let clear_shift = rng.random::<u32>();
 
         let ct = cks.encrypt_signed(clear);
 

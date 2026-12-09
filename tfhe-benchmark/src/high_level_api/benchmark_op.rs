@@ -1,5 +1,5 @@
 use super::bench_wait::*;
-use rand::distributions::Standard;
+use rand::distr::StandardUniform;
 use rand::prelude::*;
 use std::marker::PhantomData;
 use tfhe::prelude::*;
@@ -25,13 +25,13 @@ impl<FheType, R, EncryptType> BenchmarkOp<FheType> for UnaryOp<FheType, R, Encry
 where
     R: BenchWait,
     FheType: FheEncrypt<EncryptType, ClientKey> + Send + Sync,
-    Standard: Distribution<EncryptType>,
+    StandardUniform: Distribution<EncryptType>,
 {
     type Output = R;
     type Inputs = FheType;
 
     fn setup_inputs(&self, client_key: &ClientKey, rng: &mut ThreadRng) -> Self::Inputs {
-        FheType::encrypt(rng.gen(), client_key)
+        FheType::encrypt(rng.random(), client_key)
     }
 
     fn execute(&self, inputs: &Self::Inputs) -> Self::Output {
@@ -49,7 +49,7 @@ impl<FheType, R, T, EncryptType> BenchmarkOp<FheType> for ScalarBinaryOp<FheType
 where
     R: BenchWait,
     FheType: FheEncrypt<EncryptType, ClientKey> + Sync + Send,
-    Standard: Distribution<EncryptType>,
+    StandardUniform: Distribution<EncryptType>,
     T: Sync + Send,
 {
     type Output = R;
@@ -57,7 +57,7 @@ where
 
     fn setup_inputs(&self, client_key: &ClientKey, rng: &mut ThreadRng) -> Self::Inputs {
         (
-            FheType::encrypt(rng.gen(), client_key),
+            FheType::encrypt(rng.random(), client_key),
             (self.rng_function)(),
         )
     }
@@ -80,16 +80,16 @@ where
     R: BenchWait,
     FheType: FheEncrypt<EncryptLhsType, ClientKey> + Sync + Send,
     FheRhsType: FheEncrypt<EncryptRhsType, ClientKey> + Sync + Send,
-    Standard: Distribution<EncryptLhsType>,
-    Standard: Distribution<EncryptRhsType>,
+    StandardUniform: Distribution<EncryptLhsType>,
+    StandardUniform: Distribution<EncryptRhsType>,
 {
     type Output = R;
     type Inputs = (FheType, FheRhsType);
 
     fn setup_inputs(&self, client_key: &ClientKey, rng: &mut ThreadRng) -> Self::Inputs {
         (
-            FheType::encrypt(rng.gen(), client_key),
-            FheRhsType::encrypt(rng.gen(), client_key),
+            FheType::encrypt(rng.random(), client_key),
+            FheRhsType::encrypt(rng.random(), client_key),
         )
     }
 
@@ -107,16 +107,16 @@ impl<FheType, R, EncryptType> BenchmarkOp<FheType> for TernaryOp<FheType, R, Enc
 where
     R: BenchWait,
     FheType: FheEncrypt<EncryptType, ClientKey> + Sync + Send,
-    Standard: Distribution<EncryptType>,
+    StandardUniform: Distribution<EncryptType>,
 {
     type Output = R;
     type Inputs = (FheBool, FheType, FheType);
 
     fn setup_inputs(&self, client_key: &ClientKey, rng: &mut ThreadRng) -> Self::Inputs {
         (
-            FheBool::encrypt(rng.gen::<bool>(), client_key),
-            FheType::encrypt(rng.gen(), client_key),
-            FheType::encrypt(rng.gen(), client_key),
+            FheBool::encrypt(rng.random::<bool>(), client_key),
+            FheType::encrypt(rng.random(), client_key),
+            FheType::encrypt(rng.random(), client_key),
         )
     }
 
@@ -134,14 +134,14 @@ pub struct ArrayOp<FheType, EncryptType> {
 impl<FheType, EncryptType> BenchmarkOp<FheType> for ArrayOp<FheType, EncryptType>
 where
     FheType: FheEncrypt<EncryptType, ClientKey> + Clone + BenchWait + Sync + Send,
-    Standard: Distribution<EncryptType>,
+    StandardUniform: Distribution<EncryptType>,
 {
     type Output = FheType;
     type Inputs = Vec<FheType>;
 
     fn setup_inputs(&self, client_key: &ClientKey, rng: &mut ThreadRng) -> Self::Inputs {
         (0..self.array_size)
-            .map(|_| FheType::encrypt(rng.gen(), client_key))
+            .map(|_| FheType::encrypt(rng.random(), client_key))
             .collect()
     }
 

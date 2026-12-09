@@ -110,7 +110,7 @@ pub async fn init_parallel(num_workers: u32) -> Result<(), JsValue> {
 
 #[wasm_bindgen]
 pub fn generate_test_data(count: i32) -> JsValue {
-    let mut rng = rand::thread_rng();
+    let mut rng = ark_std::rand::thread_rng();
     web_sys::console::log_1(&format!("count: {count}").into());
     let mut bases = Vec::new();
     bases.resize_with(count as usize, || {

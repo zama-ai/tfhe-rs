@@ -221,7 +221,7 @@ pub fn default_kv_store_get_update_test<Key, P, T1, T2>(
 
         // Test a key that exists.
         for _ in 0..num_probes {
-            let key_index = rand::random::<usize>() % num_keys;
+            let key_index = rand::random_range(0..num_keys);
             let key_target = *clear_store.iter().nth(key_index).unwrap().0;
             let encrypted_key = cks.as_ref().encrypt_radix(key_target, nb_blocks_key);
 
@@ -306,7 +306,7 @@ where
 
     // Test modifying a key that exists
     for _ in 0..num_keys.div_ceil(2) {
-        let key_index = rand::random::<usize>() % num_keys;
+        let key_index = rand::random_range(0..num_keys);
         let key_target = *clear_store.iter().nth(key_index).unwrap().0;
         let encrypted_key = cks.as_ref().encrypt_radix(key_target, nb_blocks_key);
 
@@ -452,7 +452,7 @@ pub fn default_kv_store_contains_test<Key, P, T1>(
 
         // Test a key that exists
         for _ in 0..num_probes {
-            let key_index = rand::random::<usize>() % num_keys;
+            let key_index = rand::random_range(0..num_keys);
             let key_target = *clear_store.iter().nth(key_index).unwrap().0;
             let encrypted_key = cks.as_ref().encrypt_radix(key_target, nb_blocks_key);
 
@@ -499,7 +499,7 @@ where
 
     // Test a value that exists in the store
     for _ in 0..num_keys.div_ceil(2) {
-        let value_index = rand::random::<usize>() % num_keys;
+        let value_index = rand::random_range(0..num_keys);
         let target_value = *clear_store.values().nth(value_index).unwrap();
         let encrypted_value: RadixCiphertext = cks.encrypt(target_value);
 
@@ -558,7 +558,7 @@ pub fn default_kv_store_contains_clear_value_test<Key, P, T1>(
 
     // Test a value that exists in the store
     for _ in 0..num_keys.div_ceil(2) {
-        let value_index = rand::random::<usize>() % num_keys;
+        let value_index = rand::random_range(0..num_keys);
         let target_value = *clear_store.values().nth(value_index).unwrap();
 
         let is_contained = kv_store_contains_clear_value.execute((&map, target_value));

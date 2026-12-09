@@ -985,7 +985,7 @@ mod test {
     };
     use crate::{generate_keys, set_server_key, ClientKey, ConfigBuilder, FheInt8, FheUint8, Seed};
     use num_bigint::BigUint;
-    use rand::{thread_rng, Rng};
+    use rand::RngExt;
     use rayon::iter::{IntoParallelIterator, ParallelIterator};
 
     const BASE_SAMPLE_COUNT: usize = 10_000;
@@ -1038,10 +1038,10 @@ mod test {
 
     #[test]
     fn test_against_oracle() {
-        let mut rng = thread_rng();
+        let mut rng = rand::rng();
         for _ in 0..1_000_000 {
-            let exp: u64 = rng.gen();
-            let mod_val: u64 = rng.gen();
+            let exp: u64 = rng.random();
+            let mod_val: u64 = rng.random();
 
             let mod_val = if mod_val == 0 { 1 } else { mod_val };
 
@@ -1111,7 +1111,7 @@ mod test {
     fn oprf_clear_equivalent(excluded_upper_bound: u64, num_input_random_bits: u64) -> u64 {
         let random_input_upper_bound = 1 << num_input_random_bits;
 
-        let random_input = thread_rng().gen_range(0..random_input_upper_bound);
+        let random_input = rand::rng().random_range(0..random_input_upper_bound);
 
         (random_input * excluded_upper_bound) >> num_input_random_bits
     }
@@ -1152,7 +1152,7 @@ mod test {
                 let real_values: Vec<u64> = (0..sample_count)
                     .into_par_iter()
                     .map(|_| {
-                        let seed = Seed(rand::thread_rng().gen::<u128>());
+                        let seed = Seed(rand::rng().random::<u128>());
 
                         let img = FheUint8::generate_oblivious_pseudo_random_custom_range(
                             seed,
@@ -1186,7 +1186,7 @@ mod test {
     ) {
         let uniform_values: Vec<u64> = (0..sample_count)
             .into_par_iter()
-            .map(|_| thread_rng().gen_range(0..excluded_upper_bound))
+            .map(|_| rand::rng().random_range(0..excluded_upper_bound))
             .collect();
 
         let clear_oprf_value_lower_num_input_random_bits = (0..sample_count)
@@ -1437,7 +1437,7 @@ mod test {
         let (bit_count_bounded, unsigned_bounded, signed_bounded) = {
             // Case zero bits handled by test_oprf_bounded_zero
             let bit_count_bounded: u64 = bit_count_bounded
-                .unwrap_or_else(|| rand::thread_rng().gen_range(1..u8::BITS).into())
+                .unwrap_or_else(|| rand::rng().random_range(1..u8::BITS).into())
                 .max(1);
 
             let unsigned_rnd =
@@ -1511,7 +1511,7 @@ mod test {
         // Custom Range
         {
             // Case zero bits handled by test_oprf_bounded_zero
-            let inclusive_upper_bound: u64 = rand::thread_rng().gen_range(1..=u8::MAX).into();
+            let inclusive_upper_bound: u64 = rand::rng().random_range(1..=u8::MAX).into();
             let exclusive_upper_bound = NonZeroU64::new(inclusive_upper_bound + 1).unwrap();
             let range = RangeForRandom::new_from_excluded_upper_bound(exclusive_upper_bound);
 
@@ -1823,10 +1823,10 @@ mod test {
                                         move || {
                                             // runs once per Rayon worker thread used for this chunk
                                             set_server_key(sks.clone());
-                                            rand::thread_rng()
+                                            rand::rng()
                                         },
                                         |rng, _| {
-                                            let seed = Seed(rng.gen::<u128>());
+                                            let seed = Seed(rng.random::<u128>());
                                             let img = FheUint8::generate_oblivious_pseudo_random_custom_range(
                                                 seed,
                                                 &range,

@@ -7,7 +7,7 @@ use crate::named::Named;
 #[cfg(feature = "shortint")]
 use crate::shortint::parameters::CompactPublicKeyEncryptionParameters;
 use backward_compatibility::*;
-use rand_core::RngCore;
+use rand_core::TryRng;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::Bound;
@@ -372,7 +372,7 @@ impl CompactPkeCrs {
         ciphertext_modulus: CiphertextModulus<Scalar>,
         plaintext_modulus: Scalar,
         msbs_zero_padding_bit_count: ZkMSBZeroPaddingBitCount,
-        rng: &mut impl RngCore,
+        rng: &mut impl TryRng,
     ) -> crate::Result<Self>
     where
         Scalar: UnsignedInteger + CastInto<u64> + Debug,
@@ -387,7 +387,8 @@ impl CompactPkeCrs {
             CompactPkeZkScheme::V1,
         )?;
         let mut seed = [0; 32];
-        rng.fill_bytes(&mut seed);
+        rng.try_fill_bytes(&mut seed)
+            .map_err(|err| err.to_string())?;
         let public_params = crs_gen_v1(
             d.0,
             k.0,
@@ -409,7 +410,7 @@ impl CompactPkeCrs {
         ciphertext_modulus: CiphertextModulus<Scalar>,
         plaintext_modulus: Scalar,
         msbs_zero_padding_bit_count: ZkMSBZeroPaddingBitCount,
-        rng: &mut impl RngCore,
+        rng: &mut impl TryRng,
     ) -> crate::Result<Self>
     where
         Scalar: UnsignedInteger + CastInto<u64> + Debug,
@@ -424,7 +425,8 @@ impl CompactPkeCrs {
             CompactPkeZkScheme::V2,
         )?;
         let mut seed = [0; 32];
-        rng.fill_bytes(&mut seed);
+        rng.try_fill_bytes(&mut seed)
+            .map_err(|err| err.to_string())?;
         let public_params = crs_gen_v2(
             d.0,
             k.0,
@@ -754,7 +756,7 @@ mod test {
         bad_params.carry_modulus = CarryModulus(8);
         bad_params.message_modulus = MessageModulus(8);
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         let crs = CompactPkeCrs::new(
             params.encryption_lwe_dimension,
@@ -785,7 +787,7 @@ mod test {
     fn test_crs_serialization() {
         let params = PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         let crs = CompactPkeCrs::new(
             params.encryption_lwe_dimension,

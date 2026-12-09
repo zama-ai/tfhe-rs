@@ -167,8 +167,8 @@ mod test {
     use crate::{FheInt16, FheUint32};
     use crate::{FheInt8, FheUint8};
     #[cfg(feature = "gpu")]
-    use rand::distributions::Standard;
-    use rand::Rng;
+    use rand::distr::StandardUniform;
+    use rand::RngExt;
     #[cfg(feature = "gpu")]
     use std::fmt::Debug;
 
@@ -189,8 +189,8 @@ mod test {
 
             cks
         };
-        let mut rng = rand::thread_rng();
-        let mut clear_values: Vec<u8> = (0..15).map(|_| rng.gen()).collect();
+        let mut rng = rand::rng();
+        let mut clear_values: Vec<u8> = (0..15).map(|_| rng.random()).collect();
 
         let encrypted: Vec<FheUint8> = clear_values
             .iter()
@@ -272,8 +272,8 @@ mod test {
             cks
         };
 
-        let mut rng = rand::thread_rng();
-        let mut clear_values: Vec<i8> = (0..15).map(|_| rng.gen()).collect();
+        let mut rng = rand::rng();
+        let mut clear_values: Vec<i8> = (0..15).map(|_| rng.random()).collect();
 
         let encrypted: Vec<FheInt8> = clear_values
             .iter()
@@ -340,8 +340,8 @@ mod test {
     #[test]
     fn test_bitonic_shuffle_collision_probability() {
         let cks = setup_default_cpu();
-        let mut rng = rand::thread_rng();
-        let mut clear_values: Vec<u8> = (0..15).map(|_| rng.gen()).collect();
+        let mut rng = rand::rng();
+        let mut clear_values: Vec<u8> = (0..15).map(|_| rng.random()).collect();
 
         let encrypted: Vec<FheUint8> = clear_values
             .iter()
@@ -366,8 +366,8 @@ mod test {
     fn test_bitonic_shuffle_fheuint_gpu() {
         for setup_fn in GPU_SETUP_FN {
             let cks = setup_fn();
-            let mut rng = rand::thread_rng();
-            let mut clear_values: Vec<u8> = (0..15).map(|_| rng.gen()).collect();
+            let mut rng = rand::rng();
+            let mut clear_values: Vec<u8> = (0..15).map(|_| rng.random()).collect();
 
             let encrypted: Vec<FheUint8> = clear_values
                 .iter()
@@ -391,8 +391,8 @@ mod test {
     fn test_bitonic_shuffle_fheint_gpu() {
         for setup_fn in GPU_SETUP_FN {
             let cks = setup_fn();
-            let mut rng = rand::thread_rng();
-            let mut clear_values: Vec<i8> = (0..15).map(|_| rng.gen()).collect();
+            let mut rng = rand::rng();
+            let mut clear_values: Vec<i8> = (0..15).map(|_| rng.random()).collect();
 
             let encrypted: Vec<FheInt8> = clear_values
                 .iter()
@@ -418,14 +418,14 @@ mod test {
     where
         CT: Copy + Eq + Debug + Ord,
         ET: FheIntegerType + FheTryEncrypt<CT, ClientKey> + FheDecrypt<CT> + Clone,
-        Standard: rand_distr::Distribution<CT>,
+        StandardUniform: rand::distr::Distribution<CT>,
         u32: CastFrom<CT>,
     {
         use crate::high_level_api::global_state;
         use crate::high_level_api::keys::InternalServerKey;
         use crate::high_level_api::re_randomization::ReRandomizationMetadata;
 
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         let ns: &[usize] = if is_sanitizer_run() {
             &[2, 5, 11]
@@ -448,9 +448,9 @@ mod test {
                     (0..n).map(|j| j as u32 % (n as u32 / 2 + 1)).collect()
                 } else {
                     // Random full-range u32 keys: simulates shuffle
-                    (0..n).map(|_| rng.gen::<u32>()).collect()
+                    (0..n).map(|_| rng.random::<u32>()).collect()
                 };
-                let data: Vec<CT> = (0..n).map(|_| rng.gen()).collect();
+                let data: Vec<CT> = (0..n).map(|_| rng.random()).collect();
                 (keys, data)
             })
             .collect();
@@ -532,12 +532,12 @@ mod test {
     where
         CT: Copy + Eq + Debug + Ord,
         ET: FheIntegerType + FheTryEncrypt<CT, ClientKey> + FheDecrypt<CT> + Clone,
-        Standard: rand_distr::Distribution<CT>,
+        StandardUniform: rand::distr::Distribution<CT>,
     {
         for setup_fn in GPU_SETUP_FN {
             let cks = setup_fn();
-            let mut rng = rand::thread_rng();
-            let mut clear_values: Vec<CT> = (0..15).map(|_| rng.gen()).collect();
+            let mut rng = rand::rng();
+            let mut clear_values: Vec<CT> = (0..15).map(|_| rng.random()).collect();
 
             let encrypted: Vec<ET> = clear_values
                 .iter()
@@ -584,8 +584,8 @@ mod test {
     fn test_bitonic_shuffle_collision_probability_gpu() {
         for setup_fn in GPU_SETUP_FN {
             let cks = setup_fn();
-            let mut rng = rand::thread_rng();
-            let mut clear_values: Vec<u8> = (0..15).map(|_| rng.gen()).collect();
+            let mut rng = rand::rng();
+            let mut clear_values: Vec<u8> = (0..15).map(|_| rng.random()).collect();
 
             let encrypted: Vec<FheUint8> = clear_values
                 .iter()
@@ -620,8 +620,8 @@ mod test {
             set_server_key(sks);
             cks
         };
-        let mut rng = rand::thread_rng();
-        let mut clear_values: Vec<u8> = (0..15).map(|_| rng.gen()).collect();
+        let mut rng = rand::rng();
+        let mut clear_values: Vec<u8> = (0..15).map(|_| rng.random()).collect();
 
         let encrypted: Vec<FheUint8> = clear_values
             .iter()

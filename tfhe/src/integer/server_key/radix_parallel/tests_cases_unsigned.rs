@@ -7,7 +7,7 @@ use crate::integer::ciphertext::boolean_value::BooleanBlock;
 use crate::integer::keycache::KEY_CACHE;
 use crate::integer::{IntegerRadixCiphertext, RadixCiphertext, RadixClientKey, ServerKey};
 use crate::shortint::parameters::*;
-use rand::Rng;
+use rand::RngExt;
 use std::sync::Arc;
 
 pub(crate) const NB_CTXT: usize = 4;
@@ -83,7 +83,7 @@ where
     let sks = Arc::new(sks);
     let cks = RadixClientKey::from((cks, NB_CTXT));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -91,8 +91,8 @@ where
     executor.setup(&cks, sks);
 
     for _ in 0..nb_tests {
-        let clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen::<u64>() % modulus;
+        let clear_0 = rng.random::<u64>() % modulus;
+        let clear_1 = rng.random::<u64>() % modulus;
 
         let ctxt_0 = cks.encrypt(clear_0);
         let ctxt_1 = cks.encrypt(clear_1);
@@ -119,7 +119,7 @@ where
     let sks = Arc::new(sks);
     let cks = RadixClientKey::from((cks, NB_CTXT));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -129,10 +129,10 @@ where
     executor.setup(&cks, sks);
 
     for _ in 0..nb_tests {
-        let clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen::<u64>() % block_modulus;
+        let clear_0 = rng.random::<u64>() % modulus;
+        let clear_1 = rng.random::<u64>() % block_modulus;
 
-        let index = rng.gen_range(0..=(NB_CTXT - 1) as u32);
+        let index = rng.random_range(0..=(NB_CTXT - 1) as u32);
         let multiplier = cks.parameters().message_modulus().0.pow(index) as u64;
         let index = index as usize;
 
@@ -202,7 +202,7 @@ where
     let sks = Arc::new(sks);
     let cks = RadixClientKey::from((cks, NB_CTXT));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -210,8 +210,8 @@ where
     executor.setup(&cks, sks);
 
     for _ in 0..nb_tests {
-        let clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen::<u64>() % modulus;
+        let clear_0 = rng.random::<u64>() % modulus;
+        let clear_1 = rng.random::<u64>() % modulus;
 
         let ctxt_0 = cks.encrypt(clear_0);
 
@@ -238,7 +238,7 @@ where
     let sks = Arc::new(sks);
     let cks = RadixClientKey::from((cks, NB_CTXT));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -246,8 +246,8 @@ where
     executor.setup(&cks, sks);
 
     for _ in 0..nb_tests {
-        let clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen::<u64>() % modulus;
+        let clear_0 = rng.random::<u64>() % modulus;
+        let clear_1 = rng.random::<u64>() % modulus;
 
         let ctxt_0 = cks.encrypt(clear_0);
 
@@ -372,7 +372,7 @@ where
     let sks = Arc::new(sks);
     let cks = RadixClientKey::from((cks, NB_CTXT));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -381,8 +381,8 @@ where
     executor.setup(&cks, sks);
 
     for _ in 0..nb_tests {
-        let clear = rng.gen::<u64>() % modulus;
-        let scalar = rng.gen::<u32>();
+        let clear = rng.random::<u64>() % modulus;
+        let scalar = rng.random::<u32>();
 
         let ct = cks.encrypt(clear);
 
@@ -413,7 +413,7 @@ where
         }
     }
 
-    let clear = rng.gen::<u64>() % modulus;
+    let clear = rng.random::<u64>() % modulus;
     let ct = cks.encrypt(clear);
 
     let nb_bits_in_block = cks.parameters().message_modulus().0.ilog2();
@@ -440,7 +440,7 @@ where
     let sks = Arc::new(sks);
     let cks = RadixClientKey::from((cks, NB_CTXT));
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -449,8 +449,8 @@ where
     executor.setup(&cks, sks);
 
     for _ in 0..nb_tests {
-        let clear = rng.gen::<u64>() % modulus;
-        let scalar = rng.gen::<u32>();
+        let clear = rng.random::<u64>() % modulus;
+        let scalar = rng.random::<u32>();
 
         let ct = cks.encrypt(clear);
 
@@ -483,7 +483,7 @@ where
         }
     }
 
-    let clear = rng.gen::<u64>() % modulus;
+    let clear = rng.random::<u64>() % modulus;
 
     let ct = cks.encrypt(clear);
     let nb_bits_in_block = cks.parameters().message_modulus().0.ilog2();
@@ -517,7 +517,7 @@ where
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -525,8 +525,8 @@ where
     executor.setup(&cks, sks.clone());
 
     for _ in 0..nb_tests_smaller {
-        let clear1 = rng.gen::<u64>() % modulus;
-        let clear2 = rng.gen::<u64>() % modulus;
+        let clear1 = rng.random::<u64>() % modulus;
+        let clear2 = rng.random::<u64>() % modulus;
 
         let ctxt_1 = cks.encrypt(clear1);
         let ctxt_2 = cks.encrypt(clear2);
@@ -554,8 +554,8 @@ where
     {
         // test x * y and y * x
         // where y encrypts a boolean value
-        let clear1 = rng.gen::<u64>() % modulus;
-        let clear2 = rng.gen_range(0u64..=1);
+        let clear1 = rng.random::<u64>() % modulus;
+        let clear2 = rng.random_range(0u64..=1);
 
         let ctxt_1 = cks.encrypt(clear1);
         let ctxt_2: RadixCiphertext = sks.create_trivial_radix(clear2, ctxt_1.blocks.len());
@@ -587,7 +587,7 @@ where
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -595,8 +595,8 @@ where
     executor.setup(&cks, sks.clone());
 
     for _ in 0..nb_tests_smaller {
-        let clear_0 = rng.gen::<u64>() % modulus;
-        let clear_1 = rng.gen::<u64>() % modulus;
+        let clear_0 = rng.random::<u64>() % modulus;
+        let clear_1 = rng.random::<u64>() % modulus;
 
         let ctxt_0 = cks.encrypt(clear_0);
         let ctxt_1 = cks.encrypt(clear_1);
@@ -667,12 +667,12 @@ where
     }
 
     let values = [
-        (rng.gen::<u64>() % modulus, rng.gen::<u64>() % modulus),
-        (rng.gen::<u64>() % modulus, rng.gen::<u64>() % modulus),
-        (rng.gen::<u64>() % modulus, rng.gen::<u64>() % modulus),
-        (rng.gen::<u64>() % modulus, rng.gen::<u64>() % modulus),
-        (rng.gen::<u64>() % modulus, 0),
-        (0, rng.gen::<u64>() % modulus),
+        (rng.random::<u64>() % modulus, rng.random::<u64>() % modulus),
+        (rng.random::<u64>() % modulus, rng.random::<u64>() % modulus),
+        (rng.random::<u64>() % modulus, rng.random::<u64>() % modulus),
+        (rng.random::<u64>() % modulus, rng.random::<u64>() % modulus),
+        (rng.random::<u64>() % modulus, 0),
+        (0, rng.random::<u64>() % modulus),
     ];
     for (clear_0, clear_1) in values {
         let a: RadixCiphertext = sks.create_trivial_radix(clear_0, NB_CTXT);
@@ -718,7 +718,7 @@ where
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     executor.setup(&cks, sks);
 
@@ -731,8 +731,8 @@ where
         let modulus = cks.parameters().message_modulus().0.pow(num_blocks as u32);
 
         for _ in 0..nb_tests_smaller {
-            let clear_0 = rng.gen::<u64>() % modulus;
-            let clear_1 = rng.gen::<u64>() % modulus;
+            let clear_0 = rng.random::<u64>() % modulus;
+            let clear_1 = rng.random::<u64>() % modulus;
 
             let ctxt_0 = cks.encrypt_radix(clear_0, num_blocks);
 
@@ -768,7 +768,7 @@ where
 
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -776,8 +776,8 @@ where
     executor.setup(&cks, sks);
 
     for _ in 0..nb_tests_smaller {
-        let clear = rng.gen::<u64>() % modulus;
-        let scalar = rng.gen::<u64>() % modulus;
+        let clear = rng.random::<u64>() % modulus;
+        let scalar = rng.random::<u64>() % modulus;
 
         let ct = cks.encrypt(clear);
 
@@ -808,7 +808,7 @@ where
     sks.set_deterministic_pbs_execution(true);
     let sks = Arc::new(sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     // message_modulus^vec_length
     let modulus = cks.parameters().message_modulus().0.pow(NB_CTXT as u32);
@@ -819,14 +819,14 @@ where
 
     for _ in 0..nb_tests_smaller {
         // Define the cleartexts
-        let clear1 = rng.gen::<u64>() % modulus;
-        let clear2 = rng.gen::<u64>() % block_modulus;
+        let clear1 = rng.random::<u64>() % modulus;
+        let clear2 = rng.random::<u64>() % block_modulus;
 
         // Encrypt the integers
         let ctxt_1 = cks.encrypt(clear1);
         let ctxt_2 = cks.encrypt_one_block(clear2);
 
-        let index = rng.gen_range(0..=(NB_CTXT - 1) as u32);
+        let index = rng.random_range(0..=(NB_CTXT - 1) as u32);
         let multiplier = cks.parameters().message_modulus().0.pow(index) as u64;
         let index = index as usize;
 
@@ -864,10 +864,10 @@ where
 
     executor.setup(&cks, sks);
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
-    let clear = rng.gen::<u128>();
-    let scalar = rng.gen::<u64>();
+    let clear = rng.random::<u128>();
+    let scalar = rng.random::<u64>();
 
     let ct = cks.encrypt(clear);
 
@@ -1412,7 +1412,7 @@ where
 
     executor.setup(&cks, sks.clone());
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let block_msg_mod = cks.parameters().message_modulus().0;
     let block_carry_mod = cks.parameters().carry_modulus().0;
@@ -1449,7 +1449,7 @@ where
                         if test_index == 0 {
                             modulus - 1
                         } else {
-                            rng.gen::<u64>() % modulus
+                            rng.random::<u64>() % modulus
                         }
                     })
                     .collect::<Vec<_>>();
@@ -1518,7 +1518,7 @@ where
 
     executor.setup(&cks, sks.clone());
 
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     let block_msg_mod = cks.parameters().message_modulus().0;
     let max_noise_level = sks.key.max_noise_level.get();
@@ -1533,7 +1533,7 @@ where
         }
 
         for target_noise_level in (NoiseLevel::NOMINAL.get() + 1)..=max_noise_level {
-            let clear = rng.gen::<u64>() % modulus;
+            let clear = rng.random::<u64>() % modulus;
             let mut ct: RadixCiphertext = cks.as_ref().encrypt_radix(clear, nb_blocks);
             // Adding the same encryption several times correlates its noise, which grows faster
             // than independent noise would, but stays bounded by the noise level

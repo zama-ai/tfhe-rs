@@ -1,17 +1,17 @@
-use rand::distributions::Standard;
+use rand::distr::StandardUniform;
 use rand::prelude::*;
 use tfhe::core_crypto::prelude::Numeric;
 use tfhe::integer::server_key::ScalarMultiplier;
 
 pub fn random_non_zero<T>() -> T
 where
-    Standard: Distribution<T>,
+    StandardUniform: Distribution<T>,
     T: Numeric,
 {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     loop {
-        let v: T = rng.gen();
+        let v: T = rng.random();
         if v != T::ZERO {
             return v;
         }
@@ -20,13 +20,13 @@ where
 
 pub fn random_not_power_of_two<T>() -> T
 where
-    Standard: Distribution<T>,
+    StandardUniform: Distribution<T>,
     T: ScalarMultiplier,
 {
-    let mut rng = rand::thread_rng();
+    let mut rng = rand::rng();
 
     loop {
-        let v: T = rng.gen();
+        let v: T = rng.random();
         if !(v.is_power_of_two()) {
             return v;
         }

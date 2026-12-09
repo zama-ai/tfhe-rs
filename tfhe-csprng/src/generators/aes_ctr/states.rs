@@ -256,7 +256,7 @@ mod test {
     use super::*;
     use crate::generators::aes_ctr::index::ByteIndex;
     use crate::generators::aes_ctr::BYTES_PER_AES_CALL;
-    use rand::{thread_rng, Rng};
+    use rand::RngExt;
 
     const REPEATS: usize = 1_000_000;
     const SMALLER_REPEATS: usize = 10_000;
@@ -264,22 +264,22 @@ mod test {
     fn any_table_index() -> impl Iterator<Item = TableIndex> {
         std::iter::repeat_with(|| {
             TableIndex::new(
-                AesIndex(thread_rng().gen()),
-                ByteIndex(thread_rng().gen::<usize>() % BYTES_PER_AES_CALL),
+                AesIndex(rand::rng().random()),
+                ByteIndex(rand::rng().random_range(0..BYTES_PER_AES_CALL)),
             )
         })
     }
 
     fn any_usize() -> impl Iterator<Item = usize> {
-        std::iter::repeat_with(|| thread_rng().gen())
+        std::iter::repeat_with(|| rand::random_range(0..=usize::MAX))
     }
 
     fn any_u128() -> impl Iterator<Item = u128> {
-        std::iter::repeat_with(|| thread_rng().gen())
+        std::iter::repeat_with(|| rand::rng().random())
     }
 
     fn any_aes_index() -> impl Iterator<Item = AesIndex> {
-        std::iter::repeat_with(|| AesIndex(thread_rng().gen()))
+        std::iter::repeat_with(|| AesIndex(rand::rng().random()))
     }
 
     #[test]
@@ -393,9 +393,9 @@ mod test {
     /// Check the property: For a state starting at FIRST and ending
     /// at LAST=FIRST+n, the state is consumed after outputting n+1 bytes.
     fn prop_state_consumed_from_first() {
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         for offset in any_aes_index().take(SMALLER_REPEATS) {
-            let n = rng.gen_range(0..=u16::MAX) as u128;
+            let n = rng.random_range(0..=u16::MAX) as u128;
 
             let first = TableIndex::FIRST;
             let last = first.increased(n);
@@ -424,14 +424,14 @@ mod test {
     ///         a state spanning n+1 bytes from first to first.increased(n)
     ///         is exhausted after exactly n+1 calls to next().
     fn prop_state_consumed_from_random() {
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         for (first_index, offset) in any_table_index().zip(any_aes_index()).take(SMALLER_REPEATS) {
             let distance_to_last = TableIndex::distance(&TableIndex::LAST, &first_index)
                 .unwrap()
                 .0
                 .saturating_add(1);
 
-            let n = distance_to_last.min(rng.gen_range(0..=u16::MAX as u128));
+            let n = distance_to_last.min(rng.random_range(0..=u16::MAX as u128));
 
             let last = first_index.increased(n as u128);
             let mut s = State::new(first_index, Bound::Included(last), offset);
@@ -456,9 +456,9 @@ mod test {
     ///     table, after skipping so that exactly n+1 bytes remain, the state is
     ///     exhausted after n+1 calls to next().
     fn prop_state_consumed_skip_to_end() {
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         for offset in any_aes_index().take(SMALLER_REPEATS) {
-            let n = rng.gen_range(0..=u16::MAX) as u128;
+            let n = rng.random_range(0..=u16::MAX) as u128;
 
             // Range of exactly u128::MAX+1 bytes: [LAST - u128::MAX, LAST]
             let first = TableIndex::LAST.decreased(u128::MAX);
@@ -498,9 +498,9 @@ mod test {
 
     #[test]
     fn test_start_past_end_is_immediately_consumed() {
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         for (offset, last) in any_aes_index().zip(any_table_index()).take(SMALLER_REPEATS) {
-            let gap = rng.gen_range(1..=u16::MAX) as u128;
+            let gap = rng.random_range(1..=u16::MAX) as u128;
             let (first, overflowed) = last.overflowing_increased(gap);
             if overflowed {
                 continue;
@@ -545,12 +545,12 @@ mod test {
 
     #[test]
     fn test_check_fork_boundary() {
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
 
         // Test where first=FIRST and last=FIRST+something
         for offset in any_aes_index().take(SMALLER_REPEATS) {
-            let n_children = rng.gen_range(1..=16_u64);
-            let n_bytes = rng.gen_range(1..=16_u64);
+            let n_children = rng.random_range(1..=16_u64);
+            let n_bytes = rng.random_range(1..=16_u64);
             let total = widening_mul(n_children, n_bytes);
 
             let first = TableIndex::FIRST;
@@ -605,8 +605,8 @@ mod test {
 
         // Test where last=LAST and first=LAST-something (exercises wrapping in increased())
         for offset in any_aes_index().take(SMALLER_REPEATS) {
-            let n_children = rng.gen_range(1..=16_u64);
-            let n_bytes = rng.gen_range(1..=16_u64);
+            let n_children = rng.random_range(1..=16_u64);
+            let n_bytes = rng.random_range(1..=16_u64);
             let total = widening_mul(n_children, n_bytes);
 
             let last = TableIndex::LAST;
@@ -677,9 +677,9 @@ mod test {
     // saturates and more importantly, consumes the state
     #[test]
     fn prop_state_skip_saturates() {
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         for offset in any_aes_index().take(SMALLER_REPEATS) {
-            let n = rng.gen_range(0..=u128::MAX - 1) as u128;
+            let n = rng.random_range(0..=u128::MAX - 1) as u128;
 
             // Check when the end is unbounded, as this relies on overflow detection
             {
@@ -696,7 +696,7 @@ mod test {
                 assert_eq!(s.next(), ShiftAction::NoOutput); // Not even one valid byte
 
                 let mut s = State::new(first, Bound::Unbounded, offset);
-                let skip = rng.gen_range(n + 1..=u128::MAX);
+                let skip = rng.random_range(n + 1..=u128::MAX);
                 s.skip_bytes(ByteCount(skip));
                 assert_eq!(s.next(), ShiftAction::NoOutput); // Not even one valid byte
             }
@@ -717,7 +717,7 @@ mod test {
                 assert_eq!(s.next(), ShiftAction::NoOutput); // Not even one valid byte
 
                 let mut s = State::new(first, Bound::Included(last), offset);
-                let skip = rng.gen_range(n + 1..=u128::MAX);
+                let skip = rng.random_range(n + 1..=u128::MAX);
                 s.skip_bytes(ByteCount(skip));
                 assert_eq!(s.next(), ShiftAction::NoOutput); // Not even one valid byte
             }
@@ -737,7 +737,7 @@ mod test {
                 assert_eq!(s.next(), ShiftAction::NoOutput); // Not even one valid byte
 
                 let mut s = State::new(first, Bound::Excluded(last), offset);
-                let skip = rng.gen_range(n + 1..=u128::MAX);
+                let skip = rng.random_range(n + 1..=u128::MAX);
                 s.skip_bytes(ByteCount(skip));
                 assert_eq!(s.next(), ShiftAction::NoOutput); // Not even one valid byte
             }

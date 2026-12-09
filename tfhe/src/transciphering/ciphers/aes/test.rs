@@ -8,7 +8,7 @@ use crate::transciphering::{
     FheKeyStreamError, InsufficientKeystream, StreamCipher, Transcipherer,
     TranscipheringOutputLayout,
 };
-use rand::{Rng, SeedableRng};
+use rand::{RngExt, SeedableRng};
 use rayon::prelude::*;
 
 const PARAM: ClassicPBSParameters = TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
@@ -60,12 +60,12 @@ fn gen_random_key_iv() -> (u128, u128) {
         .name()
         .unwrap_or("unknown")
         .to_string();
-    let seed: u64 = rand::thread_rng().gen();
+    let seed: u64 = rand::rng().random();
     println!("{test_name}: gen_random_key_iv seed={seed}");
     let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
 
-    let key: u128 = rng.gen();
-    let iv: u128 = rng.gen();
+    let key: u128 = rng.random();
+    let iv: u128 = rng.random();
     (key, iv)
 }
 

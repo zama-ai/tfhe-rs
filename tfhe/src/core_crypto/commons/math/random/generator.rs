@@ -839,29 +839,30 @@ impl<G: ParallelByteRandomGenerator> RandomGenerator<G> {
     }
 }
 
-impl<G: ByteRandomGenerator> rand_core::RngCore for RandomGenerator<G> {
-    fn next_u32(&mut self) -> u32 {
-        <u32 as RandomGenerable<Uniform>>::generate_one(self, Uniform)
+impl<G: ByteRandomGenerator> rand_core::TryRng for RandomGenerator<G> {
+    type Error = crate::Error;
+
+    fn try_next_u32(&mut self) -> Result<u32, Self::Error> {
+        rand_core::utils::next_word_via_fill(self)
     }
 
-    fn next_u64(&mut self) -> u64 {
-        <u64 as RandomGenerable<Uniform>>::generate_one(self, Uniform)
+    fn try_next_u64(&mut self) -> Result<u64, Self::Error> {
+        rand_core::utils::next_word_via_fill(self)
     }
 
-    fn fill_bytes(&mut self, dest: &mut [u8]) {
-        for b in dest.iter_mut() {
-            *b = self.generate_next();
-        }
-    }
-
-    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), rand_core::Error> {
+    fn try_fill_bytes(&mut self, dest: &mut [u8]) -> Result<(), Self::Error> {
         if let Some(limit) = self.remaining_bytes() {
             if limit < dest.len() {
-                return Err(rand_core::Error::new(format!("The random generator is bounded and cannot fill the slice {} bytes requested, {limit} possible", dest.len()))
-                );
+                return Err(format!(
+                    "The random generator has {limit} bytes remaining, {} requested",
+                    dest.len()
+                )
+                .into());
             }
         }
-        self.fill_bytes(dest);
+        for byte in dest {
+            *byte = self.generate_next();
+        }
         Ok(())
     }
 }
