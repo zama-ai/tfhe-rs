@@ -126,8 +126,8 @@ jobs:
         run: |
           make test_zk_cuda_backend
           make test_zk_pok_gpu
-          make test_integer_zk_gpu
-          make test_integer_gpu_zk
+          make test_integer_zk_gpu_expand
+          make test_integer_zk_gpu_prove_verify_expand
 
   slack-notify:
     name: gpu_zk_tests/slack-notify
