@@ -1,4 +1,6 @@
-name: aws_tfhe_noise_checks
+# Run the GPU noise and pfail checks and record their results, see cpu_recorded_noise_checks.yml for
+# the CPU ones
+name: gpu_recorded_noise_checks
 
 env:
   CARGO_TERM_COLOR: always
@@ -8,17 +10,18 @@ env:
   CHECKOUT_TOKEN: ${{ secrets.REPO_CHECKOUT_TOKEN || secrets.GITHUB_TOKEN }}
 
 on:
-  # Allows you to run this workflow manually from the Actions tab as an alternative.
   workflow_dispatch:
     inputs:
       profile:
         description: "Instance type"
         required: true
         type: choice
-        default: "aws::bench (hpc7a.96xlarge)"
+        default: "hyperstack::single-h100 (n3-H100x1)"
         options:
-          - "aws::bench (hpc7a.96xlarge)"
-          - "aws::bench-hpc8 (hpc8a.96xlarge)"
+          - "hyperstack::l40 (n3-L40x1)"
+          - "hyperstack::single-h100 (n3-H100x1)"
+          - "scaleway::single-h100 (H100-1-80G)"
+          - "nebius::single-h100 (nebius-H100-SXM-1-80G)"
 
 permissions:
   contents: read
@@ -27,7 +30,7 @@ permissions:
 
 jobs:
   parse-inputs:
-    name: aws_tfhe_noise_checks/parse-inputs
+    name: gpu_recorded_noise_checks/parse-inputs
     runs-on: ubuntu-latest
     outputs:
       backend: ${{ steps.parse_profile_and_hardware_name.outputs.backend }}
@@ -54,7 +57,7 @@ jobs:
         run: venv/bin/python ci/parse_benchmark_profile.py "$INPUTS_PROFILE" "$GITHUB_OUTPUT"
 
   setup-instance:
-    name: aws_tfhe_noise_checks/setup-instance
+    name: gpu_recorded_noise_checks/setup-instance
     needs: parse-inputs
     uses: ./.github/workflows/slab_setup.yml
     with:
@@ -71,10 +74,10 @@ jobs:
       TS_SLAB_OAUTH_AUDIENCE: ${{ secrets.TS_SLAB_OAUTH_AUDIENCE }}
 
   noise-checks:
-    name: aws_tfhe_noise_checks/noise-checks
+    name: gpu_recorded_noise_checks/noise-checks
     needs: [parse-inputs, setup-instance]
     runs-on: ${{ needs.setup-instance.outputs.runner-name }}
-    timeout-minutes: 1440
+    timeout-minutes: 4320 # 72 hours
     steps:
       - name: Checkout tfhe-rs
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -82,28 +85,41 @@ jobs:
           persist-credentials: "false"
           token: ${{ env.CHECKOUT_TOKEN }}
 
+      - name: Setup cloud GPU machine dependencies
+        uses: ./.github/actions/gpu_setup
+        with:
+          cuda-version: "12.8 12.2"
+          gcc-version: 12
+          cloud-provider: ${{ needs.setup-instance.outputs.cloud-provider }}
+
       - name: Install latest stable
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # zizmor: ignore[stale-action-refs] this action doesn't create releases
         with:
           toolchain: stable
 
+      # Slab can fall back to another machine than the requested one: record the one that ran
+      - name: Resolve GPU hardware name
+        uses: ./.github/actions/resolve_gpu_hardware
+        with:
+          requested-hardware-name: ${{ needs.parse-inputs.outputs.hardware_name }}
+
       # GITHUB_SHA, GITHUB_REF_NAME, GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT are read too,
       # see run_context_from_env in tfhe/src/shortint/server_key/tests/noise_distribution/utils/to_json/
       - name: Run noise checks
-        timeout-minutes: 1440
+        timeout-minutes: 4320 # 72 hours
         env:
           TFHE_RS_TEST_RECORD_RESULTS: "1"
-          TFHE_RS_TEST_MACHINE: ${{ needs.parse-inputs.outputs.hardware_name }}
         run: |
           TFHE_RS_TEST_COMMIT_DATE="$(git --no-pager show -s --format=%cd --date=iso8601-strict "${GITHUB_SHA}")"
           export TFHE_RS_TEST_COMMIT_DATE
-          make test_noise_check_recorded
+          export TFHE_RS_TEST_MACHINE="${HARDWARE_NAME}"
+          make test_noise_check_recorded_gpu
 
       - name: Upload test results
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: noise_checks_results
+          name: gpu_noise_checks_results
           path: tfhe/tests_results
 
       - name: Slack Notification
@@ -112,20 +128,20 @@ jobs:
         uses: ./.github/actions/slack_notify
         with:
           status: ${{ job.status }}
-          message: "Noise checks tests finished with status: ${{ job.status }}."
+          message: "GPU recorded noise checks finished with status: ${{ job.status }}."
           slack-webhook: ${{ secrets.SLACK_WEBHOOK }}
           slack-channel: ${{ secrets.SLACK_CHANNEL }}
           slack-username: ${{ secrets.BOT_USERNAME }}
           pull-request-base-url: ${{ vars.PR_BASE_URL }}
 
   teardown-instance:
-    name: aws_tfhe_noise_checks/teardown-instance
+    name: gpu_recorded_noise_checks/teardown-instance
     if: ${{ always() && needs.setup-instance.outputs.runner-name != '' }}
     needs: [setup-instance, noise-checks]
     uses: ./.github/workflows/slab_teardown.yml
     with:
       runner-name: ${{ needs.setup-instance.outputs.runner-name }}
-      notification-context: noise-checks
+      notification-context: gpu-recorded-noise-checks
     permissions:
       contents: read
       id-token: write # Needed to join the Slab tailnet via OIDC

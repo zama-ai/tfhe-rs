@@ -3,7 +3,7 @@ use super::utils::noise_simulation::{
     DynLwe, DynLweSecretKeyView, NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey,
     NoiseSimulationModulusSwitchConfig,
 };
-use super::utils::to_json::{TestJsonRecorder, TestKind};
+use super::utils::to_json::{Layer, TestJsonRecorder, TestKind, TestedAtomicPattern};
 use super::utils::traits::*;
 use super::utils::{
     mean_and_variance_check, noise_check, normality_check, pfail_check, update_ap_params_for_pfail,
@@ -41,7 +41,6 @@ use crate::shortint::public_key::compact::{CompactPrivateKey, CompactPublicKey};
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
 use crate::shortint::Ciphertext;
-use crate::this_function_name;
 use rayon::prelude::*;
 
 // TODO: remove once GPU has updated the cpk_ks_ms tests
@@ -379,11 +378,11 @@ fn noise_check_encrypt_cpk_rerand_ks_any_ms_noise(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedAtomicPattern::EncryptCpkRerandKsAnyMs,
         TestKind::Noise,
     );
     let (params, cpk_params, ksk_ds_params) = {
@@ -547,11 +546,11 @@ fn noise_check_encrypt_cpk_rerand_ks_any_ms_pfail(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedAtomicPattern::EncryptCpkRerandKsAnyMs,
         TestKind::Pfail,
     );
     let (params, cpk_params, ksk_ds_params) = {
@@ -760,11 +759,11 @@ fn sanity_check_encrypt_cpk_rerand_ks_any_ms_worst_case(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedAtomicPattern::EncryptCpkRerandKsAnyMsWorstCase,
         TestKind::Sanity,
     );
     let (params, cpk_params, ksk_ds_params) = {
@@ -1038,11 +1037,11 @@ fn sanity_check_encrypt_cpk_rerand_ks_any_ms_pbs(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedAtomicPattern::EncryptCpkRerandKsAnyMsPbs,
         TestKind::Sanity,
     );
     let (params, cpk_params, ksk_ds_params, orig_cast_mode) = {
