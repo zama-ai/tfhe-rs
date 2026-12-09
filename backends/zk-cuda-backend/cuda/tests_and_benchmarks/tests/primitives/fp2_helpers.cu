@@ -21,10 +21,14 @@ __global__ void kernel_fp2_add_array(Fp2 *c, const Fp2 *a, const Fp2 *b,
 }
 
 __global__ void kernel_fp2_mul_array(Fp2 *c, const Fp2 *a, const Fp2 *b,
-                                     uint32_t n) {
+                                     uint32_t n, bool montgomery) {
   const uint32_t idx = blockIdx.x * blockDim.x + threadIdx.x;
   if (idx < n) {
-    fp2_mul(c[idx], a[idx], b[idx]);
+    if (montgomery) {
+      fp2_mont_mul(c[idx], a[idx], b[idx]);
+    } else {
+      fp2_mul(c[idx], a[idx], b[idx]);
+    }
   }
 }
 
@@ -152,7 +156,8 @@ void fp2_add_batch_on_host(cudaStream_t stream, uint32_t gpu_index, Fp2 *c,
 }
 
 void fp2_mul_batch_on_host(cudaStream_t stream, uint32_t gpu_index, Fp2 *c,
-                           const Fp2 *a, const Fp2 *b, uint32_t n) {
+                           const Fp2 *a, const Fp2 *b, uint32_t n,
+                           bool montgomery) {
   if (n == 0) {
     return;
   }
@@ -183,8 +188,8 @@ void fp2_mul_batch_on_host(cudaStream_t stream, uint32_t gpu_index, Fp2 *c,
       d_b, b, safe_mul_sizeof<Fp2>(static_cast<size_t>(n)), stream, gpu_index,
       true);
 
-  kernel_fp2_mul_array<<<blocksPerGrid, threadsPerBlock, 0, stream>>>(d_c, d_a,
-                                                                      d_b, n);
+  kernel_fp2_mul_array<<<blocksPerGrid, threadsPerBlock, 0, stream>>>(
+      d_c, d_a, d_b, n, montgomery);
 
   check_cuda_error(cudaGetLastError());
 

@@ -28,4 +28,3 @@ tfhe-cuda-common = { version = "0.2.0", path = "../tfhe-cuda-common" }
 
 [features]
 default = []
-validate_points = [] # Enable on-curve validation for points
