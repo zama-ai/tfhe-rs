@@ -532,8 +532,6 @@ create_parameterized_test!(integer_trim_radix_msb_blocks_handles_dirty_inputs);
 create_parameterized_test!(integer_full_propagate {
     TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128,
     PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-    TEST_PARAM_MESSAGE_2_CARRY_3_KS_PBS_GAUSSIAN_2M128, /* Test case where carry_modulus >
-                                                         * message_modulus */
     TEST_PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128,
     // 2M128 is too slow for 4_4, it is estimated to be 2x slower
     TEST_PARAM_MESSAGE_4_CARRY_4_KS_PBS_GAUSSIAN_2M64,
@@ -545,8 +543,6 @@ create_parameterized_test!(integer_full_propagate {
 create_parameterized_test!(integer_full_propagate_full_blocks {
     TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128,
     PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-    TEST_PARAM_MESSAGE_2_CARRY_3_KS_PBS_GAUSSIAN_2M128, /* Test case where carry_modulus >
-                                                         * message_modulus */
     TEST_PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128,
     // 2M128 is too slow for 4_4, it is estimated to be 2x slower
     TEST_PARAM_MESSAGE_4_CARRY_4_KS_PBS_GAUSSIAN_2M64,
@@ -558,8 +554,6 @@ create_parameterized_test!(integer_full_propagate_full_blocks {
 create_parameterized_test!(integer_full_propagate_noisy_blocks {
     TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128,
     PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
-    TEST_PARAM_MESSAGE_2_CARRY_3_KS_PBS_GAUSSIAN_2M128, /* Test case where carry_modulus >
-                                                         * message_modulus */
     TEST_PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128,
     // 2M128 is too slow for 4_4, it is estimated to be 2x slower
     TEST_PARAM_MESSAGE_4_CARRY_4_KS_PBS_GAUSSIAN_2M64,

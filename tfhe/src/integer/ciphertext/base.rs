@@ -42,7 +42,8 @@ impl<T: ParameterSetConformant<ParameterSet = CiphertextConformanceParams>> Para
     fn is_conformant(&self, params: &RadixCiphertextConformanceParams) -> bool {
         let Self { blocks } = self;
 
-        blocks.len() == params.num_blocks_per_integer
+        params.shortint_params.message_modulus.0 == params.shortint_params.carry_modulus.0
+            && blocks.len() == params.num_blocks_per_integer
             && blocks
                 .iter()
                 .all(|block| block.is_conformant(&params.shortint_params))
@@ -160,7 +161,8 @@ impl<T: ParameterSetConformant<ParameterSet = CiphertextConformanceParams>> Para
     fn is_conformant(&self, params: &RadixCiphertextConformanceParams) -> bool {
         let Self { blocks } = self;
 
-        blocks.len() == params.num_blocks_per_integer
+        params.shortint_params.message_modulus.0 == params.shortint_params.carry_modulus.0
+            && blocks.len() == params.num_blocks_per_integer
             && blocks
                 .iter()
                 .all(|block| block.is_conformant(&params.shortint_params))

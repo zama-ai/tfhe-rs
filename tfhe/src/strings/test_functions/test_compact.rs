@@ -7,7 +7,6 @@ use crate::integer::{
 };
 use crate::shortint::parameters::test_params::{
     TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128,
-    TEST_PARAM_MESSAGE_1_CARRY_2_KS_PBS_GAUSSIAN_2M128,
     TEST_PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128,
 };
 use crate::shortint::parameters::*;
@@ -389,14 +388,6 @@ fn test_compact_list_string_last_block_sanitization_impl(fhe_params: ClassicPBSP
 fn test_strings_keys_reject_incompatible_parameters() {
     // 3 bits per block: a char cannot be split into blocks of equal width
     let cks = ClientKey::new(TEST_PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128);
-    let sk = ServerKey::new_radix_server_key(&cks);
-    assert!(!cks.is_compatible_with_strings());
-    assert!(!sk.is_compatible_with_strings());
-    assert!(crate::strings::ClientKey::try_new(&cks).is_err());
-    assert!(crate::strings::ServerKey::try_new(&sk).is_err());
-
-    // Carry modulus different from the message modulus
-    let cks = ClientKey::new(TEST_PARAM_MESSAGE_1_CARRY_2_KS_PBS_GAUSSIAN_2M128);
     let sk = ServerKey::new_radix_server_key(&cks);
     assert!(!cks.is_compatible_with_strings());
     assert!(!sk.is_compatible_with_strings());

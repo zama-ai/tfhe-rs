@@ -142,6 +142,9 @@ impl ParameterSetConformant for CompressedModulusSwitchedRadixCiphertextGeneric 
         } = self;
 
         let mut shortint_params = params.shortint_params;
+        if shortint_params.message_modulus.0 != shortint_params.carry_modulus.0 {
+            return false;
+        }
 
         shortint_params.degree = Degree::new(
             MaxDegree::from_msg_carry_modulus(

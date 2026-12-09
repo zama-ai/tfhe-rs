@@ -13,6 +13,20 @@ pub use crate::shortint::parameters::{
 use crate::shortint::AtomicPatternParameters;
 pub use crate::shortint::{CiphertextModulus, ClassicPBSParameters};
 
+pub(super) fn validate_radix_moduli(
+    message: MessageModulus,
+    carry: CarryModulus,
+) -> crate::Result<()> {
+    if message.0 != carry.0 {
+        return Err(crate::error!(
+            "Radix keys require equal message and carry moduli, got {} and {}",
+            message.0,
+            carry.0
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 pub enum IntegerCompactCiphertextListExpansionMode<'key> {
     /// The [`KeySwitchingKeyView`] has all the information to both cast and unpack.

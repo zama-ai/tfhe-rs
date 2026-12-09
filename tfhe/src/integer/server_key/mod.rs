@@ -10,6 +10,7 @@ use super::backward_compatibility::server_key::{CompressedServerKeyVersions, Ser
 use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::prelude::UnsignedInteger;
 use crate::integer::client_key::ClientKey;
+use crate::integer::parameters::validate_radix_moduli;
 use crate::shortint::atomic_pattern::AtomicPatternParameters;
 use crate::shortint::ciphertext::{Degree, MaxDegree};
 /// Error returned when the carry buffer is full.
@@ -64,7 +65,7 @@ impl ServerKey {
     {
         let key = crate::shortint::server_key::ServerKey::new(&cks.as_ref().key);
 
-        Self { key }
+        Self::from_raw_parts(key).expect("Invalid radix server key parameters")
     }
 
     /// Deconstruct a [`ServerKey`] into its constituents.
@@ -73,8 +74,13 @@ impl ServerKey {
     }
 
     /// Construct a [`ServerKey`] from its constituents.
-    pub fn from_raw_parts(key: crate::shortint::ServerKey) -> Self {
-        Self { key }
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the message and carry moduli differ.
+    pub fn from_raw_parts(key: crate::shortint::ServerKey) -> crate::Result<Self> {
+        validate_radix_moduli(key.message_modulus, key.carry_modulus)?;
+        Ok(Self { key })
     }
 
     pub fn deterministic_pbs_execution(&self) -> bool {
@@ -143,14 +149,13 @@ pub struct CompressedServerKey {
 impl CompressedServerKey {
     pub fn new_radix_compressed_server_key(client_key: &ClientKey) -> Self {
         let key = crate::shortint::CompressedServerKey::new(&client_key.key);
-        Self { key }
+        Self::from_raw_parts(key).expect("Invalid radix server key parameters")
     }
 
     /// Decompress a [`CompressedServerKey`] into a [`ServerKey`].
     pub fn decompress(&self) -> ServerKey {
-        ServerKey {
-            key: self.key.decompress(),
-        }
+        ServerKey::from_raw_parts(self.key.decompress())
+            .expect("Invalid radix server key parameters")
     }
 
     /// Deconstruct a [`CompressedServerKey`] into its constituents.
@@ -159,8 +164,13 @@ impl CompressedServerKey {
     }
 
     /// Construct a [`CompressedServerKey`] from its constituents.
-    pub fn from_raw_parts(key: crate::shortint::CompressedServerKey) -> Self {
-        Self { key }
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the message and carry moduli differ.
+    pub fn from_raw_parts(key: crate::shortint::CompressedServerKey) -> crate::Result<Self> {
+        validate_radix_moduli(key.message_modulus, key.carry_modulus)?;
+        Ok(Self { key })
     }
 }
 
@@ -186,7 +196,7 @@ impl ParameterSetConformant for ServerKey {
     fn is_conformant(&self, parameter_set: &Self::ParameterSet) -> bool {
         let Self { key } = self;
 
-        key.is_conformant(parameter_set)
+        key.message_modulus.0 == key.carry_modulus.0 && key.is_conformant(parameter_set)
     }
 }
 
@@ -196,6 +206,60 @@ impl ParameterSetConformant for CompressedServerKey {
     fn is_conformant(&self, parameter_set: &Self::ParameterSet) -> bool {
         let Self { key } = self;
 
-        key.is_conformant(parameter_set)
+        key.message_modulus.0 == key.carry_modulus.0 && key.is_conformant(parameter_set)
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::integer::parameters::RadixCiphertextConformanceParams;
+
+    use crate::shortint::parameters::test_params::TEST_PARAM_MESSAGE_1_CARRY_2_KS_PBS_GAUSSIAN_2M128;
+
+    #[test]
+    #[should_panic(expected = "Radix keys require equal message and carry moduli")]
+    fn radix_client_key_new_panics_on_asymmetric_moduli() {
+        ClientKey::new(TEST_PARAM_MESSAGE_1_CARRY_2_KS_PBS_GAUSSIAN_2M128);
+    }
+
+    #[test]
+    fn radix_try_new_rejects_asymmetric_moduli() {
+        let params = TEST_PARAM_MESSAGE_1_CARRY_2_KS_PBS_GAUSSIAN_2M128;
+        assert!(ClientKey::try_new(params).is_err());
+        assert!(crate::integer::RadixClientKey::try_new(params, 2).is_err());
+    }
+
+    #[test]
+    fn radix_keys_and_ciphertexts_reject_asymmetric_moduli() {
+        let params = TEST_PARAM_MESSAGE_1_CARRY_2_KS_PBS_GAUSSIAN_2M128.into();
+        let cks = crate::shortint::ClientKey::new(params);
+        let compressed = crate::shortint::CompressedServerKey::new(&cks);
+        let sks = compressed.decompress();
+        assert!(compressed.is_conformant(&params));
+        assert!(sks.is_conformant(&params));
+
+        // A legacy radix key can carry asymmetric parameters even when its shortint key
+        // matches the expected parameter set.
+        let compressed = CompressedServerKey { key: compressed };
+        let sks = ServerKey { key: sks };
+        assert!(!compressed.is_conformant(&params));
+        assert!(!sks.is_conformant(&params));
+
+        let client = ClientKey { key: cks };
+        let ct_params = RadixCiphertextConformanceParams::from_atomic_pattern_parameters(params, 2);
+        let ct = client.encrypt_radix(0u8, 2);
+        assert!(ct
+            .blocks
+            .iter()
+            .all(|block| block.is_conformant(&ct_params.shortint_params)));
+        assert!(!ct.is_conformant(&ct_params));
+        assert!(!client
+            .encrypt_signed_radix(0i8, 2)
+            .is_conformant(&ct_params));
+
+        assert!(ClientKey::try_from(client.key).is_err());
+        assert!(CompressedServerKey::from_raw_parts(compressed.key).is_err());
+        assert!(ServerKey::from_raw_parts(sks.key).is_err());
     }
 }
