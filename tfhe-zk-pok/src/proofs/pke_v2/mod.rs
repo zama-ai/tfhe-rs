@@ -264,7 +264,12 @@ where
         } = compressed;
 
         let uncompressed_g_lists = GroupElements::uncompress(g_lists)?;
-        if G::G1::projective(uncompressed_g_lists.g_list[n + 1]) != G::G1::ZERO {
+        if uncompressed_g_lists
+            .g_list
+            .0
+            .get(n)
+            .is_none_or(|&g| G::G1::projective(g) != G::G1::ZERO)
+        {
             return Err(InvalidSerializedPublicParamsError::InvalidGroupElements(
                 InvalidSerializedGroupElementsError::MissingPuncteredElement,
             ));
@@ -4245,6 +4250,10 @@ pub(crate) mod tests {
         bad_crs.g_lists.g_list[public_param.n + 1] = bad_crs.g_lists.g_list[public_param.n];
 
         assert!(!bad_crs.is_usable());
+
+        let mut bad_crs = public_param;
+        bad_crs.n *= 2;
+        assert!(serialize_then_deserialize(&bad_crs, Compress::Yes).is_err());
     }
 
     /// Test the `is_usable` method, that checks the correctness of the EC points in the proof

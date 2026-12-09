@@ -160,7 +160,8 @@ impl<G: Curve> GroupElements<G> {
 
     /// Check if the elements are valid for their respective groups
     pub fn is_valid(&self, n: usize) -> bool {
-        if self.g_list.0.len() != n * 2
+        if n == 0
+            || self.g_list.0.len() != n * 2
             || self.g_hat_list.0.len() != n
             || G::G1::projective(self.g_list[n + 1]) != G::G1::ZERO
         {
