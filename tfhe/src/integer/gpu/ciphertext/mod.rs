@@ -49,16 +49,19 @@ mod shape {
             }
         }
 
-        /// The blocks of `ct` keep their LWE size and degree when copied to the GPU
         pub(crate) fn of_cpu<T: crate::integer::IntegerRadixCiphertext>(ct: &T) -> Self {
-            let blocks = ct.blocks();
+            Self::of_cpu_blocks(ct.blocks())
+        }
+
+        /// The blocks keep their LWE size and degree when copied to the GPU
+        pub(crate) fn of_cpu_blocks(blocks: &[crate::shortint::Ciphertext]) -> Self {
             Self {
                 num_blocks: blocks.len(),
                 size_on_gpu: blocks
                     .iter()
                     .map(|block| (block.ct.lwe_size().0 * std::mem::size_of::<u64>()) as u64)
                     .sum(),
-                is_clean: ct.is_clean(),
+                is_clean: blocks.iter().all(crate::shortint::Ciphertext::is_clean),
             }
         }
     }

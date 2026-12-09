@@ -32,7 +32,7 @@ use crate::integer::gpu::ciphertext::compressed_ciphertext_list::CudaCompressedC
 use crate::integer::gpu::ciphertext::info::CudaRadixCiphertextInfo;
 use crate::integer::gpu::ciphertext::squashed_noise::CudaSquashedNoiseRadixCiphertext;
 use crate::integer::gpu::ciphertext::{
-    CudaCompressedSquashedNoiseCiphertextList, CudaIntegerRadixCiphertext,
+    CudaCompressedSquashedNoiseCiphertextList, CudaIntegerRadixCiphertext, CudaRadixShape,
     CudaUnsignedRadixCiphertext,
 };
 use crate::integer::gpu::list_compression::server_keys::{
@@ -209,6 +209,10 @@ impl CudaOneTimePadFheSecretMask {
         }
     }
 
+    pub(crate) fn shape(&self) -> CudaRadixShape {
+        CudaRadixShape::of_gpu(&self.secret_mask)
+    }
+
     /// Same list as [OneTimePadFheSecretMask::compress], built on GPU. The result is the CPU type,
     /// since it is what gets stored. A mask compressed on one device can then be decompressed on
     /// the other.
@@ -258,6 +262,26 @@ impl CudaOneTimePadFheSecretMask {
         comp_key.get_compression_size_on_gpu(
             blocks.d_blocks.lwe_ciphertext_count().0 as u32,
             blocks.d_blocks.lwe_dimension(),
+            first.message_modulus,
+            first.carry_modulus,
+            streams,
+        )
+    }
+
+    /// GPU memory used by [Self::compress] on the copy of `mask` made by [Self::from_cpu], in
+    /// bytes, the copy excluded
+    pub fn get_compress_from_cpu_size_on_gpu(
+        mask: &OneTimePadFheSecretMask,
+        comp_key: &CudaCompressionKey,
+        streams: &CudaStreams,
+    ) -> u64 {
+        let ciphertexts = mask.ciphertexts();
+        let Some(first) = ciphertexts.first() else {
+            return 0;
+        };
+        comp_key.get_compression_size_on_gpu(
+            ciphertexts.len() as u32,
+            first.ct.lwe_size().to_lwe_dimension(),
             first.message_modulus,
             first.carry_modulus,
             streams,
@@ -364,14 +388,18 @@ impl CudaOneTimePadFheSecretMask {
         sks: &CudaServerKey,
         streams: &CudaStreams,
     ) -> u64 {
-        let ct_count = self.secret_mask.as_ref().d_blocks.lwe_ciphertext_count().0;
-        if ct_count == 0 {
-            0
-        } else if self.packed_squashed_layout(sks).is_some() {
-            nsk.get_squash_ciphertext_noise_size_on_gpu(sks, ct_count, streams)
-        } else {
-            nsk.get_squash_ciphertext_noise_without_packing_size_on_gpu(sks, ct_count, streams)
-        }
+        squash_noise_size_on_gpu(self.ciphertext_count(), &self.layout, nsk, sks, streams)
+    }
+
+    /// GPU memory used by [Self::squash_noise] on the copy of `mask` made by [Self::from_cpu], in
+    /// bytes, the copy excluded
+    pub fn get_squash_noise_from_cpu_size_on_gpu(
+        mask: &OneTimePadFheSecretMask,
+        nsk: &CudaNoiseSquashingKey,
+        sks: &CudaServerKey,
+        streams: &CudaStreams,
+    ) -> u64 {
+        squash_noise_size_on_gpu(mask.ciphertexts().len(), mask.layout(), nsk, sks, streams)
     }
 
     /// Layout of the squashed mask when its ciphertexts are packed by pairs, None when they are
@@ -401,6 +429,31 @@ impl CudaOneTimePadFheSecretMask {
 
 /// Mask or keystream ciphertexts of the CPU, as the blocks of a radix on GPU. The copy to the GPU
 /// reads the LWE size in the first ciphertext, so the radix of an empty list comes from sks.
+/// GPU memory used to squash the noise of a mask of `ct_count` ciphertexts with `layout`, packed
+/// by pairs when the parameters allow it, as in [CudaOneTimePadFheSecretMask::squash_noise]
+fn squash_noise_size_on_gpu(
+    ct_count: usize,
+    layout: &KeyStreamLayout,
+    nsk: &CudaNoiseSquashingKey,
+    sks: &CudaServerKey,
+    streams: &CudaStreams,
+) -> u64 {
+    let packed = packed_squashed_layout(
+        layout,
+        sks.message_modulus,
+        sks.carry_modulus,
+        sks.max_noise_level,
+    )
+    .is_some();
+    if ct_count == 0 {
+        0
+    } else if packed {
+        nsk.get_squash_ciphertext_noise_size_on_gpu(sks, ct_count, streams)
+    } else {
+        nsk.get_squash_ciphertext_noise_without_packing_size_on_gpu(sks, ct_count, streams)
+    }
+}
+
 fn ciphertexts_to_gpu(
     ciphertexts: Vec<Ciphertext>,
     sks: &CudaServerKey,
@@ -586,6 +639,22 @@ impl CudaSquashedNoiseOneTimePadFheSecretMask {
         }
     }
 
+    /// GPU memory used by [Self::from_cpu] for `mask`, in bytes
+    pub fn get_from_cpu_size_on_gpu(mask: &SquashedNoiseOneTimePadFheSecretMask) -> u64 {
+        let ciphertexts = mask.ciphertexts();
+        ciphertexts.first().map_or(0, |first| {
+            (ciphertexts.len() * first.lwe_ciphertext().lwe_size().0 * size_of::<u128>()) as u64
+        })
+    }
+
+    /// Size in bytes of the blocks of the mask on the GPU
+    pub(crate) fn get_size_on_gpu(&self) -> u64 {
+        let blocks = &self.secret_mask.packed_d_blocks;
+        (blocks.lwe_ciphertext_count().0
+            * blocks.lwe_dimension().to_lwe_size().0
+            * size_of::<u128>()) as u64
+    }
+
     /// For decryption, which only exists on CPU
     pub fn to_cpu(&self, streams: &CudaStreams) -> SquashedNoiseOneTimePadFheSecretMask {
         let blocks = self
@@ -640,6 +709,26 @@ impl CudaSquashedNoiseOneTimePadFheSecretMask {
             blocks.packed_d_blocks.ciphertext_modulus(),
             blocks.message_modulus,
             blocks.carry_modulus,
+            streams,
+        )
+    }
+
+    /// GPU memory used by [Self::compress] on the copy of `mask` made by [Self::from_cpu], in
+    /// bytes, the copy excluded
+    pub fn get_compress_from_cpu_size_on_gpu(
+        mask: &SquashedNoiseOneTimePadFheSecretMask,
+        comp_key: &CudaNoiseSquashingCompressionKey,
+        streams: &CudaStreams,
+    ) -> u64 {
+        let ciphertexts = mask.ciphertexts();
+        let Some(first) = ciphertexts.first() else {
+            return 0;
+        };
+        comp_key.get_compression_size_on_gpu(
+            ciphertexts.len() as u32,
+            first.lwe_ciphertext().ciphertext_modulus(),
+            first.message_modulus(),
+            first.carry_modulus(),
             streams,
         )
     }
