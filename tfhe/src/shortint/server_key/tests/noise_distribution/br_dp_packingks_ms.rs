@@ -21,11 +21,12 @@ use crate::shortint::parameters::{
     AtomicPatternParameters, CarryModulus, CiphertextModulusLog, CompressionParameters,
     MessageModulus, MetaParameters, Variance,
 };
-use crate::shortint::server_key::tests::noise_distribution::utils::to_json::TestJsonRecorder;
+use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
+    Layer, TestJsonRecorder, TestedAtomicPattern,
+};
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
 use crate::shortint::{PaddingBit, ShortintEncoding};
-use crate::this_function_name;
 use rayon::prelude::*;
 
 #[allow(clippy::too_many_arguments)]
@@ -99,11 +100,11 @@ where
 }
 
 fn sanity_check_encrypt_br_dp_packing_ks_ms(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedAtomicPattern::EncryptBrDpPackingKsMs,
         TestKind::Sanity,
     );
     let (params, comp_params) = (
@@ -394,11 +395,11 @@ fn noise_check_encrypt_br_dp_packing_ks_ms_noise(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedAtomicPattern::EncryptBrDpPackingKsMs,
         TestKind::Noise,
     );
     let (params, comp_params) = (
@@ -543,11 +544,11 @@ fn noise_check_encrypt_br_dp_packing_ks_ms_pfail(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_cpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Shortint,
+        TestedAtomicPattern::EncryptBrDpPackingKsMs,
         TestKind::Pfail,
     );
     let (pfail_test_meta, params, comp_params) = {

@@ -1,0 +1,150 @@
+name: cpu_recorded_noise_checks
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-C target-cpu=native"
+  RUST_BACKTRACE: "full"
+  RUST_MIN_STACK: "8388608"
+  CHECKOUT_TOKEN: ${{ secrets.REPO_CHECKOUT_TOKEN || secrets.GITHUB_TOKEN }}
+
+on:
+  # Allows you to run this workflow manually from the Actions tab as an alternative.
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: "Instance type"
+        required: true
+        type: choice
+        default: "aws::bench (hpc7a.96xlarge)"
+        options:
+          - "aws::bench (hpc7a.96xlarge)"
+          - "aws::bench-hpc8 (hpc8a.96xlarge)"
+      layer:
+        description: "Layer whose noise checks are run"
+        required: true
+        type: choice
+        default: "all"
+        options:
+          - "all"
+          - "shortint"
+          - "high_level_api"
+
+permissions:
+  contents: read
+
+# zizmor: ignore[concurrency-limits] only Zama organization members can trigger this workflow
+
+jobs:
+  parse-inputs:
+    name: cpu_recorded_noise_checks/parse-inputs
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.parse_profile_and_hardware_name.outputs.backend }}
+      profile: ${{ steps.parse_profile_and_hardware_name.outputs.profile }}
+      hardware_name: ${{ steps.parse_profile_and_hardware_name.outputs.hardware }}
+    steps:
+      - name: Checkout tfhe-rs repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+          token: ${{ env.CHECKOUT_TOKEN }}
+
+      - name: Setup Python
+        uses: ./.github/actions/setup_python
+
+      - name: Setup Python venv
+        run: |
+          make setup_python_venv
+
+      - name: Parse profile and hardware name
+        id: parse_profile_and_hardware_name
+        env:
+          INPUTS_PROFILE: ${{ inputs.profile }}
+        run: venv/bin/python ci/parse_benchmark_profile.py "$INPUTS_PROFILE" "$GITHUB_OUTPUT"
+
+  setup-instance:
+    name: cpu_recorded_noise_checks/setup-instance
+    needs: parse-inputs
+    uses: ./.github/workflows/slab_setup.yml
+    with:
+      backend: ${{ needs.parse-inputs.outputs.backend }}
+      profile: ${{ needs.parse-inputs.outputs.profile }}
+    permissions:
+      contents: read
+      id-token: write # Needed to join the Slab tailnet via OIDC
+    secrets:
+      SLAB_ACTION_TOKEN: ${{ secrets.SLAB_ACTION_TOKEN }}
+      SLAB_BASE_URL: ${{ secrets.SLAB_BASE_URL }}
+      JOB_SECRET: ${{ secrets.JOB_SECRET }}
+      TS_SLAB_OAUTH_CLIENT_ID: ${{ secrets.TS_SLAB_OAUTH_CLIENT_ID }}
+      TS_SLAB_OAUTH_AUDIENCE: ${{ secrets.TS_SLAB_OAUTH_AUDIENCE }}
+
+  noise-checks:
+    name: cpu_recorded_noise_checks/noise-checks
+    needs: [parse-inputs, setup-instance]
+    runs-on: ${{ needs.setup-instance.outputs.runner-name }}
+    timeout-minutes: 1440
+    steps:
+      - name: Checkout tfhe-rs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+          token: ${{ env.CHECKOUT_TOKEN }}
+
+      - name: Install latest stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # zizmor: ignore[stale-action-refs] this action doesn't create releases
+        with:
+          toolchain: stable
+
+      # GITHUB_SHA, GITHUB_REF_NAME, GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT are read too,
+      # see run_context_from_env in tfhe/src/shortint/server_key/tests/noise_distribution/utils/to_json/
+      - name: Run noise checks
+        timeout-minutes: 1440
+        env:
+          TFHE_RS_TEST_RECORD_RESULTS: "1"
+          TFHE_RS_TEST_MACHINE: ${{ needs.parse-inputs.outputs.hardware_name }}
+          INPUTS_LAYER: ${{ inputs.layer }}
+        run: |
+          TFHE_RS_TEST_COMMIT_DATE="$(git --no-pager show -s --format=%cd --date=iso8601-strict "${GITHUB_SHA}")"
+          export TFHE_RS_TEST_COMMIT_DATE
+          make test_noise_check_recorded_cpu NOISE_CHECK_LAYER="${INPUTS_LAYER}"
+
+      - name: Upload test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: noise_checks_results
+          path: tfhe/tests_results
+
+      - name: Slack Notification
+        if: ${{ !success() }}
+        continue-on-error: true
+        uses: ./.github/actions/slack_notify
+        with:
+          status: ${{ job.status }}
+          message: "Noise checks tests finished with status: ${{ job.status }}."
+          slack-webhook: ${{ secrets.SLACK_WEBHOOK }}
+          slack-channel: ${{ secrets.SLACK_CHANNEL }}
+          slack-username: ${{ secrets.BOT_USERNAME }}
+          pull-request-base-url: ${{ vars.PR_BASE_URL }}
+
+  teardown-instance:
+    name: cpu_recorded_noise_checks/teardown-instance
+    if: ${{ always() && needs.setup-instance.outputs.runner-name != '' }}
+    needs: [setup-instance, noise-checks]
+    uses: ./.github/workflows/slab_teardown.yml
+    with:
+      runner-name: ${{ needs.setup-instance.outputs.runner-name }}
+      notification-context: noise-checks
+    permissions:
+      contents: read
+      id-token: write # Needed to join the Slab tailnet via OIDC
+    secrets:
+      SLAB_ACTION_TOKEN: ${{ secrets.SLAB_ACTION_TOKEN }}
+      SLAB_BASE_URL: ${{ secrets.SLAB_BASE_URL }}
+      JOB_SECRET: ${{ secrets.JOB_SECRET }}
+      SLACK_CHANNEL: ${{ secrets.SLACK_CHANNEL }}
+      BOT_USERNAME: ${{ secrets.BOT_USERNAME }}
+      SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
+      TS_SLAB_OAUTH_CLIENT_ID: ${{ secrets.TS_SLAB_OAUTH_CLIENT_ID }}
+      TS_SLAB_OAUTH_AUDIENCE: ${{ secrets.TS_SLAB_OAUTH_AUDIENCE }}
