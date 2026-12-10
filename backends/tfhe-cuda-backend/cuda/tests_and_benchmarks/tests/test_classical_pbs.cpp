@@ -325,7 +325,26 @@ TEST_P(ClassicalPbsBufferReuseTest_u64, shared_buffer_matches_own_buffer) {
         // V1_4_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128
         (ClassicalProgrammableBootstrapTestParams){
             918, 1, 2048, new_t_uniform(45), new_t_uniform(17), 23, 1, 4, 4, 10,
-            1, 1});
+            1, 1},
+        // MESSAGE_2_CARRY_2 shapes at 144, 152 and 160 bits of security: N=2048
+        // with two levels (multi-level 2_2 specialized kernel)
+        (ClassicalProgrammableBootstrapTestParams){
+            939, 1, 2048, new_t_uniform(46), new_t_uniform(21), 14, 2, 4, 4, 10,
+            1, 1},
+        (ClassicalProgrammableBootstrapTestParams){
+            993, 1, 2048, new_t_uniform(46), new_t_uniform(23), 13, 2, 4, 4, 10,
+            1, 1},
+        (ClassicalProgrammableBootstrapTestParams){
+            1092, 1, 2048, new_t_uniform(45), new_t_uniform(25), 13, 2, 4, 4,
+            10, 1, 1},
+        // MESSAGE_2_CARRY_2 shapes at 168 and 256 bits of security: N=4096,
+        // one level (N=4096 specialized kernel, thread block clusters)
+        (ClassicalProgrammableBootstrapTestParams){
+            1047, 1, 4096, new_t_uniform(47), new_t_uniform(3), 23, 1, 4, 4, 10,
+            1, 1},
+        (ClassicalProgrammableBootstrapTestParams){
+            1645, 1, 4096, new_t_uniform(46), new_t_uniform(12), 23, 1, 4, 4,
+            10, 1, 1});
 std::string printParamName(
     ::testing::TestParamInfo<ClassicalProgrammableBootstrapTestParams> p) {
   ClassicalProgrammableBootstrapTestParams params = p.param;
@@ -347,6 +366,12 @@ INSTANTIATE_TEST_CASE_P(ClassicalProgrammableBootstrapInstantiation,
         // V1_4_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128
         (ClassicalProgrammableBootstrapTestParams){
             918, 1, 2048, new_t_uniform(45), new_t_uniform(17), 23, 1, 4, 4, 10,
+            1, 1},
+        (ClassicalProgrammableBootstrapTestParams){
+            1092, 1, 2048, new_t_uniform(45), new_t_uniform(25), 13, 2, 4, 4,
+            10, 1, 1},
+        (ClassicalProgrammableBootstrapTestParams){
+            1047, 1, 4096, new_t_uniform(47), new_t_uniform(3), 23, 1, 4, 4, 10,
             1, 1});
 
 INSTANTIATE_TEST_CASE_P(ClassicalPbsBufferReuseInstantiation,

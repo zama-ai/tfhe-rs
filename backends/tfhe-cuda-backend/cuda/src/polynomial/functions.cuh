@@ -367,6 +367,48 @@ __device__ void decompose_balanced_simplified(double2 *result,
   }
 }
 
+// Two-level decomposition of the rotated 32-bit accumulator for the multi-level
+// 2_2 specialized kernel, in six integer operations per coefficient. `state`
+// holds the raw rotated values.
+//
+//   v  = round(state / 2^(32 - 2 * base_log))   closest representable value,
+//                                               as a signed 2 * base_log bit
+//                                               integer (add half, shift)
+//   d0 = low base_log bits of v, sign extended  first digit, in [-B/2, B/2)
+//   d1 = (v - d0) / B                           second digit, in [-B/2, B/2]
+//
+// so d0 + d1 * B = v exactly: a valid balanced decomposition of the same
+// rounded value the reference decomposer produces, with the same second
+// moment of the digits and therefore the same noise variance. It differs from
+// the reference only in how ties are broken (v = B^2/2 is taken as -B^2/2,
+// the same torus element, and a first digit of exactly B/2 is taken as -B/2
+// with a carry). Both digits are written as doubles, `first` the least
+// significant one: it pairs with the key level stored first.
+template <class params, uint32_t base_log>
+__device__ __forceinline__ void
+decompose_two_levels_fast(double2 *first, double2 *second,
+                          const uint32_t *state) {
+  static_assert(2 * base_log + 1 <= 32,
+                "two digits and the rounding bit must fit the 32-bit state");
+  constexpr int non_rep_bit_count = 32 - 2 * base_log;
+  constexpr uint32_t half = 1u << (non_rep_bit_count - 1);
+  constexpr int digit_shift = 32 - base_log;
+#pragma unroll
+  for (int i = 0; i < params::opt / 2; i++) {
+    const int32_t v_re = (int32_t)(state[i] + half) >> non_rep_bit_count;
+    const int32_t v_im =
+        (int32_t)(state[i + params::opt / 2] + half) >> non_rep_bit_count;
+    const int32_t d0_re =
+        (int32_t)((uint32_t)v_re << digit_shift) >> digit_shift;
+    const int32_t d0_im =
+        (int32_t)((uint32_t)v_im << digit_shift) >> digit_shift;
+    first[i].x = __int2double_rn(d0_re);
+    first[i].y = __int2double_rn(d0_im);
+    second[i].x = __int2double_rn((v_re - d0_re) >> base_log);
+    second[i].y = __int2double_rn((v_im - d0_im) >> base_log);
+  }
+}
+
 /**
  * In case of classical PBS, this method should accumulate the result.
  * In case of multi-bit PBS, it should overwrite.

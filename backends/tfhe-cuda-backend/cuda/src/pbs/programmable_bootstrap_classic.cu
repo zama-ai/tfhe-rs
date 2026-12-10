@@ -4,8 +4,10 @@
 /*
  * The 64-bit classical PBS has exactly two flavors:
  *  - SPECIALIZED_2_2: the throughput-oriented kernel tuned for the 2_2
- *    parameters (N=2048, k=1, l=1). It requires the bootstrapping key in the
- *    FFT16x16x4 2_2 specialized layout.
+ *    parameters (N=2048, k=1, l=1), its multi-level version for N=2048, k=1,
+ *    l=2, and the thread block cluster kernel for N=4096, k=1, l=1. They
+ *    require the bootstrapping key in the 2_2 specialized layout (FFT16x16x4
+ *    for N=2048, pair-ordered NSMFFT for N=4096).
  *  - DEFAULT: the generic split step-one/step-two implementation that works
  *    for any parameter set, with the key in the default FFT layout.
  *
@@ -320,11 +322,16 @@ uint64_t scratch_cuda_programmable_bootstrap_2_2_specialized_64_async(
   PANIC_IF_FALSE(pbs_2_2_specialized_params_checker<uint64_t>(
                      bsk_params, max_shared_memory),
                  "Cuda error (classical PBS): 2_2 specialized scratch requires "
-                 "(N=2048, level_count=1, glwe_dimension=1, lwe_dimension <= "
-                 "%u, base_log in [%u, %u], sufficient shared memory).",
+                 "(N=2048, glwe_dimension=1, lwe_dimension <= %u, "
+                 "level_count=1 with base_log in [%u, %u] or level_count=2 "
+                 "with base_log in [%u, %u], sufficient shared memory) or "
+                 "(N=4096, glwe_dimension=1, level_count=1, thread block "
+                 "clusters).",
                  SPECIALIZED_2_2_PARAMS_MAX_LWE_DIMENSION,
                  SPECIALIZED_2_2_PARAMS_MIN_BASE_LOG,
-                 SPECIALIZED_2_2_PARAMS_MAX_BASE_LOG);
+                 SPECIALIZED_2_2_PARAMS_MAX_BASE_LOG,
+                 SPECIALIZED_2_2_PARAMS_LEVEL_2_MIN_BASE_LOG,
+                 SPECIALIZED_2_2_PARAMS_LEVEL_2_MAX_BASE_LOG);
   return scratch_cuda_programmable_bootstrap_2_2_specialized<uint64_t>(
       stream, gpu_index, (pbs_buffer<uint64_t, CLASSICAL> **)buffer, bsk_params,
       input_lwe_ciphertext_count, allocate_gpu_memory);

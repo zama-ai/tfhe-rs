@@ -348,6 +348,10 @@ BootstrapBenchmarkGenerateParams(benchmark::internal::Benchmark *b) {
   std::vector<BootstrapBenchmarkParams> params = {
       // V1_1_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128
       (BootstrapBenchmarkParams){918, 1, 2048, 23, 1, 1},
+      // MESSAGE_2_CARRY_2 shapes at 160 bits (N=2048, two levels) and 168 bits
+      // of security (N=4096)
+      (BootstrapBenchmarkParams){1092, 1, 2048, 13, 2, 1},
+      (BootstrapBenchmarkParams){1047, 1, 4096, 23, 1, 1},
       // V1_1_PARAM_MESSAGE_3_CARRY_3_KS_PBS_TUNIFORM_2M128
       (BootstrapBenchmarkParams){1077, 1, 8192, 15, 2, 1},
   };

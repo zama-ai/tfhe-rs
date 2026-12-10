@@ -104,9 +104,10 @@ __device__ T *get_ith_body_kth_block(T *ptr, int i, int k, int level,
 }
 
 ////////////////////////////////////////////////
-// `use_2_2_specialized_layout` selects the FFT16x16x4 layout consumed by the
-// SPECIALIZED_2_2 classical PBS kernel; callers decide through the same gate as
-// the kernel selection (supports_2_2_specialized_pbs), or force it for tests.
+// `use_2_2_specialized_layout` selects the layout consumed by the
+// SPECIALIZED_2_2 classical PBS kernels (FFT16x16x4 for N=2048, pair-ordered
+// NSMFFT for N=4096); callers decide through the same gate as the kernel
+// selection (supports_2_2_specialized_pbs), or force it for tests.
 template <typename T, typename ST>
 void cuda_convert_lwe_programmable_bootstrap_key(
     cudaStream_t stream, uint32_t gpu_index, double2 *dest, ST const *src,
@@ -150,13 +151,27 @@ void cuda_convert_lwe_programmable_bootstrap_key(
   // global scratch is only allocated on the NOSM paths below; cuda_drop_async
   // accepts the nullptr left by the FULLSM paths
   double2 *buffer = nullptr;
-  if (use_2_2_specialized_layout) {
+  if (use_2_2_specialized_layout && polynomial_size == 4096) {
+    // N=4096 specialized layout: the pair-ordered NSMFFT layout the specialized
+    // TBC kernel reads (u of butterfly pair p at p, v at p + N/4), one
+    // polynomial per block.
+    using params = Degree<4096>;
+    blockSize = polynomial_size / params::opt;
+    check_cuda_error(cudaFuncSetAttribute(
+        batch_NSMFFT_classical_specialized<FFTDegree<params, ForwardFFT>>,
+        cudaFuncAttributeMaxDynamicSharedMemorySize, 2 * shared_memory_size));
+    check_cuda_error(cudaFuncSetCacheConfig(
+        batch_NSMFFT_classical_specialized<FFTDegree<params, ForwardFFT>>,
+        cudaFuncCachePreferShared));
+    batch_NSMFFT_classical_specialized<FFTDegree<params, ForwardFFT>>
+        <<<gridSize, blockSize, 2 * shared_memory_size, stream>>>(d_bsk, dest);
+  } else if (use_2_2_specialized_layout) {
     // 2_2 specialized layout: the paired FFT16x16x4 forward of the PBS kernel,
     // two polynomials per (64, 2, 1) block, bsk stored in the slot order the
     // kernel reads it back.
     PANIC_IF_FALSE(polynomial_size == 2048,
                    "the 2_2 specialized bootstrapping key layout requires "
-                   "polynomial_size == 2048");
+                   "polynomial_size == 2048 or 4096");
     if (total_polynomials % 2 != 0)
       PANIC("the 2_2 specialized bootstrapping key needs an even number of "
             "polynomials");

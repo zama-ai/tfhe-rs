@@ -151,7 +151,10 @@ template <class params> __device__ void NSMFFT_direct(double2 *A) {
    this is possible cause we know for 2_2 params will have memory available
    the fft is returned in registers to avoid extra synchronizations
  */
-template <class params>
+// last_level_twiddles_from_global: the last level reads the upper half of the
+// twiddles from global memory, so a caller short on shared memory only stages
+// the lower half (the N=4096 specialized TBC kernel).
+template <class params, bool last_level_twiddles_from_global = false>
 __device__ void NSMFFT_direct_2_2_params(double2 *A, double2 *fft_out,
                                          double2 *shared_twiddles) {
 
@@ -240,7 +243,12 @@ __device__ void NSMFFT_direct_2_2_params(double2 *A, double2 *fft_out,
       w = shfl_xor_double2(reg_A[i], 1 << (l - 1), 0xFFFFFFFF);
       u[i] = (u_stays_in_register) ? u[i] : w;
       v[i] = (u_stays_in_register) ? w : v[i];
-      w = shared_twiddles[tid / lane_mask + twiddle_shift];
+      // The last level reads the upper half of the twiddles, which callers
+      // short on shared memory leave in global memory
+      if (last_level_twiddles_from_global && l == 1)
+        w = __ldg(&negtwiddles[tid / lane_mask + twiddle_shift]);
+      else
+        w = shared_twiddles[tid / lane_mask + twiddle_shift];
 
       w *= v[i];
 
@@ -396,7 +404,8 @@ template <class params> __device__ void NSMFFT_inverse(double2 *A) {
  * the input comes from registers to avoid some synchronizations and shared mem
  * usage
  */
-template <class params>
+// first_level_twiddles_from_global: see NSMFFT_direct_2_2_params.
+template <class params, bool first_level_twiddles_from_global = false>
 __device__ void NSMFFT_inverse_2_2_params(double2 *A, double2 *buffer_regs,
                                           double2 *shared_twiddles) {
 
@@ -439,7 +448,12 @@ __device__ void NSMFFT_inverse_2_2_params(double2 *A, double2 *buffer_regs,
     for (Index i = 0; i < BUTTERFLY_DEPTH; ++i) {
       w = (u[i] - v[i]);
       u[i] += v[i];
-      v[i] = w * conjugate(shared_twiddles[tid / lane_mask + twiddle_shift]);
+      double2 twiddle;
+      if (first_level_twiddles_from_global && l == 1)
+        twiddle = __ldg(&negtwiddles[tid / lane_mask + twiddle_shift]);
+      else
+        twiddle = shared_twiddles[tid / lane_mask + twiddle_shift];
+      v[i] = w * conjugate(twiddle);
 
       tid = tid + STRIDE;
     }
@@ -617,6 +631,41 @@ batch_FFT16x16x4_classical_2_2_specialized(const double2 *__restrict__ d_input,
   for (int j = 0; j < 8; j++) {
     out0[slot + 64 * j] = a[j] * inv_n;
     out1[slot + 64 * j] = a[8 + j] * inv_n;
+  }
+}
+
+// Bootstrapping key conversion for the N=4096 specialized TBC PBS
+// (programmable_bootstrap_specialized_4096.cuh): one polynomial per block,
+// stored in the pair-ordered layout NSMFFT_direct_2_2_params leaves in
+// registers (u of butterfly pair p at index p, v at p + N/4), so that the
+// kernel reads it with fully coalesced loads. The layout is position based:
+// any degree type with a valid block size produces the same one.
+template <class params>
+__global__ void batch_NSMFFT_classical_specialized(double2 *d_input,
+                                                   double2 *d_output) {
+  extern __shared__ double2 sharedMemoryFFT[];
+  double2 *fft = sharedMemoryFFT;
+  int tid = threadIdx.x;
+
+  double2 *shared_twiddles = fft + params::degree / 2;
+
+  double2 fft_regs[params::opt / 2];
+#pragma unroll
+  for (int i = 0; i < params::opt / 2; i++) {
+    shared_twiddles[tid] = negtwiddles[tid];
+    fft_regs[i] = d_input[blockIdx.x * (params::degree / 2) + tid];
+    tid = tid + params::degree / params::opt;
+  }
+  __syncthreads();
+
+  NSMFFT_direct_2_2_params<HalfDegree<params>>(fft, fft_regs, shared_twiddles);
+  __syncthreads();
+
+  tid = threadIdx.x;
+#pragma unroll
+  for (int i = 0; i < params::opt / 2; i++) {
+    d_output[blockIdx.x * (params::degree / 2) + tid] = fft_regs[i];
+    tid = tid + params::degree / params::opt;
   }
 }
 

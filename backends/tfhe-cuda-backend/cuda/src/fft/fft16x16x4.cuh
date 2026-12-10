@@ -606,3 +606,297 @@ static __device__ void FFT16x16x4_inv_paired_for_pbs(
     a[j] = n[j];
   fft16x16x4_post_twist_constants(a);
 }
+
+// ============================================================================
+//  Multi-level variants, for the level-2 kernel
+//  (device_programmable_bootstrap_2_2_specialized_multi_level)
+//
+//  The forward transforms of the decomposition digits run together through
+//  the first two stages (`digits` = level_count, 1 or 2): the first digit
+//  through the group's first region (P), the second through its pong region
+//  (Q). The radix-4 stage and the external product then go one quartet of
+//  frequencies and one digit at a time, and the inverse stays in P.
+//
+//  Slots. Transpose #1 uses the layout slot(r, u) = 64*r + (u ^ (r & 7)) in
+//  both of a group's regions. The sixteen slots a thread loads there (r = tid
+//  >> 2, a = tid & 3, every b) are read by no other thread, so once loaded
+//  they are that thread's scratch: it stores its second-stage outputs back
+//  into them, which is where the pairing finds them. A paired thread in turn
+//  loads eight slots of each region (frequencies q = T and q = T + 128, the
+//  four a of each), again read by nobody else, and the inverse returns its
+//  outputs through those same slots: every value travels back the way it
+//  came. Nothing has to be reordered between a load and the store that
+//  replaces it, so
+//    - no barrier is needed between the transpose #1 loads and the pairing
+//      stores, nor between the pairing loads and the un-pairing stores,
+//    - the inverse stays in the P regions, which leaves Q to the second digit.
+//  The XOR by r & 7 spreads every one of these access patterns over the eight
+//  bank groups of a double2 (four threads of a warp per group, the minimum).
+//
+//  Per iteration: top-of-loop and transpose #1 barriers (64 threads), the
+//  pairing barrier (block-wide), the un-pairing barrier (split-phase, 128) and
+//  the inverse transpose barrier (64): five, for any number of digits.
+// ============================================================================
+
+// FFT16 of two polynomials, the passes interleaved.
+static __device__ __forceinline__ void
+fft16x16x4_ml_inner_twiddles(double2 *a) {
+  a[5] = (a[5] * d_exp_1_8) * M_SQRT1_2;
+  a[6] = cmul_exp_1_4(a[6]);
+  a[7] = (a[7] * d_exp_3_8) * M_SQRT1_2;
+  a[9] = a[9] * d_exp_1_16;
+  a[10] = (a[10] * d_exp_1_8) * M_SQRT1_2;
+  a[11] = a[11] * d_exp_3_16;
+  a[13] = a[13] * d_exp_3_16;
+  a[14] = (a[14] * d_exp_3_8) * M_SQRT1_2;
+  a[15] = a[15] * d_exp_9_16;
+}
+
+static __device__ __forceinline__ void fft16x16x4_ml_FFT16_x2(double2 *a,
+                                                              double2 *b) {
+#pragma unroll
+  for (int g = 0; g < 4; g++) {
+    FFT4(a[g], a[g + 4], a[g + 8], a[g + 12]);
+    FFT4(b[g], b[g + 4], b[g + 8], b[g + 12]);
+  }
+  fft16x16x4_ml_inner_twiddles(a);
+  fft16x16x4_ml_inner_twiddles(b);
+#pragma unroll
+  for (int g = 0; g < 16; g += 4) {
+    FFT4(a[g], a[g + 1], a[g + 2], a[g + 3]);
+    FFT4(b[g], b[g + 1], b[g + 2], b[g + 3]);
+  }
+}
+
+static __device__ __forceinline__ int fft16x16x4_ml_slot(int r, int u) {
+  return (r << 6) + (u ^ (r & 7));
+}
+
+// Slot of transpose #1 that thread tid owns for b: ml_slot(tid >> 2,
+// (tid & 3) + 4*b). `base_even` and `base_odd` come from
+// fft16x16x4_ml_own_bases so that every unrolled access is base + immediate.
+static __device__ __forceinline__ void
+fft16x16x4_ml_own_bases(int tid, int &base_even, int &base_odd) {
+  const int r = tid >> 2;
+  const int base = (r << 6) + ((tid & 3) ^ (r & 3));
+  const int flip = (r & 4); // toggles bit 0 of b
+  base_even = base + flip;
+  base_odd = base - flip;
+}
+
+static __device__ __forceinline__ int
+fft16x16x4_ml_own_slot(int base_even, int base_odd, int b) {
+  return ((b & 1) ? base_odd : base_even) + 4 * b;
+}
+
+// Slots a paired thread (tid, y) owns: quartet h (frequency q = T + 128*h),
+// member v. q = r + 16*s with r = tid & 15 and s = (tid >> 4) + 4*y + 8*h, and
+// the second-stage output for s sits in register bitreversal16(s) of its
+// writer. `quartet[h]` is the first slot of the quartet and `member[v]` the
+// offset of member v inside it.
+static __device__ __forceinline__ void
+fft16x16x4_ml_paired_bases(int tid, int y, int *quartet, int *member) {
+  const int r = tid & 15;
+  const int s0 = (tid >> 4) + 4 * y; // 0..7, s = s0 + 8*h
+  // bitreversal16(s0) is even: its upper three bits are s0 reversed.
+  const int j0 = ((s0 & 1) << 3) | ((s0 & 2) << 1) | ((s0 & 4) >> 1);
+  const int flip = (r >> 2) & 1;
+  const int base = (r << 6) + 4 * j0;
+  quartet[0] = base + 4 * flip;
+  quartet[1] = base + 4 * (1 - flip);
+#pragma unroll
+  for (int v = 0; v < 4; v++)
+    member[v] = v ^ (r & 3);
+}
+
+// First stage of the digits: twist constants, FFT16 along c, the folded
+// twiddles (one table load per row for both digits) and the transpose #1
+// stores. `a` goes through region P, `b` (digits == 2) through region Q.
+// tw_r0 is the folded row 0. The caller follows with the group barrier, the
+// second stage and the block-wide pairing barrier.
+template <int digits>
+static __device__ __forceinline__ void
+fft16x16x4_ml_fwd_stage1(double2 *a, double2 *b, const double2 *tw,
+                         double2 tw_r0, double2 *P, double2 *Q) {
+  static_assert(digits == 1 || digits == 2, "one or two digits");
+  const int tid = threadIdx.x;
+#pragma unroll
+  for (int c = 1; c < 16; c++) {
+    const double2 w = conjugate(fft16x16x4_w64(c));
+    a[c] = a[c] * w;
+    if constexpr (digits == 2)
+      b[c] = b[c] * w;
+  }
+  // Along c; register j holds r = bitreversal16(j).
+  if constexpr (digits == 2)
+    fft16x16x4_ml_FFT16_x2(a, b);
+  else
+    FFT16(a);
+  a[0] = a[0] * tw_r0;
+  if constexpr (digits == 2)
+    b[0] = b[0] * tw_r0;
+#pragma unroll
+  for (int j = 1; j < 16; j++) {
+    const int r = bitreversal16(j) - 1;
+    const double2 w = tw[r * 64 + tid];
+    a[j] = a[j] * w;
+    if constexpr (digits == 2)
+      b[j] = b[j] * w;
+  }
+
+#pragma unroll
+  for (int j = 0; j < 16; j++) {
+    const int slot = fft16x16x4_ml_slot(bitreversal16(j), tid);
+    P[slot] = a[j];
+    if constexpr (digits == 2)
+      Q[slot] = b[j];
+  }
+}
+
+// Second stage of the digits, after the group barrier that follows
+// fft16x16x4_ml_fwd_stage1: transpose #1 loads, FFT16 along b, and the stores
+// the pairing reads.
+template <int digits>
+static __device__ __forceinline__ void
+fft16x16x4_ml_fwd_stage2(double2 *a, double2 *b, double2 *P, double2 *Q,
+                         int base_even, int base_odd) {
+#pragma unroll
+  for (int g = 0; g < 4; g++) {
+#pragma unroll
+    for (int m = 0; m < 4; m++) {
+      const int k = g + 4 * m;
+      const int slot = fft16x16x4_ml_own_slot(base_even, base_odd, k);
+      a[k] = P[slot];
+      if constexpr (digits == 2)
+        b[k] = Q[slot];
+    }
+  }
+
+  // Along b; register j holds s = bitreversal16(j).
+  if constexpr (digits == 2)
+    fft16x16x4_ml_FFT16_x2(a, b);
+  else
+    FFT16(a);
+
+#pragma unroll
+  for (int j = 0; j < 16; j++) {
+    const int slot = fft16x16x4_ml_own_slot(base_even, base_odd, j);
+    P[slot] = a[j];
+    if constexpr (digits == 2)
+      Q[slot] = b[j];
+  }
+}
+
+// Pairing loads and radix-4 stage of one quartet of one digit (frequencies
+// q = T + 128*h, both components): x[0..3] mask, x[4..7] body. R0 and R1 are
+// the two groups' regions of that digit.
+static __device__ __forceinline__ void
+fft16x16x4_ml_paired_quartet(double2 *x, const double2 *R0, const double2 *R1,
+                             const int *quartet, const int *member,
+                             const double2 *small_w, int h) {
+#pragma unroll
+  for (int v = 0; v < 4; v++)
+    x[v] = R0[quartet[h] + member[v]];
+#pragma unroll
+  for (int v = 0; v < 4; v++)
+    x[4 + v] = R1[quartet[h] + member[v]];
+#pragma unroll
+  for (int p = 0; p < 2; p++) {
+    x[4 * p + 1] = x[4 * p + 1] * small_w[3 * h + 0];
+    x[4 * p + 2] = x[4 * p + 2] * small_w[3 * h + 1];
+    x[4 * p + 3] = x[4 * p + 3] * small_w[3 * h + 2];
+  }
+  FFT4(x[0], x[1], x[2], x[3]);
+  FFT4(x[4], x[5], x[6], x[7]);
+}
+
+// Inverse, in place in the P regions, in two halves.
+//
+// First half, the un-pairing. In: a[0..7] this group's output, a[8..15] the
+// other's. Same split-phase barriers and same precondition as
+// FFT16x16x4_inv_paired_for_pbs. Once a thread is through, every thread of
+// the block has left the external product: a thread of this group is at the
+// same barrier, and a thread of the other group has arrived at it.
+static __device__ __forceinline__ void
+fft16x16x4_ml_inv_unpair(double2 *a, double2 *P, double2 *P_other,
+                         const double2 *small_w, const int *quartet,
+                         const int *member) {
+  const unsigned own = threadIdx.y;
+
+  // IFFT4 along a, as in FFT16x16x4_inv_paired_for_pbs.
+  double2 n[16];
+#pragma unroll
+  for (int g = 0; g < 4; g++) {
+#pragma unroll
+    for (int v = 0; v < 4; v++)
+      n[4 * g + v] = a[4 * g + bitreversal4(v)];
+  }
+  IFFT4x4(n);
+#pragma unroll
+  for (int g = 0; g < 4; g++) {
+#pragma unroll
+    for (int v = 0; v < 4; v++)
+      a[4 * g + v] = n[4 * g + bitreversal4(v)];
+  }
+  mul_small_twiddles_16x16x4<true>(a, small_w);
+
+#pragma unroll
+  for (int h = 0; h < 2; h++) {
+#pragma unroll
+    for (int v = 0; v < 4; v++)
+      P_other[quartet[h] + member[v]] = a[8 + 4 * h + v];
+  }
+  fft16x16x4_named_barrier_arrive(4u - own, 128u);
+#pragma unroll
+  for (int h = 0; h < 2; h++) {
+#pragma unroll
+    for (int v = 0; v < 4; v++)
+      P[quartet[h] + member[v]] = a[4 * h + v];
+  }
+  fft16x16x4_named_barrier_sync(3u + own, 128u);
+}
+
+// Second half: the two IFFT16 passes. Out: register j = time
+// bitreversal16(j)*64 + tid. The shared twiddle rows are read from `tw`, row 0
+// from tw_r0.
+static __device__ __forceinline__ void
+fft16x16x4_ml_inv_tail(double2 *a, const double2 *tw, double2 tw_r0, double2 *P,
+                       int base_even, int base_odd) {
+  const int tid = threadIdx.x;
+  double2 n[16];
+
+  // Own slots back, natural order for IFFT16 along b: n[s] is the value of
+  // register bitreversal16(s) of the forward. First-pass group order.
+#pragma unroll
+  for (int g = 0; g < 4; g++) {
+#pragma unroll
+    for (int m = 0; m < 4; m++) {
+      const int s = g + 4 * m;
+      n[s] = P[fft16x16x4_ml_own_slot(base_even, base_odd, bitreversal16(s))];
+    }
+  }
+  IFFT16(n); // register j holds b = bitreversal16(j)
+
+  // Transpose #1 reversed, through the same slots.
+#pragma unroll
+  for (int j = 0; j < 16; j++)
+    P[fft16x16x4_ml_own_slot(base_even, base_odd, j)] = n[bitreversal16(j)];
+  sync_coupled_warps();
+#pragma unroll
+  for (int g = 0; g < 4; g++) {
+#pragma unroll
+    for (int m = 0; m < 4; m++) {
+      const int j = g + 4 * m;
+      n[j] = P[fft16x16x4_ml_slot(j, tid)];
+    }
+  }
+  n[0] = n[0] * conjugate(tw_r0);
+#pragma unroll
+  for (int j = 1; j < 16; j++)
+    n[j] = n[j] * conjugate(tw[(j - 1) * 64 + tid]);
+  IFFT16(n); // along c; register j holds position bitreversal16(j)*64 + tid
+#pragma unroll
+  for (int j = 0; j < 16; j++)
+    a[j] = n[j];
+  fft16x16x4_post_twist_constants(a);
+}

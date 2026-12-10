@@ -15,6 +15,7 @@
 #include "pbs/pbs_utilities.h"
 #include "pbs/programmable_bootstrap.cuh"
 #include "pbs/programmable_bootstrap.h"
+#include "pbs/programmable_bootstrap_specialized_4096.cuh"
 #include "polynomial/functions.cuh"
 #include "polynomial/parameters.cuh"
 #include "polynomial/polynomial_math.cuh"
@@ -159,20 +160,40 @@ check_2_2_specialized_error(cudaError_t err, const char *step,
 // parameter sets outside it take the DEFAULT variant.
 constexpr uint32_t SPECIALIZED_2_2_PARAMS_MIN_BASE_LOG = 21;
 constexpr uint32_t SPECIALIZED_2_2_PARAMS_MAX_BASE_LOG = 25;
+// Same for the multi-level kernel at level 2 (two digits and the rounding bit
+// must fit its 32-bit accumulator: base_log <= 15).
+constexpr uint32_t SPECIALIZED_2_2_PARAMS_LEVEL_2_MIN_BASE_LOG = 12;
+constexpr uint32_t SPECIALIZED_2_2_PARAMS_LEVEL_2_MAX_BASE_LOG = 15;
 
-// Hard constraints of the 2_2 specialized kernel (parameters, lwe_dimension
+// True when a 2_2 specialized kernel is instantiated for this level count and
+// base_log: the level-1 kernel, or the multi-level kernel at level 2.
+__host__ inline bool pbs_2_2_specialized_supports_levels(uint32_t level_count,
+                                                         uint32_t base_log) {
+  if (level_count == 1)
+    return base_log >= SPECIALIZED_2_2_PARAMS_MIN_BASE_LOG &&
+           base_log <= SPECIALIZED_2_2_PARAMS_MAX_BASE_LOG;
+  if (level_count == 2)
+    return base_log >= SPECIALIZED_2_2_PARAMS_LEVEL_2_MIN_BASE_LOG &&
+           base_log <= SPECIALIZED_2_2_PARAMS_LEVEL_2_MAX_BASE_LOG;
+  return false;
+}
+
+// Hard constraints of the 2_2 specialized kernels (parameters, lwe_dimension
 // bound, base_log range, shared memory). Every 2_2 specialized launch must pass
-// it.
+// it. N=4096 (k=1, l=1) has its own kernel, on thread block clusters
+// (programmable_bootstrap_specialized_4096.cuh).
 template <typename Torus>
 __host__ bool pbs_2_2_specialized_params_checker(
     const CudaLweBootstrapKeyParamsFFI &bsk_params,
     uint32_t max_shared_memory) {
+  if (bsk_params.polynomial_size == SPECIALIZED_4096_POLYNOMIAL_SIZE)
+    return pbs_specialized_4096_params_checker<Torus>(bsk_params,
+                                                      max_shared_memory);
   return bsk_params.polynomial_size == 2048 && bsk_params.glwe_dimension == 1 &&
-         bsk_params.level_count == 1 &&
+         pbs_2_2_specialized_supports_levels(bsk_params.level_count,
+                                             bsk_params.base_log) &&
          bsk_params.input_lwe_dimension <=
              SPECIALIZED_2_2_PARAMS_MAX_LWE_DIMENSION &&
-         bsk_params.base_log >= SPECIALIZED_2_2_PARAMS_MIN_BASE_LOG &&
-         bsk_params.base_log <= SPECIALIZED_2_2_PARAMS_MAX_BASE_LOG &&
          SPECIALIZED_2_2_PARAMS_SMEM_BYTES <=
              static_cast<uint64_t>(max_shared_memory);
 }
@@ -545,11 +566,412 @@ device_programmable_bootstrap_2_2_specialized(
   }
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+//  Multi-level 2_2 specialized kernel: the kernel above extended to two
+//  decomposition levels (N=2048, k=1, l=2), for the parameter sets that trade
+//  a second level for a smaller base_log (12 to 15).
+//
+//  Same block (64, 2, 1), same shared-memory layout and size, same key layout
+//  (batch_FFT16x16x4_classical_2_2_specialized, the levels of an iteration
+//  stored one after the other, the level of the least significant digit
+//  first), same uint32 running accumulator: 2 * base_log + 1 <= 32 bits are
+//  read by the decomposition. What changes is the forward transform and the
+//  product (fft16x16x4.cuh, "Multi-level variants"):
+//    - both digits go through the first two stages of the paired transform
+//      together, the first through the group's first region, the second
+//      through its pong region, in the private-slot layout, so that the two
+//      forward transforms cost the barriers of one;
+//    - after the pairing barrier, the radix-4 stage and the GGSW product go
+//      one quartet of frequencies and one digit at a time, which keeps the
+//      kernel at 255 registers with no spill (the eight frequencies of a digit
+//      at once measured 10% slower, both digits of a frequency together 8%);
+//    - the two digits come from decompose_two_levels_fast.
+//  Five barriers per iteration, as at level 1.
+//
+//  level_count is a template parameter (1 or 2); the automatic dispatch only
+//  runs level 2 through this kernel.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// The four key polynomials of one GGSW level at this thread's first slot, for
+// the external product after the paired forward transform: K[row][column], the
+// column being the output component. Frequency j of a thread sits at slot
+// tid + 64*(j + 8*threadIdx.y) of each of them, so a warp reads 512
+// contiguous bytes per load.
+struct specialized_2_2_ggsw_level_slices {
+  const double2 *k00, *k01, *k10, *k11;
+};
+
+// level_slot 0 is the level stored first, the one of the least significant
+// digit.
+template <uint32_t level_count>
+__device__ __forceinline__ specialized_2_2_ggsw_level_slices
+specialized_2_2_ggsw_level(const double2 *__restrict__ bootstrapping_key,
+                           int iteration, int level_slot) {
+  constexpr int half_degree = 1024;
+  const double2 *level =
+      bootstrapping_key +
+      static_cast<size_t>(iteration) * (4 * level_count * half_degree) +
+      level_slot * (4 * half_degree);
+  const int own_col = threadIdx.y ? half_degree : 0;
+  const int other_col = half_degree - own_col;
+  const int slot = threadIdx.x + 64 * 8 * threadIdx.y;
+  const double2 *row0 = level + slot;
+  const double2 *row1 = row0 + 2 * half_degree;
+  return {row0 + own_col, row0 + other_col, row1 + own_col, row1 + other_col};
+}
+
+// Product of one digit with one GGSW level over the frequencies [first, last)
+// of a thread:
+//   out_own   (+)= mask * K[0][own]   + body * K[1][own]
+//   out_other (+)= body * K[1][other] + mask * K[0][other]
+// x_mask[j - first] and x_body[j - first] hold frequency j; out[j] is this
+// group's output component, out[j + 8] the other group's.
+template <bool accumulate, int first, int last>
+__device__ __forceinline__ void
+specialized_2_2_ggsw_level_product(const double2 *x_mask, const double2 *x_body,
+                                   double2 *out,
+                                   const specialized_2_2_ggsw_level_slices &k) {
+  auto mul = [](double2 a, double2 b) {
+    return make_double2(__fma_rn(a.x, b.x, -a.y * b.y),
+                        __fma_rn(a.x, b.y, a.y * b.x));
+  };
+  auto mul_add = [](double2 acc, double2 a, double2 b) {
+    double real = __fma_rn(a.x, b.x, acc.x);
+    real = __fma_rn(-a.y, b.y, real);
+    double imag = __fma_rn(a.x, b.y, acc.y);
+    imag = __fma_rn(a.y, b.x, imag);
+    return make_double2(real, imag);
+  };
+#pragma unroll
+  for (int j = first; j < last; j++) {
+    const int at = 64 * j;
+    const double2 mask = x_mask[j - first];
+    const double2 body = x_body[j - first];
+    if constexpr (accumulate) {
+      out[j] = mul_add(mul_add(out[j], mask, k.k00[at]), body, k.k10[at]);
+      out[j + 8] =
+          mul_add(mul_add(out[j + 8], body, k.k11[at]), mask, k.k01[at]);
+    } else {
+      out[j] = mul_add(mul(mask, k.k00[at]), body, k.k10[at]);
+      out[j + 8] = mul_add(mul(body, k.k11[at]), mask, k.k01[at]);
+    }
+  }
+}
+
+template <typename Torus, class params, uint32_t base_log, uint32_t level_count>
+__global__ SPECIALIZED_2_2_PARAMS_LAUNCH_BOUNDS void
+device_programmable_bootstrap_2_2_specialized_multi_level(
+    Torus *lwe_array_out, const Torus *__restrict__ lwe_output_indexes,
+    const Torus *__restrict__ lut_vector,
+    const Torus *__restrict__ lut_vector_indexes,
+    const Torus *__restrict__ lwe_array_in,
+    const Torus *__restrict__ lwe_input_indexes,
+    const double2 *__restrict__ bootstrapping_key, uint32_t lwe_dimension,
+    uint32_t num_many_lut, uint32_t lut_stride,
+    PBS_MS_REDUCTION_T noise_reduction_type) {
+
+  static_assert(level_count == 1 || level_count == 2,
+                "the multi-level 2_2 specialized kernel supports 1 or 2 "
+                "levels");
+  constexpr uint32_t polynomial_size = 2048;
+  constexpr uint32_t glwe_dimension = 1;
+  const int fft_id = threadIdx.y;
+
+  extern __shared__ int8_t sharedmem[];
+  double *smem = reinterpret_cast<double *>(sharedmem);
+
+  // Twist-folded twiddle table, shared by both groups.
+  const double2 *tw_shared = reinterpret_cast<const double2 *>(smem);
+
+  // The four transpose regions: xpose_y takes the first digit of group y and
+  // the inverse, xpose_pong_y its second digit.
+  double *smem_xpose0 =
+      smem + SPECIALIZED_2_2_PARAMS_SMEM_XPOSE0_OFFSET_DOUBLES;
+  double *smem_xpose1 =
+      smem + SPECIALIZED_2_2_PARAMS_SMEM_XPOSE1_OFFSET_DOUBLES;
+  double *smem_xpose0_pong =
+      smem + SPECIALIZED_2_2_PARAMS_SMEM_XPOSE0_PONG_OFFSET_DOUBLES;
+  double *smem_xpose1_pong =
+      smem + SPECIALIZED_2_2_PARAMS_SMEM_XPOSE1_PONG_OFFSET_DOUBLES;
+  double *smem_xpose = (fft_id == 0) ? smem_xpose0 : smem_xpose1;
+  double *smem_xpose_other = (fft_id == 0) ? smem_xpose1 : smem_xpose0;
+  double *smem_xpose_pong = (fft_id == 0) ? smem_xpose0_pong : smem_xpose1_pong;
+
+  // Fixed home of the final uint64 accumulator: this group's first region,
+  // free once the last inverse transform has read it back.
+  Torus *final_accumulator = reinterpret_cast<Torus *>(smem_xpose);
+
+  // Per-y uint32 accumulator slice (2048 elements per y-group)
+  uint32_t *shared_accumulator_all = reinterpret_cast<uint32_t *>(
+      smem + SPECIALIZED_2_2_PARAMS_SMEM_ACC_OFFSET_DOUBLES);
+  uint32_t *shared_accumulator =
+      shared_accumulator_all + fft_id * polynomial_size;
+
+  // Sign table of the rotation: 3 bands of 32 int8_t = [-1, +1, -1], one entry
+  // per 64-position chunk.
+  int8_t *precalc_coefs = reinterpret_cast<int8_t *>(
+      smem + SPECIALIZED_2_2_PARAMS_SMEM_PRECALC_OFFSET_DOUBLES);
+
+  // Modswitched a_hat table, one uint16 per LWE coefficient (a_hat < 2N).
+  static_assert(params::log2_degree + 1 <= 16,
+                "the a_hat table stores the modulus switch to 2N in 16 bits");
+  uint16_t *a_hat_table = reinterpret_cast<uint16_t *>(
+      smem + SPECIALIZED_2_2_PARAMS_SMEM_AHAT_OFFSET_DOUBLES);
+
+  // Cooperative twiddle load (128-thread loader), then a block-wide sync. The
+  // per-group syncs use named ids 1/2 and the un-pairing ids 3/4, which need
+  // no initialization.
+  fft16x16x4_load_shared_twiddles_folded_128t(smem);
+  __syncthreads();
+
+  // The six W64 roots of the paired radix-4 stage, in registers.
+  double2 small_w[6];
+  fft16x16x4_load_small_twiddles(small_w);
+
+  // Per-block input & LUT slices
+  const Torus *block_lwe_array_in =
+      &lwe_array_in[lwe_input_indexes[blockIdx.x] * (lwe_dimension + 1)];
+  const Torus *block_lut_vector =
+      &lut_vector[lut_vector_indexes[blockIdx.x] * params::degree *
+                  (glwe_dimension + 1)];
+
+  constexpr auto log_modulus = params::log2_degree + 1;
+  Torus b_hat = 0;
+  Torus correction = 0;
+  if (noise_reduction_type == PBS_MS_REDUCTION_T::CENTERED) {
+    // Block-cooperative reduction; the head of the accumulator region is the
+    // scratch, it is not written until after this call returns.
+    Torus *ms_scratch = reinterpret_cast<Torus *>(shared_accumulator_all);
+    correction =
+        centered_binary_modulus_switch_body_correction_to_add_cooperative<
+            Torus, /*num_warps=*/4>(block_lwe_array_in, lwe_dimension,
+                                    log_modulus, ms_scratch);
+  }
+  modulus_switch(block_lwe_array_in[lwe_dimension] + correction, b_hat,
+                 log_modulus);
+
+  uint32_t reg_acc_running[params::opt];
+  divide_by_monomial_negacyclic_2_2_params_throughput<
+      Torus, uint32_t, params::opt, params::degree / params::opt>(
+      reg_acc_running, &block_lut_vector[threadIdx.y * params::degree], b_hat);
+
+#pragma unroll
+  for (int i = 0; i < params::opt; i++) {
+    shared_accumulator[threadIdx.x + i * (params::degree / params::opt)] =
+        reg_acc_running[i];
+  }
+
+  // Cooperative modulus switch of the mask (both components rotate alike) and
+  // the sign table.
+  {
+    const int linear_tid = threadIdx.x + threadIdx.y * blockDim.x;
+    for (int idx = linear_tid; idx < static_cast<int>(lwe_dimension);
+         idx += 128) {
+      Torus a_hat_full = 0;
+      modulus_switch(block_lwe_array_in[idx], a_hat_full, log_modulus);
+      a_hat_table[idx] = static_cast<uint16_t>(a_hat_full);
+    }
+    if (linear_tid < 32) {
+      precalc_coefs[linear_tid + 0] = -1;
+      precalc_coefs[linear_tid + 32] = 1;
+      precalc_coefs[linear_tid + 64] = -1;
+    }
+  }
+  __syncthreads();
+
+  // Row 0 of the folded twiddle table, conj(psi^tid), lives in a register.
+  const double2 tw_cache_r0 = conjugate(twisting_twiddles[threadIdx.x]);
+
+  // Slots of the private-slot layout (fft16x16x4.cuh).
+  double2 *region_p = reinterpret_cast<double2 *>(smem_xpose);
+  double2 *region_p_other = reinterpret_cast<double2 *>(smem_xpose_other);
+  double2 *region_q = reinterpret_cast<double2 *>(smem_xpose_pong);
+  const double2 *region_p0 = reinterpret_cast<const double2 *>(smem_xpose0);
+  const double2 *region_p1 = reinterpret_cast<const double2 *>(smem_xpose1);
+  const double2 *region_q0 =
+      reinterpret_cast<const double2 *>(smem_xpose0_pong);
+  const double2 *region_q1 =
+      reinterpret_cast<const double2 *>(smem_xpose1_pong);
+  int own_even, own_odd, quartet[2], member[4];
+  fft16x16x4_ml_own_bases(threadIdx.x, own_even, own_odd);
+  fft16x16x4_ml_paired_bases(threadIdx.x, threadIdx.y, quartet, member);
+
+  // ── Main PBS loop ──────────────────────────────────────────────────────────
+  for (int i = 0; i < lwe_dimension; i++) {
+    // Group barrier: protects this group's shared accumulator and the regions
+    // its own threads read at the end of the previous iteration.
+    sync_coupled_warps();
+    uint32_t a_hat = a_hat_table[i];
+
+    // Monomial mul using a compact precalculated table as in keybundle
+    const uint32_t full_cycles = a_hat >> params::log2_degree;
+    const uint32_t remainder = a_hat & (params::degree - 1);
+    const uint32_t jump =
+        full_cycles * params::degree + params::degree - remainder;
+    constexpr uint32_t log2_block_size =
+        params::log2_degree - log2_int(params::opt);
+    const uint32_t base_chunk = (jump + threadIdx.x) >> log2_block_size;
+    uint32_t reg_rotated[params::opt];
+    multiply_by_monomial_negacyclic_and_sub_polynomial_both_in_regs_precalc_compact<
+        uint32_t, params::opt, params::degree / params::opt>(
+        shared_accumulator, reg_acc_running, reg_rotated,
+        precalc_coefs + base_chunk, a_hat);
+
+    // Key of this iteration, the first digit's level first (at level 1 both
+    // name the one level).
+    const specialized_2_2_ggsw_level_slices key_first =
+        specialized_2_2_ggsw_level<level_count>(bootstrapping_key, i, 0);
+    const specialized_2_2_ggsw_level_slices key_second =
+        specialized_2_2_ggsw_level<level_count>(bootstrapping_key, i,
+                                                level_count - 1);
+
+    // Digits of the decomposition, fft_first the least significant.
+    double2 fft_first[params::opt / 2];
+    double2 fft_second[params::opt / 2];
+    if constexpr (level_count == 2) {
+      decompose_two_levels_fast<params, base_log>(fft_first, fft_second,
+                                                  reg_rotated);
+    } else {
+      init_decomposer_state_inplace_2_2_params<uint32_t, params::opt,
+                                               params::degree / params::opt,
+                                               base_log, level_count>(
+          reg_rotated);
+      decompose_balanced_simplified<params>(fft_first, reg_rotated);
+    }
+
+    // First two stages of the digits: the first through this group's xpose
+    // region, the second through its pong region.
+    fft16x16x4_ml_fwd_stage1<level_count>(fft_first, fft_second, tw_shared,
+                                          tw_cache_r0, region_p, region_q);
+    sync_coupled_warps();
+    fft16x16x4_ml_fwd_stage2<level_count>(fft_first, fft_second, region_p,
+                                          region_q, own_even, own_odd);
+    // The pairing: both groups read both components.
+    __syncthreads();
+
+    // Radix-4 stage and product, one quartet of frequencies and one digit at
+    // a time. Both outputs of the external product: [0..7] this group's
+    // component, [8..15] the other group's.
+    double2 buffer_regs[params::opt / 2];
+#define SPECIALIZED_2_2_MULTI_LEVEL_QUARTET(H)                                 \
+  {                                                                            \
+    double2 q[8];                                                              \
+    fft16x16x4_ml_paired_quartet(q, region_p0, region_p1, quartet, member,     \
+                                 small_w, H);                                  \
+    specialized_2_2_ggsw_level_product<false, 4 * H, 4 * H + 4>(               \
+        q, q + 4, buffer_regs, key_first);                                     \
+    if constexpr (level_count == 2) {                                          \
+      fft16x16x4_ml_paired_quartet(q, region_q0, region_q1, quartet, member,   \
+                                   small_w, H);                                \
+      specialized_2_2_ggsw_level_product<true, 4 * H, 4 * H + 4>(              \
+          q, q + 4, buffer_regs, key_second);                                  \
+    }                                                                          \
+  }
+    SPECIALIZED_2_2_MULTI_LEVEL_QUARTET(0)
+    SPECIALIZED_2_2_MULTI_LEVEL_QUARTET(1)
+#undef SPECIALIZED_2_2_MULTI_LEVEL_QUARTET
+
+    fft16x16x4_ml_inv_unpair(buffer_regs, region_p, region_p_other, small_w,
+                             quartet, member);
+    fft16x16x4_ml_inv_tail(buffer_regs, tw_shared, tw_cache_r0, region_p,
+                           own_even, own_odd);
+
+    // Last iteration requires the final accumulation in 64-bit precision.
+    bool is_last_iter = (i + 1 >= lwe_dimension);
+
+    if (is_last_iter) {
+      // final_accumulator aliases this group's first region, last read by
+      // both groups' inverse transforms: wait for all of them.
+      __syncthreads();
+      constexpr int upshift = sizeof(Torus) * 8 - 32;
+#pragma unroll
+      for (int j = 0; j < params::opt / 2; j++) {
+        Torus torus_real = 0, torus_imag = 0;
+        typecast_double_round_to_torus<Torus>(buffer_regs[j].x, torus_real);
+        typecast_double_round_to_torus<Torus>(buffer_regs[j].y, torus_imag);
+        int k = bitreversal16(j);
+        Torus prev_real_high = static_cast<Torus>(reg_acc_running[k])
+                               << upshift;
+        Torus prev_imag_high =
+            static_cast<Torus>(reg_acc_running[k + params::opt / 2]) << upshift;
+        int pos_real = threadIdx.x + k * (params::degree / params::opt);
+        int pos_imag = pos_real + params::degree / 2;
+        final_accumulator[pos_real] = prev_real_high + torus_real;
+        final_accumulator[pos_imag] = prev_imag_high + torus_imag;
+      }
+    } else {
+      // Intermediate steps round the accumulator to uint32: the decomposition
+      // reads level_count * base_log bits + round, at most 31.
+#pragma unroll
+      for (int j = 0; j < params::opt / 2; j++) {
+        uint32_t torus_real = 0, torus_imag = 0;
+        typecast_double_round_to_torus<uint32_t>(buffer_regs[j].x, torus_real);
+        typecast_double_round_to_torus<uint32_t>(buffer_regs[j].y, torus_imag);
+        int k = bitreversal16(j);
+        reg_acc_running[k] += torus_real;
+        reg_acc_running[k + params::opt / 2] += torus_imag;
+      }
+#pragma unroll
+      for (int k = 0; k < params::opt; k++) {
+        shared_accumulator[threadIdx.x + k * (params::degree / params::opt)] =
+            reg_acc_running[k];
+      }
+    }
+  }
+
+  // Sample extraction as in the level-1 kernel. The mask and body threads take
+  // different paths below, so the block is synchronized once here for all.
+  __syncthreads();
+  if (blockIdx.z == 0) {
+    auto block_lwe_array_out =
+        &lwe_array_out[lwe_output_indexes[blockIdx.x] *
+                           (glwe_dimension * polynomial_size + 1) +
+                       threadIdx.y * polynomial_size];
+
+    if (threadIdx.y < glwe_dimension) {
+      sample_extract_mask<Torus, params, false>(block_lwe_array_out,
+                                                final_accumulator);
+
+      if (num_many_lut > 1) {
+        for (int n = 1; n < num_many_lut; n++) {
+          auto next_lwe_array_out =
+              lwe_array_out +
+              (n * gridDim.x * (glwe_dimension * polynomial_size + 1));
+          auto next_block_lwe_array_out =
+              &next_lwe_array_out[lwe_output_indexes[blockIdx.x] *
+                                      (glwe_dimension * polynomial_size + 1) +
+                                  threadIdx.y * polynomial_size];
+          sample_extract_mask<Torus, params, false>(
+              next_block_lwe_array_out, final_accumulator, 1, n * lut_stride);
+        }
+      }
+    } else if (threadIdx.y == glwe_dimension) {
+      sample_extract_body<Torus, params>(block_lwe_array_out, final_accumulator,
+                                         0);
+
+      if (num_many_lut > 1) {
+        for (int n = 1; n < num_many_lut; n++) {
+          auto next_lwe_array_out =
+              lwe_array_out +
+              (n * gridDim.x * (glwe_dimension * polynomial_size + 1));
+          auto next_block_lwe_array_out =
+              &next_lwe_array_out[lwe_output_indexes[blockIdx.x] *
+                                      (glwe_dimension * polynomial_size + 1) +
+                                  threadIdx.y * polynomial_size];
+          sample_extract_body<Torus, params>(
+              next_block_lwe_array_out, final_accumulator, 0, n * lut_stride);
+        }
+      }
+    }
+  }
+}
+
 // Applies the kernel's fixed attributes, reporting a failure the same way the
 // launch path does. The attributes are compile-time constants, so this runs
 // once at scratch time (see configure_2_2_specialized_kernel_for_base_log),
 // never on the launch hot path.
-template <typename Torus, class params, uint32_t base_log>
+template <typename Torus, class params, uint32_t base_log,
+          uint32_t level_count = 1>
 __host__ void
 configure_2_2_specialized_kernel(const CudaLweBootstrapKeyParamsFFI &bsk_params,
                                  const char *file, int line) {
@@ -565,8 +987,16 @@ configure_2_2_specialized_kernel(const CudaLweBootstrapKeyParamsFFI &bsk_params,
                  bsk_params.input_lwe_dimension,
                  SPECIALIZED_2_2_PARAMS_MAX_LWE_DIMENSION);
 
-  auto kernel =
-      device_programmable_bootstrap_2_2_specialized<Torus, params, base_log>;
+  // Level 1 runs the level-1 kernel, level 2 the multi-level one; both take
+  // the same arguments and shared memory.
+  auto kernel = [] {
+    if constexpr (level_count == 1)
+      return device_programmable_bootstrap_2_2_specialized<Torus, params,
+                                                           base_log>;
+    else
+      return device_programmable_bootstrap_2_2_specialized_multi_level<
+          Torus, params, base_log, level_count>;
+  }();
   auto check_configure_error = [&](cudaError_t err, const char *step) {
     check_2_2_specialized_error(err, step, bsk_params, dim3(0, 0, 0),
                                 dim3(0, 0, 0),
@@ -593,7 +1023,35 @@ template <typename Torus>
 __host__ void configure_2_2_specialized_kernel_for_base_log(
     const CudaLweBootstrapKeyParamsFFI &bsk_params, const char *file,
     int line) {
+  if (bsk_params.polynomial_size == SPECIALIZED_4096_POLYNOMIAL_SIZE) {
+    configure_specialized_4096_kernel_for_base_log<Torus>(bsk_params);
+    return;
+  }
   using mp_params = AccumulatorDegree<2048>;
+  if (bsk_params.level_count == 2) {
+    switch (bsk_params.base_log) {
+    case 12:
+      configure_2_2_specialized_kernel<Torus, mp_params, 12, 2>(bsk_params,
+                                                                file, line);
+      break;
+    case 13:
+      configure_2_2_specialized_kernel<Torus, mp_params, 13, 2>(bsk_params,
+                                                                file, line);
+      break;
+    case 14:
+      configure_2_2_specialized_kernel<Torus, mp_params, 14, 2>(bsk_params,
+                                                                file, line);
+      break;
+    case 15:
+      configure_2_2_specialized_kernel<Torus, mp_params, 15, 2>(bsk_params,
+                                                                file, line);
+      break;
+    default:
+      PANIC("Unsupported base_log value for the level-2 2_2 specialized "
+            "kernel");
+    }
+    return;
+  }
   switch (bsk_params.base_log) {
   case 21:
     configure_2_2_specialized_kernel<Torus, mp_params, 21>(bsk_params, file,
@@ -1073,16 +1531,31 @@ __host__ void host_programmable_bootstrap_2_2_specialized(
       pbs_2_2_specialized_params_checker<Torus>(bsk_params,
                                                 pbs_buffer->max_shared_memory),
       "Cuda error (classical PBS): the 2_2 specialized variant requires "
-      "(N=2048, level_count=1, glwe_dimension=1, lwe_dimension <= "
-      "%u, base_log in [%u, %u], sufficient shared memory).",
+      "(N=2048, glwe_dimension=1, lwe_dimension <= %u, level_count=1 with "
+      "base_log in [%u, %u] or level_count=2 with base_log in [%u, %u], "
+      "sufficient shared memory) or (N=4096, glwe_dimension=1, "
+      "level_count=1, thread block clusters).",
       SPECIALIZED_2_2_PARAMS_MAX_LWE_DIMENSION,
-      SPECIALIZED_2_2_PARAMS_MIN_BASE_LOG, SPECIALIZED_2_2_PARAMS_MAX_BASE_LOG);
+      SPECIALIZED_2_2_PARAMS_MIN_BASE_LOG, SPECIALIZED_2_2_PARAMS_MAX_BASE_LOG,
+      SPECIALIZED_2_2_PARAMS_LEVEL_2_MIN_BASE_LOG,
+      SPECIALIZED_2_2_PARAMS_LEVEL_2_MAX_BASE_LOG);
 
   auto noise_reduction_type = pbs_buffer->noise_reduction_type;
 
+  if (bsk_params.polynomial_size == SPECIALIZED_4096_POLYNOMIAL_SIZE) {
+    host_programmable_bootstrap_specialized_4096<Torus>(
+        stream, gpu_index, lwe_array_out, lwe_output_indexes, lut_vector,
+        lut_vector_indexes, lwe_array_in, lwe_input_indexes, bootstrapping_key,
+        noise_reduction_type, bsk_params, input_lwe_ciphertext_count,
+        num_many_lut, lut_stride);
+    return;
+  }
+
   using mp_params = AccumulatorDegree<2048>;
   int mp_thds = bsk_params.polynomial_size / mp_params::opt; // 64
-  dim3 mp_grid(input_lwe_ciphertext_count, 1, bsk_params.level_count);
+  // The level dimension is inside the block: the multi-level kernel handles
+  // both levels of a bootstrap.
+  dim3 mp_grid(input_lwe_ciphertext_count, 1, 1);
   dim3 mp_block(mp_thds, bsk_params.glwe_dimension + 1,
                 1); // (64, 2, 1) = 128 threads
   uint64_t mp_smem = SPECIALIZED_2_2_PARAMS_SMEM_BYTES;
@@ -1110,27 +1583,60 @@ __host__ void host_programmable_bootstrap_2_2_specialized(
             noise_reduction_type);                                             \
     CHECK_2_2_SPECIALIZED(cudaGetLastError(), "the kernel launch");            \
   } while (0)
+#define LAUNCH_2_2_SPECIALIZED_LEVEL_2(BL)                                     \
+  do {                                                                         \
+    CHECK_2_2_SPECIALIZED(cudaGetLastError(),                                  \
+                          "a CUDA call issued before this launch");            \
+    device_programmable_bootstrap_2_2_specialized_multi_level<                 \
+        Torus, mp_params, BL, 2><<<mp_grid, mp_block, mp_smem, stream>>>(      \
+        lwe_array_out, lwe_output_indexes, lut_vector, lut_vector_indexes,     \
+        lwe_array_in, lwe_input_indexes, bootstrapping_key,                    \
+        bsk_params.input_lwe_dimension, num_many_lut, lut_stride,              \
+        noise_reduction_type);                                                 \
+    CHECK_2_2_SPECIALIZED(cudaGetLastError(), "the kernel launch");            \
+  } while (0)
 
-  switch (bsk_params.base_log) {
-  case 21:
-    LAUNCH_2_2_SPECIALIZED(21);
-    break;
-  case 22:
-    LAUNCH_2_2_SPECIALIZED(22);
-    break;
-  case 23:
-    LAUNCH_2_2_SPECIALIZED(23);
-    break;
-  case 24:
-    LAUNCH_2_2_SPECIALIZED(24);
-    break;
-  case 25:
-    LAUNCH_2_2_SPECIALIZED(25);
-    break;
-  default:
-    PANIC("Unsupported base_log value for the 2_2 specialized kernel");
+  if (bsk_params.level_count == 2) {
+    switch (bsk_params.base_log) {
+    case 12:
+      LAUNCH_2_2_SPECIALIZED_LEVEL_2(12);
+      break;
+    case 13:
+      LAUNCH_2_2_SPECIALIZED_LEVEL_2(13);
+      break;
+    case 14:
+      LAUNCH_2_2_SPECIALIZED_LEVEL_2(14);
+      break;
+    case 15:
+      LAUNCH_2_2_SPECIALIZED_LEVEL_2(15);
+      break;
+    default:
+      PANIC("Unsupported base_log value for the level-2 2_2 specialized "
+            "kernel");
+    }
+  } else {
+    switch (bsk_params.base_log) {
+    case 21:
+      LAUNCH_2_2_SPECIALIZED(21);
+      break;
+    case 22:
+      LAUNCH_2_2_SPECIALIZED(22);
+      break;
+    case 23:
+      LAUNCH_2_2_SPECIALIZED(23);
+      break;
+    case 24:
+      LAUNCH_2_2_SPECIALIZED(24);
+      break;
+    case 25:
+      LAUNCH_2_2_SPECIALIZED(25);
+      break;
+    default:
+      PANIC("Unsupported base_log value for the 2_2 specialized kernel");
+    }
   }
 
+#undef LAUNCH_2_2_SPECIALIZED_LEVEL_2
 #undef LAUNCH_2_2_SPECIALIZED
 #undef CHECK_2_2_SPECIALIZED
 }
