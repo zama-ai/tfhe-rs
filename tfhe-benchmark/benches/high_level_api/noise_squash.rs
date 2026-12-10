@@ -41,9 +41,8 @@ use tfhe::shortint::PBSParameters;
 use tfhe::GpuIndex;
 use tfhe::{
     ClientKey, CompressedCiphertextListBuilder, CompressedServerKey,
-    CompressedSquashedNoiseCiphertextListBuilder, FheUint10, FheUint12, FheUint128, FheUint14,
-    FheUint16, FheUint2, FheUint32, FheUint4, FheUint6, FheUint64, FheUint8, HlCompressible,
-    HlExpandable, HlSquashedNoiseCompressible,
+    CompressedSquashedNoiseCiphertextListBuilder, FheUint128, FheUint16, FheUint32, FheUint4,
+    FheUint64, FheUint8, HlCompressible, HlExpandable, HlSquashedNoiseCompressible,
 };
 
 fn bench_sns_only_fhe_type<FheType>(
@@ -442,13 +441,8 @@ macro_rules! bench_decomp_sns_comp_type {
     };
 }
 
-bench_sns_only_type!(FheUint2);
 bench_sns_only_type!(FheUint4);
-bench_sns_only_type!(FheUint6);
 bench_sns_only_type!(FheUint8);
-bench_sns_only_type!(FheUint10);
-bench_sns_only_type!(FheUint12);
-bench_sns_only_type!(FheUint14);
 bench_sns_only_type!(FheUint16);
 bench_sns_only_type!(FheUint32);
 bench_sns_only_type!(FheUint64);
@@ -505,13 +499,8 @@ fn main() {
             bench_sns_only_fhe_uint64(&mut c, params.as_slice());
         }
         _ => {
-            bench_sns_only_fhe_uint2(&mut c, params.as_slice());
             bench_sns_only_fhe_uint4(&mut c, params.as_slice());
-            bench_sns_only_fhe_uint6(&mut c, params.as_slice());
             bench_sns_only_fhe_uint8(&mut c, params.as_slice());
-            bench_sns_only_fhe_uint10(&mut c, params.as_slice());
-            bench_sns_only_fhe_uint12(&mut c, params.as_slice());
-            bench_sns_only_fhe_uint14(&mut c, params.as_slice());
             bench_sns_only_fhe_uint16(&mut c, params.as_slice());
             bench_sns_only_fhe_uint32(&mut c, params.as_slice());
             bench_sns_only_fhe_uint64(&mut c, params.as_slice());

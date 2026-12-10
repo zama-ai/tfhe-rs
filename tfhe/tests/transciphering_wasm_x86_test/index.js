@@ -22,7 +22,7 @@ const transcipher_inputs = () => {
   // replay the same offsets on the FHE side.
   const state = new OneTimePadPlainState(mask);
   const encA = state.encrypt(CLEAR_A, FheTypes.Uint64);
-  const encB = state.encrypt(CLEAR_B, FheTypes.Uint12);
+  const encB = state.encrypt(CLEAR_B, FheTypes.Uint16);
   const encC = state.encrypt(CLEAR_C, FheTypes.Bool);
 
   fs.writeFileSync(
@@ -45,7 +45,7 @@ const build_list = () => {
 
   const builder = StreamCiphertextList.builder();
   builder.push(CLEAR_A, FheTypes.Uint64);
-  builder.push(CLEAR_B, FheTypes.Uint12);
+  builder.push(CLEAR_B, FheTypes.Uint16);
   builder.push(CLEAR_C, FheTypes.Bool);
   const list = builder.build(new OneTimePadPlainState(mask));
 
