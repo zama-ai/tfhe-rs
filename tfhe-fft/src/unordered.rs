@@ -1030,7 +1030,10 @@ impl Plan {
 
 #[inline]
 fn bit_rev(nbits: u32, i: usize) -> usize {
-    i.reverse_bits() >> (usize::BITS - nbits)
+    i.reverse_bits()
+        .checked_shr(usize::BITS - nbits)
+        // Can only overflow if nbits is 0, so returning 0 here is ok
+        .unwrap_or(0)
 }
 
 #[cfg(any(test, feature = "serde"))]
