@@ -324,9 +324,7 @@ impl<'a> FheTryEncrypt<EncryptableString<'a>, ClientKey> for FheAsciiString {
     fn try_encrypt(value: EncryptableString<'a>, key: &ClientKey) -> Result<Self, Self::Error> {
         let (str, padding) = value.str_and_padding();
         if !str.is_ascii() || str.contains('\0') {
-            return Err(crate::Error::new(
-                "Input is not an ASCII string".to_string(),
-            ));
+            return Err(crate::error!("Input is not an ASCII string"));
         }
 
         let inner = crate::strings::ClientKey::new(&key.key.key).encrypt_ascii(str, padding);
@@ -361,9 +359,7 @@ impl<'a> FheTryTrivialEncrypt<EncryptableString<'a>> for FheAsciiString {
         let (str, padding) = value.str_and_padding();
 
         if !str.is_ascii() || str.contains('\0') {
-            return Err(crate::Error::new(
-                "Input is not an ASCII string".to_string(),
-            ));
+            return Err(crate::error!("Input is not an ASCII string"));
         }
 
         global_state::try_with_internal_keys(|keys| match keys {
