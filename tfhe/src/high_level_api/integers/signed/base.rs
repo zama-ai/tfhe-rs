@@ -1317,9 +1317,12 @@ where
                         cuda_key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
 
                     let streams = &cuda_key.streams;
-                    self.ciphertext
-                        .as_gpu_mut(streams)
-                        .re_randomize(rerand_key, seed, streams)?;
+                    self.ciphertext.as_gpu_mut(streams).re_randomize(
+                        rerand_key,
+                        cuda_key.pbs_key(),
+                        seed,
+                        streams,
+                    )?;
                 }
                 #[cfg(feature = "hpu")]
                 InternalServerKey::Hpu(_device) => {

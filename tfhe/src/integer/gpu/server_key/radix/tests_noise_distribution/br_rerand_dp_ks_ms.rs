@@ -5,7 +5,9 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     DynLwe, NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
     NoiseSimulationGlwe, NoiseSimulationGenericBootstrapKey,
 };
- use crate::shortint::server_key::tests::noise_distribution::br_rerand_dp_ks_ms::br_rerand_dp_ks_any_ms;
+ use crate::shortint::server_key::tests::noise_distribution::br_rerand_dp_ks_ms::{
+    br_rerand_dp_ks_any_ms, SCALAR_MUL_AFTER_RERAND,
+};
 use crate::core_crypto::commons::noise_formulas::noise_simulation::traits::lwe_programmable_bootstrap::AllocateLweBootstrapResult;
 use crate::core_crypto::gpu::glwe_ciphertext_list::CudaGlweCiphertextList;
 use crate::core_crypto::algorithms::glwe_sample_extraction::extract_lwe_sample_from_glwe_ciphertext;
@@ -47,6 +49,7 @@ use rayon::prelude::*;
 use crate::core_crypto::gpu::CudaStreams;
 use crate::integer::gpu::key_switching_key::{CudaKeySwitchingKey, CudaKeySwitchingKeyMaterial};
 use crate::integer::gpu::server_key::radix::tests_noise_distribution::utils::noise_simulation::CudaSideResources;
+use crate::integer::gpu::server_key::CudaDynamicKeyswitchingKey;
 use crate::integer::gpu::CudaServerKey;
 use crate::integer::key_switching_key::KeySwitchingKey;
 use crate::integer::{CompactPrivateKey, CompactPublicKey, CompressedServerKey, RadixClientKey};
@@ -58,13 +61,12 @@ use crate::shortint::ciphertext::{
     CompressedCiphertextList as ShortintCompressedCiphertextList, CompressedCiphertextListMeta,
 };
 use crate::integer::gpu::server_key::radix::tests_noise_distribution::utils::noise_simulation::CudaDynLwe;
-use crate::integer::gpu::unchecked_small_scalar_mul_integer;
 use std::num::NonZeroUsize;
 use crate::integer::compression_keys::CompressionPrivateKeys;
 use crate::integer::gpu::list_compression::server_keys::CudaDecompressionKey;
 use crate::integer::gpu::server_key::radix::tests_noise_distribution::utils::key_switching_test_utils::new_key_switching_key_for_pfail_test;
 use crate::integer::gpu::server_key::radix::tests_noise_distribution::utils::rescaling_lut_test_utils::create_rescaling_lut;
-use crate::integer::gpu::{cuda_backend_rerand_assign, cuda_backend_rerand_without_keyswitch_assign};
+use crate::integer::gpu::cuda_backend_rerand_assign;
 
 use crate::core_crypto::gpu::lwe_compact_ciphertext_list::CudaLweCompactCiphertextList;
 use crate::core_crypto::prelude::LweCiphertext;
@@ -580,8 +582,6 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise_gpu(
     assert!(noise_simulation_modulus_switch_config
         .matches_shortint_server_key_modulus_switch_config(modulus_switch_config));
 
-    let max_scalar_mul = sks.key.max_noise_level.get();
-
     let (
         (_input_sim, _after_br_sim),
         (_input_zero_rerand_sim, _after_ksed_zero_rerand_sim),
@@ -611,7 +611,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise_gpu(
             &noise_simulation_decomp_bsk,
             noise_simulation_input_zero_rerand,
             noise_simulation_ksk_rerand.as_ref(),
-            max_scalar_mul,
+            SCALAR_MUL_AFTER_RERAND,
             &noise_simulation_ksk,
             noise_simulation_modulus_switch_config.as_ref(),
             &noise_simulation_accumulator,
@@ -678,7 +678,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise_gpu(
             &cuda_decompression_key,
             cuda_cpk_zero_sample_input,
             cuda_rerand_ksk.as_ref(),
-            max_scalar_mul,
+            SCALAR_MUL_AFTER_RERAND,
             &cuda_sks,
             cuda_modulus_switch_config,
             &d_accumulator_rescale_lut,
@@ -734,7 +734,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise_gpu(
                             &cks,
                             &cuda_sks,
                             0,
-                            max_scalar_mul,
+                            SCALAR_MUL_AFTER_RERAND,
                             compute_br_input_modulus_log,
                             local_stream,
                         );
@@ -804,8 +804,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail_gpu(
         assert_eq!(original_message_modulus.0, 4);
         assert_eq!(original_carry_modulus.0, 4);
 
-        // Update parameters to fail more frequently by inflating the carry modulus, allows to keep
-        // the max multiplication without risks of message overflow
+        // Update parameters to fail more frequently by inflating the carry modulus
         let (original_pfail_and_precision, new_expected_pfail_and_precision) =
             update_ap_params_for_pfail(
                 &mut ap_params,
@@ -876,8 +875,6 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail_gpu(
     let (_cuda_compression_key, cuda_decompression_key) =
         radix_cks.new_cuda_compression_decompression_keys(&comp_private_key, &streams);
 
-    let max_scalar_mul = sks.key.max_noise_level.get();
-
     let total_runs_for_expected_fails = pfail_test_meta.total_runs_for_expected_fails();
     let num_cores = std::thread::available_parallelism().map_or(16, |n| n.get());
     let concurrency = num_cores * 2;
@@ -906,7 +903,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail_gpu(
                     &cks,
                     &cuda_sks,
                     0,
-                    max_scalar_mul,
+                    SCALAR_MUL_AFTER_RERAND,
                     br_input_modulus_log,
                     local_stream,
                 );
@@ -999,8 +996,6 @@ fn sanity_check_encrypt_br_rerand_dp_ks_ms_pbs_gpu(
 
     let modulus_switch_config = cuda_sks.noise_simulation_modulus_switch_config();
     let compute_br_input_modulus_log = sks.key.br_input_modulus_log();
-
-    let max_scalar_mul = cuda_sks.max_noise_level.get();
 
     let decomp_rescale_lut = create_rescaling_lut(
         &cuda_decompression_key,
@@ -1128,52 +1123,28 @@ fn sanity_check_encrypt_br_rerand_dp_ks_ms_pbs_gpu(
                 cuda_zeros_compact_list,
             )
         };
-        let first_info = cuda_shortint_res.info.blocks.first().unwrap();
-        let message_modulus = first_info.message_modulus;
-        let carry_modulus = first_info.carry_modulus;
-
         let ct_count = u32::try_from(cuda_shortint_res.d_blocks.lwe_ciphertext_count().0).unwrap();
+        let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &cuda_sks.key_switching_key
+        else {
+            panic!("Only the standard atomic pattern is supported on GPU")
+        };
 
-        match &cuda_ksk_material {
-            Some(cuda_ksk_material) => unsafe {
-                cuda_backend_rerand_assign(
-                    &cuda_side_resources.streams,
-                    &mut cuda_shortint_res.d_blocks,
-                    &cpk_cuda_compact_list,
-                    &cuda_ksk_material.lwe_keyswitch_key,
-                    message_modulus,
-                    carry_modulus,
-                    ct_count,
-                )
-            },
-            None => unsafe {
-                cuda_backend_rerand_without_keyswitch_assign(
-                    &cuda_side_resources.streams,
-                    &mut cuda_shortint_res.d_blocks,
-                    &cpk_cuda_compact_list,
-                    message_modulus,
-                    carry_modulus,
-                    ct_count,
-                )
-            },
+        // The re-randomization bootstraps its output with the identity, which completes the AP
+        unsafe {
+            cuda_backend_rerand_assign(
+                &cuda_side_resources.streams,
+                &mut cuda_shortint_res.d_blocks,
+                &cpk_cuda_compact_list,
+                cuda_ksk_material
+                    .as_ref()
+                    .map(|cuda_ksk_material| &cuda_ksk_material.lwe_keyswitch_key),
+                &cuda_sks.bootstrapping_key,
+                computing_ks_key,
+                cuda_sks.message_modulus,
+                cuda_sks.carry_modulus,
+                ct_count,
+            );
         }
-
-        unchecked_small_scalar_mul_integer(
-            &cuda_side_resources.streams,
-            &mut cuda_shortint_res,
-            max_scalar_mul,
-            cuda_side_resources.block_info.message_modulus,
-            cuda_side_resources.block_info.carry_modulus,
-        );
-
-        let mut cuda_shortint_after_pbs = cuda_shortint_res.duplicate(&cuda_side_resources.streams);
-        cuda_sks.apply_lookup_table(
-            &mut cuda_shortint_after_pbs,
-            &cuda_shortint_res,
-            &id_lut,
-            0..1,
-            &cuda_side_resources.streams,
-        );
 
         let (
             (_input, _after_br),
@@ -1188,7 +1159,7 @@ fn sanity_check_encrypt_br_rerand_dp_ks_ms_pbs_gpu(
             &cuda_decompression_key,
             cpk_zero_sample_input,
             cuda_rerand_ksk.as_ref(),
-            max_scalar_mul,
+            SCALAR_MUL_AFTER_RERAND,
             &cuda_sks,
             modulus_switch_config,
             &d_accumulator_rescale_lut,
@@ -1206,7 +1177,7 @@ fn sanity_check_encrypt_br_rerand_dp_ks_ms_pbs_gpu(
         );
 
         let pbs_result_list = pbs_result.as_ct_64_cpu(&streams);
-        let shortint_res = CudaDynLwe::U64(cuda_shortint_after_pbs.d_blocks).as_ct_64_cpu(&streams);
+        let shortint_res = CudaDynLwe::U64(cuda_shortint_res.d_blocks).as_ct_64_cpu(&streams);
 
         results.push((pbs_result_list, shortint_res));
     }

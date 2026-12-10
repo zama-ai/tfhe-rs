@@ -272,8 +272,8 @@ template <typename Torus> struct int_grouped_oprf_custom_range_memory {
             streams, params, num_blocks_intermediate, num_input_random_bits,
             num_scalar_bits, allocate_gpu_memory, size_tracker) {
     this->rerand_memory = new int_rerand_mem<Torus>(
-        streams, rerand_params, this->num_random_input_blocks, rerand_mode,
-        allocate_gpu_memory, size_tracker);
+        streams, params, rerand_params, this->num_random_input_blocks,
+        rerand_mode, allocate_gpu_memory, size_tracker);
   }
 
   void release(CudaStreams streams) {

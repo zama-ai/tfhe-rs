@@ -16,8 +16,6 @@ use crate::integer::ciphertext::ReRandomizationSeed;
 #[cfg(feature = "gpu")]
 use crate::integer::gpu::ciphertext::boolean_value::CudaBooleanBlock;
 #[cfg(feature = "gpu")]
-use crate::integer::gpu::ciphertext::re_randomization::CudaReRandomizationKey as IntegerCudaReRandomizationKey;
-#[cfg(feature = "gpu")]
 use crate::integer::gpu::ciphertext::CudaIntegerRadixCiphertext;
 use crate::integer::prelude::*;
 use crate::integer::BooleanBlock;
@@ -2488,9 +2486,12 @@ impl ReRandomize for FheBool {
                         cuda_key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
 
                     let streams = &cuda_key.streams;
-                    self.ciphertext
-                        .as_gpu_mut(streams)
-                        .re_randomize(rerand_key, seed, streams)?;
+                    self.ciphertext.as_gpu_mut(streams).re_randomize(
+                        rerand_key,
+                        cuda_key.pbs_key(),
+                        seed,
+                        streams,
+                    )?;
                 }
                 #[cfg(feature = "hpu")]
                 InternalServerKey::Hpu(_device) => {
@@ -2568,17 +2569,9 @@ impl RerandSizeOnGpu for FheBool {
                     cuda_key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                 let streams = &cuda_key.streams;
                 let ct = &*self.ciphertext.on_gpu(streams);
-                match rerand_key {
-                    IntegerCudaReRandomizationKey::LegacyDedicatedCPK { .. } => {
-                        Ok(cuda_key.key.key.get_rerand_size_on_gpu(ct, streams))
-                    }
-                    IntegerCudaReRandomizationKey::DerivedCPKWithoutKeySwitch { .. } => {
-                        Ok(cuda_key
-                            .key
-                            .key
-                            .get_rerand_without_ks_size_on_gpu(ct, streams))
-                    }
-                }
+                Ok(cuda_key
+                    .pbs_key()
+                    .get_rerand_size_on_gpu(ct, rerand_key, streams))
             } else {
                 Ok(0)
             }

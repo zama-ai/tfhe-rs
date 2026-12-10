@@ -8,6 +8,9 @@
 #include "zk/zk_utilities.h"
 
 template <typename Torus> struct int_rerand_mem {
+  // Parameters of the re-randomization keyswitch: big_lwe_dimension is the
+  // dimension of the encryptions of zero, small_lwe_dimension the one of the
+  // ciphertexts in RERAND_WITH_KS mode
   int_radix_params params;
 
   Torus *tmp_expanded_zero_lwes = nullptr;
@@ -21,9 +24,14 @@ template <typename Torus> struct int_rerand_mem {
   expand_job<Torus> *d_expand_jobs = nullptr;
   expand_job<Torus> *h_expand_jobs = nullptr;
 
-  int_rerand_mem(CudaStreams streams, int_radix_params params,
-                 const uint32_t num_lwes, const RERAND_MODE rerand_mode,
-                 const bool allocate_gpu_memory, uint64_t &size_tracker)
+  /// @brief Identity LUT that bootstraps the re-randomized ciphertexts with
+  /// the compute keys, without changing the values they encrypt
+  int_radix_lut<Torus> *identity_lut = nullptr;
+
+  int_rerand_mem(CudaStreams streams, int_radix_params compute_params,
+                 int_radix_params params, const uint32_t num_lwes,
+                 const RERAND_MODE rerand_mode, const bool allocate_gpu_memory,
+                 uint64_t &size_tracker)
       : params(params), num_lwes(num_lwes), rerand_mode(rerand_mode),
         gpu_memory_allocated(allocate_gpu_memory) {
 
@@ -42,6 +50,14 @@ template <typename Torus> struct int_rerand_mem {
         malloc(safe_mul_sizeof<expand_job<Torus>>(num_lwes)));
     PANIC_IF_FALSE(h_expand_jobs != nullptr,
                    "host allocation failed for h_expand_jobs");
+
+    identity_lut =
+        new int_radix_lut<Torus>(streams, compute_params, 1, num_lwes,
+                                 allocate_gpu_memory, size_tracker);
+    auto identity_f = [](Torus x) -> Torus { return x; };
+    identity_lut->generate_and_broadcast_lut(
+        streams.active_gpu_subset(num_lwes, compute_params.pbs_type()), {0},
+        {identity_f}, LUT_0_FOR_ALL_BLOCKS);
 
     if (rerand_mode == RERAND_MODE::RERAND_WITH_KS) {
       tmp_ksed_expanded_zero_lwes =
@@ -81,6 +97,10 @@ template <typename Torus> struct int_rerand_mem {
                                        streams.gpu_index(0),
                                        gpu_memory_allocated);
     d_expand_jobs = nullptr;
+
+    identity_lut->release(streams);
+    delete identity_lut;
+    identity_lut = nullptr;
 
     if (rerand_mode == RERAND_MODE::RERAND_WITH_KS) {
       cuda_drop_with_size_tracking_async(
