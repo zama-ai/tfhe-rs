@@ -13,8 +13,8 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use crate::core_crypto::prelude::Numeric;
-use crate::integer::block_decomposition::DecomposableInto;
 use crate::integer::tests::create_parameterized_test;
+use crate::integer::IntoRadixClear;
 use rand::prelude::*;
 
 create_parameterized_test!(integer_unchecked_all_eq_slices_test_case);
@@ -143,7 +143,7 @@ pub(crate) fn default_all_eq_slices_test_case_impl<E, Clear, Ciphertext, F>(
 ) where
     E: for<'a> FunctionExecutor<(&'a [Ciphertext], &'a [Ciphertext]), BooleanBlock>,
     F: Fn(&RadixClientKey, Clear) -> Ciphertext,
-    Clear: SampleUniform + Numeric + DecomposableInto<u8>,
+    Clear: SampleUniform + Numeric + IntoRadixClear<Clear = Ciphertext::Clear>,
     Ciphertext: IntegerRadixCiphertext,
     Range<Clear>: SampleRange<Clear> + Clone,
 {

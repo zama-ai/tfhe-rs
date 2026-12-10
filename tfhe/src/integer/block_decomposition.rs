@@ -2,6 +2,7 @@ use crate::core_crypto::prelude::{CastFrom, CastInto, Numeric, SignedNumeric};
 use crate::integer::bigint::static_signed::StaticSignedBigInt;
 use crate::integer::bigint::static_unsigned::StaticUnsignedBigInt;
 use core::ops::{AddAssign, BitAnd, ShlAssign, ShrAssign};
+use num_bigint::{BigInt, BigUint, Sign};
 use std::ops::{BitOrAssign, Not, Shl, Shr, Sub};
 
 // These work for signed number as rust uses 2-Complements
@@ -10,6 +11,7 @@ use std::ops::{BitOrAssign, Not, Shl, Shr, Sub};
 
 pub trait Decomposable:
     Numeric
+    + CastInto<u64>
     + BitAnd<Self, Output = Self>
     + ShrAssign<u32>
     + Eq
@@ -176,29 +178,116 @@ pub enum PaddingBitValue {
     One = 1,
 }
 
+/// Bit-level operations used by [`BlockDecomposer`] to extract unsigned digits up to 64 bits wide.
+pub trait BlockDecompositionInput {
+    fn is_zero(&self) -> bool;
+    /// Number of bits in the representation, including the sign bit for signed values.
+    fn bit_width(&self) -> u64;
+    /// The low 64 bits, sign-extended for signed inputs narrower than 64 bits.
+    fn low_u64(&self) -> u64;
+    fn shift_right(&mut self, bits: u32);
+}
+
+impl<T: Decomposable> BlockDecompositionInput for T {
+    fn is_zero(&self) -> bool {
+        *self == T::ZERO
+    }
+
+    fn bit_width(&self) -> u64 {
+        T::BITS as u64
+    }
+
+    fn low_u64(&self) -> u64 {
+        (*self).cast_into()
+    }
+
+    fn shift_right(&mut self, bits: u32) {
+        if bits < T::BITS as u32 {
+            *self >>= bits;
+        } else {
+            *self = if *self < T::ZERO { !T::ZERO } else { T::ZERO };
+        }
+    }
+}
+
+impl BlockDecompositionInput for BigUint {
+    fn is_zero(&self) -> bool {
+        *self == Self::ZERO
+    }
+
+    fn bit_width(&self) -> u64 {
+        self.bits().max(1)
+    }
+
+    fn low_u64(&self) -> u64 {
+        self.iter_u64_digits().next().unwrap_or(0)
+    }
+
+    fn shift_right(&mut self, bits: u32) {
+        *self >>= bits;
+    }
+}
+
+impl BlockDecompositionInput for BigInt {
+    fn is_zero(&self) -> bool {
+        *self == Self::ZERO
+    }
+
+    fn bit_width(&self) -> u64 {
+        let bits = self.bits();
+        // A negative power of two already fits in 'bits' two's-complement bits.
+        if self.sign() == Sign::Minus && self.trailing_zeros() == Some(bits - 1) {
+            bits
+        } else {
+            bits + 1
+        }
+    }
+
+    fn low_u64(&self) -> u64 {
+        let magnitude = self.iter_u64_digits().next().unwrap_or(0);
+        if self.sign() == Sign::Minus {
+            magnitude.wrapping_neg()
+        } else {
+            magnitude
+        }
+    }
+
+    fn shift_right(&mut self, bits: u32) {
+        *self >>= bits;
+    }
+}
+
 #[derive(Clone)]
 pub struct BlockDecomposer<T> {
     data: T,
-    bit_mask: T,
+    bit_mask: u64,
     num_bits_in_mask: u32,
     num_bits_valid: u32,
     padding_bit: Option<PaddingBitValue>,
-    limit: Option<T>,
+    stop_at_zero: bool,
 }
 
 impl<T> BlockDecomposer<T>
 where
-    T: Decomposable,
+    T: BlockDecompositionInput,
 {
     /// Creates a block decomposer that will stop when the value reaches zero
     pub fn with_early_stop_at_zero(value: T, bits_per_block: u32) -> Self {
-        Self::new_(value, bits_per_block, Some(T::ZERO), None)
+        Self::new(value, bits_per_block).stop_at_zero()
+    }
+
+    pub(crate) fn stop_at_zero(mut self) -> Self {
+        self.stop_at_zero = true;
+        self
     }
 
     /// Creates a block decomposer that will set the surplus bits to a specific value
-    /// when bits_per_block is not a multiple of T::BITS
+    /// when the input width is not a multiple of `bits_per_block`.
     pub fn with_padding_bit(value: T, bits_per_block: u32, padding_bit: PaddingBitValue) -> Self {
-        Self::new_(value, bits_per_block, None, Some(padding_bit))
+        Self {
+            padding_bit: Some(padding_bit),
+            ..Self::new(value, bits_per_block)
+        }
     }
 
     /// Creates a block decomposer that will return `block_count` blocks
@@ -210,7 +299,6 @@ where
     /// Panics if the total number of bits to decompose, i.e. `block_count * bits_per_block`, does
     /// not fit in a `u32`.
     pub fn with_block_count(value: T, bits_per_block: u32, block_count: usize) -> Self {
-        let mut decomposer = Self::new(value, bits_per_block);
         let block_count: u32 = block_count.try_into().unwrap();
         // If the new number of bits is less than the actual number of bits, it means
         // data will be truncated
@@ -220,40 +308,34 @@ where
         let num_bits_valid = block_count
             .checked_mul(bits_per_block)
             .expect("block_count * bits_per_block overflows a u32");
-        decomposer.num_bits_valid = num_bits_valid;
-        decomposer
+        Self::with_bit_width(value, bits_per_block, num_bits_valid)
     }
 
     pub fn new(value: T, bits_per_block: u32) -> Self {
-        Self::new_(value, bits_per_block, None, None)
+        let num_bits_valid = value
+            .bit_width()
+            .try_into()
+            .expect("input width exceeds u32");
+        Self::with_bit_width(value, bits_per_block, num_bits_valid)
     }
 
-    fn new_(
-        value: T,
-        bits_per_block: u32,
-        limit: Option<T>,
-        padding_bit: Option<PaddingBitValue>,
-    ) -> Self {
-        let num_bits_valid = T::BITS as u32;
+    fn with_bit_width(value: T, bits_per_block: u32, num_bits_valid: u32) -> Self {
         let num_bits_in_mask = bits_per_block;
-        let bit_mask = low_bits_mask::<T>(bits_per_block);
+        let bit_mask = low_bits_mask::<u64>(bits_per_block);
 
         Self {
             data: value,
             bit_mask,
             num_bits_in_mask,
             num_bits_valid,
-            limit,
-            padding_bit,
+            stop_at_zero: false,
+            padding_bit: None,
         }
     }
 
-    // We concretize the iterator type to allow usage of callbacks working on iterator for generic
-    // integer encryption
-    pub fn iter_as<V>(self) -> std::iter::Map<Self, fn(T) -> V>
+    pub fn iter_as<V>(self) -> std::iter::Map<Self, fn(u64) -> V>
     where
-        V: Numeric,
-        T: CastInto<V>,
+        V: Numeric + CastFrom<u64>,
     {
         assert!(self.num_bits_in_mask <= V::BITS as u32);
         self.map(CastInto::cast_into)
@@ -261,14 +343,14 @@ where
 
     pub fn next_as<V>(&mut self) -> Option<V>
     where
-        V: CastFrom<T>,
+        V: CastFrom<u64>,
     {
         self.next().map(|masked| V::cast_from(masked))
     }
 
     pub fn checked_next_as<V>(&mut self) -> Option<V>
     where
-        V: TryFrom<T>,
+        V: TryFrom<u64>,
     {
         self.next().and_then(|masked| V::try_from(masked).ok())
     }
@@ -276,9 +358,9 @@ where
 
 impl<T> Iterator for BlockDecomposer<T>
 where
-    T: Decomposable,
+    T: BlockDecompositionInput,
 {
-    type Item = T;
+    type Item = u64;
 
     fn next(&mut self) -> Option<Self::Item> {
         // This works by using the mask to get the bits we need
@@ -288,32 +370,25 @@ where
             return None;
         }
 
-        if self.limit.is_some_and(|limit| limit == self.data) {
+        if self.stop_at_zero && self.data.is_zero() {
             return None;
         }
 
-        let mut masked = self.data & self.bit_mask;
-
-        if self.num_bits_in_mask < T::BITS as u32 {
-            self.data >>= self.num_bits_in_mask;
-        } else {
-            self.data = T::ZERO;
-        }
+        let mut masked = self.data.low_u64() & self.bit_mask;
+        self.data.shift_right(self.num_bits_in_mask);
 
         if self.num_bits_valid < self.num_bits_in_mask {
             // This will be the case when self.num_bits_in_mask is not a multiple
             // of T::BITS.
             //
-            // We replace bits that do not come from the actual T but from the padding
-            // introduced by the shift, to a specific value, if one was provided.
-            if let Some(padding_bit) = self.padding_bit {
-                let padding_mask = (self.bit_mask >> self.num_bits_valid) << self.num_bits_valid;
-                masked = masked & !padding_mask;
 
-                let padding_bit = T::cast_from(padding_bit as u32);
-                for i in self.num_bits_valid..self.num_bits_in_mask {
-                    masked |= padding_bit << i;
-                }
+            // The padding_mask is the mask of bits that are not considered 'valid'
+            // i.e they come from the shift, so we may need to replace them
+            let padding_mask = (self.bit_mask << self.num_bits_valid) & self.bit_mask;
+            match self.padding_bit {
+                Some(PaddingBitValue::Zero) => masked &= !padding_mask,
+                Some(PaddingBitValue::One) => masked |= padding_mask,
+                None => {}
             }
         }
 
@@ -324,7 +399,7 @@ where
 
     fn size_hint(&self) -> (usize, Option<usize>) {
         // Mirror the conditions under which `next` stops returning blocks
-        if self.num_bits_valid == 0 || self.limit.is_some_and(|limit| limit == self.data) {
+        if self.num_bits_valid == 0 || self.stop_at_zero && self.data.is_zero() {
             return (0, Some(0));
         }
 
@@ -333,7 +408,7 @@ where
         // is never 0, the constructors reject that.
         let remaining_iter = self.num_bits_valid.div_ceil(self.num_bits_in_mask) as usize;
 
-        if self.limit.is_some() {
+        if self.stop_at_zero {
             // The early stop value may be reached before all of the remaining blocks have been
             // produced, so only the upper bound is known
             (1, Some(remaining_iter))
@@ -509,6 +584,39 @@ mod tests {
 
     use super::*;
     use crate::integer::U256;
+
+    #[test]
+    fn test_bigint_block_decomposition() {
+        let high = BigUint::from(1u8) << 128u32;
+        let unsigned = &high + 7u8;
+        assert!(BlockDecomposer::new(unsigned.clone(), 64).eq([7, 0, 1]));
+
+        assert!(BlockDecomposer::with_block_count(unsigned, 64, 4)
+            .stop_at_zero()
+            .eq([7, 0, 1]));
+
+        let negative = BigInt::from(7) - BigInt::from(high);
+        assert!(BlockDecomposer::with_block_count(negative, 64, 4)
+            .stop_at_zero()
+            .eq([7, 0, u64::MAX, u64::MAX]));
+
+        for (value, expected) in [
+            (0, vec![0]),
+            (-8, vec![8]),
+            (-9, vec![7, 15]),
+            (8, vec![8, 0]),
+        ] {
+            assert!(BlockDecomposer::new(BigInt::from(value), 4).eq(expected));
+        }
+        assert!(
+            BlockDecomposer::with_padding_bit(BigInt::from(-9), 4, PaddingBitValue::Zero)
+                .eq([7, 1])
+        );
+        assert_eq!(
+            BlockDecomposer::with_early_stop_at_zero(BigUint::ZERO, 4).count(),
+            0
+        );
+    }
 
     #[test]
     fn test_bit_block_decomposer() {
@@ -729,15 +837,17 @@ mod tests {
         let expected_blocks = vec![u32::MAX as u64];
         assert_eq!(expected_blocks, blocks);
 
+        assert!(BlockDecomposer::with_block_count(-2i8, 64, 2).eq([u64::MAX - 1, u64::MAX]));
+
         // For signed types the mask covers the sign bit as well
         let value = -1i8;
         let blocks = BlockDecomposer::new(value, i8::BITS).collect::<Vec<_>>();
-        let expected_blocks = vec![-1i8];
+        let expected_blocks = vec![255u64];
         assert_eq!(expected_blocks, blocks);
 
         let value = i8::MIN;
         let blocks = BlockDecomposer::new(value, i8::BITS).collect::<Vec<_>>();
-        let expected_blocks = vec![i8::MIN];
+        let expected_blocks = vec![128u64];
         assert_eq!(expected_blocks, blocks);
     }
 
@@ -806,7 +916,7 @@ mod tests {
             0x0f0f_0f0f_0f0f_0f0fu64,
             0xa5a5_a5a5_a5a5_a5a5u64,
         ));
-        for bits_per_block in 1..=U256::BITS {
+        for bits_per_block in 1..=u64::BITS {
             let blocks = BlockDecomposer::new(value, bits_per_block).collect::<Vec<_>>();
 
             let mut recomposer = BlockRecomposer::new(bits_per_block);
@@ -835,7 +945,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "bits_per_block must be in 1..=T::BITS")]
     fn test_bit_block_decomposer_too_many_bits_per_block() {
-        let _ = BlockDecomposer::new(u16::MAX as u32, u32::BITS + 1);
+        let _ = BlockDecomposer::new(U256::MAX, u64::BITS + 1);
     }
 
     #[test]

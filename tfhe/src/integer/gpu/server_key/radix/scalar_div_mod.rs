@@ -19,7 +19,9 @@ use crate::integer::server_key::radix_parallel::scalar_div_mod::{
 };
 use crate::integer::server_key::radix_parallel::OutputFlag;
 use crate::integer::server_key::{MiniUnsignedInteger, Reciprocable, ScalarMultiplier};
+use crate::integer::IntoRadixClear;
 use crate::prelude::CastInto;
+use num_bigint::BigUint;
 
 impl CudaServerKey {
     /// Computes homomorphically a division between a ciphertext and a scalar.
@@ -251,7 +253,10 @@ impl CudaServerKey {
         streams: &CudaStreams,
     ) -> CudaUnsignedRadixCiphertext
     where
-        Scalar: Reciprocable + ScalarMultiplier + DecomposableInto<u8> + CastInto<u64>,
+        Scalar: Reciprocable
+            + ScalarMultiplier
+            + DecomposableInto<u8>
+            + IntoRadixClear<Clear = BigUint>,
     {
         if self.divisor_exceeds_numerator(numerator, divisor) {
             return numerator.duplicate(streams);
@@ -324,7 +329,10 @@ impl CudaServerKey {
         streams: &CudaStreams,
     ) -> CudaUnsignedRadixCiphertext
     where
-        Scalar: Reciprocable + ScalarMultiplier + DecomposableInto<u8> + CastInto<u64>,
+        Scalar: Reciprocable
+            + ScalarMultiplier
+            + DecomposableInto<u8>
+            + IntoRadixClear<Clear = BigUint>,
     {
         let mut tmp_numerator;
         let numerator = if numerator.is_clean() {
