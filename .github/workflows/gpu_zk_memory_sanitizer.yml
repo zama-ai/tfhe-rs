@@ -65,7 +65,7 @@ jobs:
     uses: ./.github/workflows/slab_setup.yml
     with:
       backend: hyperstack
-      profile: gpu-test
+      profile: gpu-test-ubuntu24
       fallback-runner: gpu_ubuntu-22.04
     permissions:
       contents: read
