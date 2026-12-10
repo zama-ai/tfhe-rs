@@ -725,3 +725,22 @@ fn test_server_key_moved_to_another_gpu_ops() {
         assert_eq!(decrypted, clear_i);
     }
 }
+
+/// GPU server keys support only the keyswitch then PBS order
+#[test]
+fn test_gpu_server_key_rejects_pbs_ks_order() {
+    use crate::core_crypto::gpu::CudaStreams;
+    use crate::shortint::parameters::test_params::TEST_PARAM_MESSAGE_2_CARRY_2_PBS_KS_GAUSSIAN_2M128;
+
+    let config =
+        ConfigBuilder::with_custom_parameters(TEST_PARAM_MESSAGE_2_CARRY_2_PBS_KS_GAUSSIAN_2M128)
+            .build();
+    let cks = ClientKey::generate(config);
+    let compressed_sks = CompressedServerKey::new(&cks);
+
+    let streams = CudaStreams::new_single_gpu(GpuIndex::new(0));
+    let Err(err) = compressed_sks.integer_key.expand().convert_to_gpu(&streams) else {
+        panic!("a server key with the PBS then keyswitch order must not be moved to the GPU");
+    };
+    assert!(err.to_string().contains("PBS order"), "{err}");
+}

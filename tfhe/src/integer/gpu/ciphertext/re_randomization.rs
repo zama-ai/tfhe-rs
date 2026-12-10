@@ -9,7 +9,9 @@ use crate::integer::gpu::ciphertext::{
     CudaUnsignedRadixCiphertext,
 };
 use crate::integer::gpu::key_switching_key::CudaKeySwitchingKeyMaterial;
-use crate::integer::gpu::server_key::CudaDynamicKeyswitchingKey;
+use crate::integer::gpu::server_key::{
+    check_pbs_order_is_keyswitch_bootstrap, CudaDynamicKeyswitchingKey,
+};
 use crate::integer::gpu::{
     cuda_backend_get_rerand_size_on_gpu, cuda_backend_rerand_assign, CudaServerKey,
 };
@@ -56,13 +58,7 @@ impl<'key> CudaReRandomizationKey<'key> {
                         and the re-randomization keyswitch key input."
                     ));
                 }
-                if ksk.destination_key.into_pbs_order() != PBSOrder::KeyswitchBootstrap {
-                    return Err(crate::error!(
-                        "Tried to re-randomize with a re-randomization keyswitch key \
-                        whose destination key uses an unsupported PBSOrder. Required \
-                        PBSOrder::KeyswitchBootstrap."
-                    ));
-                }
+                check_pbs_order_is_keyswitch_bootstrap(ksk.destination_key.into_pbs_order())?;
                 if ksk.cast_rshift != 0 {
                     return Err(crate::error!(
                         "Tried to re-randomize with a re-randomization keyswitch key that \
@@ -311,13 +307,9 @@ impl CudaRadixCiphertext {
             return Err(crate::error!("{}", msg));
         }
 
-        if ksk_pbs_order != PBSOrder::KeyswitchBootstrap {
-            // message is ok since we know that ksk order == cts order
-            return Err(crate::error!(
-                "Tried to re-randomize a Ciphertext with unsupported PBSOrder. \
-                Required PBSOrder::KeyswitchBootstrap.",
-            ));
-        }
+        // The loop above checked that the order of each Ciphertext is the ksk order, thus this
+        // check also applies to the Ciphertexts.
+        check_pbs_order_is_keyswitch_bootstrap(ksk_pbs_order)?;
 
         if key_switching_key_material.cast_rshift != 0 {
             return Err(crate::error!(

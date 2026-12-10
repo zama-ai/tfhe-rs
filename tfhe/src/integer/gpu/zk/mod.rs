@@ -249,6 +249,7 @@ mod tests {
         CompactCiphertextList, DataKind, IntegerProvenCompactCiphertextListConformanceParams,
     };
     use crate::integer::gpu::ciphertext::boolean_value::CudaBooleanBlock;
+    use crate::integer::gpu::ciphertext::compact_list::CudaCompactCiphertextListInfo;
     use crate::integer::gpu::ciphertext::CudaUnsignedRadixCiphertext;
     use crate::integer::gpu::key_switching_key::{
         CudaKeySwitchingKey, CudaKeySwitchingKeyMaterial,
@@ -256,9 +257,10 @@ mod tests {
     use crate::integer::gpu::zk::CudaProvenCompactCiphertextList;
     use crate::integer::gpu::CudaServerKey;
     use crate::integer::key_switching_key::KeySwitchingKey;
+    use crate::integer::parameters::IntegerCompactCiphertextListExpansionMode;
     use crate::integer::{
-        ClientKey, CompactPrivateKey, CompactPublicKey, CompressedServerKey,
-        ProvenCompactCiphertextList,
+        BooleanBlock, ClientKey, CompactPrivateKey, CompactPublicKey, CompressedServerKey,
+        ProvenCompactCiphertextList, RadixCiphertext,
     };
     use crate::shortint::parameters::test_params::TEST_PARAM_PKE_TO_BIG_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128_ZKV2;
     #[cfg(feature = "gpu-experimental-pbs")]
@@ -270,7 +272,7 @@ mod tests {
         PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
         PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     };
-    use crate::shortint::PBSParameters;
+    use crate::shortint::{PBSOrder, PBSParameters};
     use crate::zk::{CompactPkeCrs, ZkComputeLoad};
     use rand::random;
     use std::num::NonZero;
@@ -1149,16 +1151,23 @@ mod tests {
         }
     }
 
-    /// Metadata describing another number of blocks than the list holds is not conformant.
-    /// Rejecting it is conformance's job, but the GPU must still handle it gracefully: no
-    /// panic, no out of bounds read of the boolean flags in the backend, and no allocation
-    /// sized after the metadata.
+    /// Metadata describing another number of blocks than the list holds is not conformant. As on
+    /// the CPU, the GPU expansion returns an error for it. An expander built with
+    /// `CudaCompactCiphertextListExpander::new` and such metadata can still be converted to a CPU
+    /// expander, with no panic and no allocation sized after the metadata.
     #[test]
     fn test_proven_list_with_inconsistent_metadata_on_gpu() {
         let ctx = MalformedListTestContext::new();
         let mut proven_ct = ctx.proven_list();
         let block_count = ctx.block_count(&proven_ct);
         let unsigned = |count: usize| DataKind::Unsigned(NonZero::new(count).unwrap());
+
+        let mut gpu_expander = ctx
+            .move_to_gpu(&proven_ct)
+            .unwrap()
+            .expand_without_verification(&ctx.cuda_ksk(), &ctx.streams)
+            .unwrap();
+        let valid_item_info = gpu_expander.blocks_info[0].clone();
 
         let inconsistent_infos = [
             // Fewer blocks than the list holds
@@ -1180,19 +1189,167 @@ mod tests {
             assert!(!proven_ct.is_conformant(&ctx.conformance_params()));
 
             let gpu_proven_ct = ctx.move_to_gpu(&proven_ct).unwrap();
-            let expander = gpu_proven_ct
+            let err = gpu_proven_ct
                 .expand_without_verification(&ctx.cuda_ksk(), &ctx.streams)
-                .unwrap();
+                .err()
+                .expect("a list with inconsistent metadata must not be expanded");
+            assert!(
+                err.to_string().contains("its metadata describes"),
+                "unexpected error: {err}"
+            );
 
-            // Items may come out as errors or meaningless values, what matters is not panicking
+            gpu_expander.blocks_info = infos
+                .iter()
+                .map(|&data_kind| CudaCompactCiphertextListInfo {
+                    data_kind,
+                    ..valid_item_info.clone()
+                })
+                .collect();
+            let cpu_expander = gpu_expander.to_compact_ciphertext_list_expander(&ctx.streams);
+            assert_eq!(cpu_expander.len(), infos.len());
+            // An item whose blocks are not all in the list must give an error. The other items
+            // can give meaningless values, but no panic.
+            let expanded_block_count = gpu_expander.expanded_blocks.lwe_ciphertext_count().0;
             for (index, kind) in infos.iter().enumerate() {
-                if *kind == DataKind::Boolean {
-                    let _ = expander.get::<CudaBooleanBlock>(index, &ctx.streams);
+                let is_out_of_range =
+                    DataKind::total_block_count(&infos[..=index], ctx.pke_params.message_modulus)
+                        .map_or(true, |end| end > expanded_block_count);
+                let is_err = if *kind == DataKind::Boolean {
+                    cpu_expander.get::<BooleanBlock>(index).is_err()
                 } else {
-                    let _ = expander.get::<CudaUnsignedRadixCiphertext>(index, &ctx.streams);
-                }
+                    cpu_expander.get::<RadixCiphertext>(index).is_err()
+                };
+                assert!(
+                    is_err || !is_out_of_range,
+                    "item {index} of {infos:?} is out of range but gives no error"
+                );
             }
         }
+    }
+
+    /// The GPU expansion with a casting key supports only server keys with the keyswitch then PBS
+    /// order
+    #[test]
+    fn test_expand_with_casting_key_rejects_pbs_ks_order_on_gpu() {
+        let mut ctx = MalformedListTestContext::new();
+        let proven_ct = ctx.proven_list();
+        let gpu_proven_ct = ctx.move_to_gpu(&proven_ct).unwrap();
+
+        ctx.gpu_sk.pbs_order = PBSOrder::BootstrapKeyswitch;
+        let ksk = ctx.cuda_ksk();
+
+        let results = [
+            gpu_proven_ct.verify_and_expand(
+                &ctx.crs,
+                &ctx.pk,
+                MalformedListTestContext::METADATA,
+                &ksk,
+                &ctx.streams,
+            ),
+            gpu_proven_ct.expand_without_verification(&ksk, &ctx.streams),
+        ];
+        for result in results {
+            let Err(err) = result else {
+                panic!("a server key with the PBS then keyswitch order must be rejected");
+            };
+            assert!(
+                err.to_string().contains("PBS order"),
+                "unexpected error: {err}"
+            );
+        }
+    }
+
+    /// The CPU expander converted from a GPU expander holds every block of every item, with the
+    /// info of the item it belongs to, as the CPU expander of the same list does
+    #[test]
+    fn test_gpu_expander_to_cpu_expander_matches_cpu_expander() {
+        let ksk_params = PARAM_KEYSWITCH_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+        let pke_params = PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+        let fhe_params: PBSParameters = PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128.into();
+        let metadata = b"integer";
+
+        let crs = CompactPkeCrs::from_shortint_params(pke_params, LweCiphertextCount(64)).unwrap();
+        let cks = ClientKey::new(fhe_params);
+        let compressed_server_key = CompressedServerKey::new_radix_compressed_server_key(&cks);
+        let sk = compressed_server_key.decompress();
+        let streams = CudaStreams::new_multi_gpu();
+        let gpu_sk = CudaServerKey::decompress_from_cpu(&compressed_server_key, &streams);
+
+        let compact_private_key = CompactPrivateKey::new(pke_params);
+        let ksk = KeySwitchingKey::new((&compact_private_key, None), (&cks, &sk), ksk_params);
+        let d_ksk_material = CudaKeySwitchingKeyMaterial::from_key_switching_key(&ksk, &streams);
+        let d_ksk =
+            CudaKeySwitchingKey::from_cuda_key_switching_key_material(&d_ksk_material, &gpu_sk);
+        let pk = CompactPublicKey::new(&compact_private_key);
+
+        let clear_integer = random::<u8>();
+        let clear_booleans = [false, random::<bool>(), random::<bool>()];
+        println!("clear_integer: {clear_integer}, clear_booleans: {clear_booleans:?}");
+
+        // An item of several blocks followed by items of one block. The block count is odd, so
+        // the packed list holds one more block than the items use.
+        let proven_ct = CompactCiphertextList::builder(&pk)
+            .push(clear_integer)
+            .push(clear_booleans[0])
+            .push(clear_booleans[1])
+            .push(clear_booleans[2])
+            .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
+            .unwrap();
+
+        let cpu_expander = proven_ct
+            .expand_without_verification(
+                IntegerCompactCiphertextListExpansionMode::CastAndUnpackIfNecessary(ksk.as_view()),
+            )
+            .unwrap();
+        let converted_expander =
+            CudaProvenCompactCiphertextList::from_proven_compact_ciphertext_list(
+                &proven_ct, &streams,
+            )
+            .unwrap()
+            .expand_without_verification(&d_ksk, &streams)
+            .unwrap()
+            .to_compact_ciphertext_list_expander(&streams);
+
+        let info_of = |block: &crate::shortint::Ciphertext| {
+            (
+                block.degree,
+                block.noise_level(),
+                block.message_modulus,
+                block.carry_modulus,
+                block.atomic_pattern,
+            )
+        };
+
+        assert_eq!(converted_expander.len(), cpu_expander.len());
+        // The unused block of the odd packed list is not kept, as on the CPU
+        assert_eq!(
+            converted_expander.expanded_blocks.len(),
+            cpu_expander.expanded_blocks.len()
+        );
+
+        let cpu_integer: RadixCiphertext = cpu_expander.get(0).unwrap().unwrap();
+        let converted_integer: RadixCiphertext = converted_expander.get(0).unwrap().unwrap();
+        assert_eq!(
+            converted_integer
+                .blocks
+                .iter()
+                .map(info_of)
+                .collect::<Vec<_>>(),
+            cpu_integer.blocks.iter().map(info_of).collect::<Vec<_>>(),
+        );
+        assert_eq!(cks.decrypt_radix::<u8>(&converted_integer), clear_integer);
+
+        for index in 1..4 {
+            let cpu_boolean: BooleanBlock = cpu_expander.get(index).unwrap().unwrap();
+            let converted_boolean: BooleanBlock = converted_expander.get(index).unwrap().unwrap();
+            assert_eq!(info_of(&converted_boolean.0), info_of(&cpu_boolean.0));
+            assert_eq!(
+                cks.decrypt_bool(&converted_boolean),
+                clear_booleans[index - 1]
+            );
+        }
+
+        assert!(converted_expander.get::<BooleanBlock>(4).unwrap().is_none());
     }
 
     #[test]

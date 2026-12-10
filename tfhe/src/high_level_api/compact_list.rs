@@ -952,10 +952,12 @@ impl CiphertextList for CompactCiphertextListExpander {
         let mut expanded = match &self.inner {
             InnerCompactCiphertextListExpander::Cpu(inner) => inner.get::<T>(index),
             #[cfg(feature = "gpu")]
-            InnerCompactCiphertextListExpander::Cuda(inner) => with_cuda_internal_keys(|keys| {
-                let streams = &keys.streams;
-                inner.get::<T>(index, streams)
-            }),
+            InnerCompactCiphertextListExpander::Cuda(inner) => {
+                with_thread_local_cuda_streams_for_gpu_indexes(
+                    inner.expanded_blocks.gpu_indexes(),
+                    |streams| inner.get::<T>(index, streams),
+                )
+            }
         };
 
         if let Ok(Some(inner)) = &mut expanded {
@@ -969,10 +971,10 @@ impl CiphertextList for CompactCiphertextListExpander {
             match &self.inner {
                 InnerCompactCiphertextListExpander::Cpu(_) => Ok(Some(0)),
                 InnerCompactCiphertextListExpander::Cuda(inner) => {
-                    with_cuda_internal_keys(|keys| {
-                        let streams = &keys.streams;
-                        inner.get_decompression_size_on_gpu(index, streams)
-                    })
+                    with_thread_local_cuda_streams_for_gpu_indexes(
+                        inner.expanded_blocks.gpu_indexes(),
+                        |streams| inner.get_decompression_size_on_gpu(index, streams),
+                    )
                 }
             }
         }
@@ -1723,6 +1725,93 @@ mod tests {
             err.to_string().contains("does not require casting"),
             "{err}"
         );
+    }
+
+    /// A GPU expander can be read when the thread has no server key or a CPU server key: the items
+    /// stay on the GPU of the expander, and the next operation moves them to the device of the key.
+    #[test]
+    #[cfg(feature = "gpu")]
+    fn test_gpu_compact_list_expander_read_without_a_cuda_server_key() {
+        let config = crate::ConfigBuilder::with_custom_parameters(
+            PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        )
+        .use_dedicated_compact_public_key_parameters((
+            PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+            PARAM_KEYSWITCH_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        ))
+        .build();
+
+        let ck = crate::ClientKey::generate(config);
+        let compressed_sk = CompressedServerKey::new(&ck);
+        let gpu_sk = compressed_sk.decompress_to_gpu();
+        let cpu_sk = compressed_sk.decompress();
+        let pk = crate::CompactPublicKey::new(&ck);
+
+        let clear_integer = rand::random::<u32>();
+        let clear_booleans = [false, rand::random::<bool>()];
+        println!("clear_integer: {clear_integer}, clear_booleans: {clear_booleans:?}");
+
+        let compact_list = CompactCiphertextList::builder(&pk)
+            .push(clear_integer)
+            .push(clear_booleans[0])
+            .push(clear_booleans[1])
+            .build_packed();
+
+        let check_read = |expander: &CompactCiphertextListExpander| {
+            assert!(matches!(
+                expander.inner,
+                InnerCompactCiphertextListExpander::Cuda(_)
+            ));
+            let a: FheUint32 = expander.get(0).unwrap().unwrap();
+            let clear_a: u32 = a.decrypt(&ck);
+            assert_eq!(clear_a, clear_integer);
+            let booleans = [1, 2].map(|index| {
+                let boolean: FheBool = expander.get(index).unwrap().unwrap();
+                boolean
+            });
+            for (boolean, expected) in booleans.iter().zip(clear_booleans) {
+                assert_eq!(boolean.decrypt(&ck), expected);
+            }
+            assert!(expander.get_decompression_size_on_gpu(0).unwrap().is_some());
+            (a, booleans)
+        };
+
+        set_server_key(gpu_sk.clone());
+        let expander = compact_list.expand().unwrap();
+
+        // CPU key on the thread: the items are usable in a CPU operation
+        set_server_key(cpu_sk);
+        let (a, booleans) = check_read(&expander);
+        let c: u32 = (a + 3u32).decrypt(&ck);
+        assert_eq!(c, clear_integer.wrapping_add(3));
+        for (boolean, expected) in booleans.into_iter().zip(clear_booleans) {
+            let not_boolean = !boolean;
+            assert_eq!(not_boolean.decrypt(&ck), !expected);
+        }
+
+        // No key on the thread
+        crate::unset_server_key();
+        check_read(&expander);
+
+        // Expander read on another thread, which has no key
+        set_server_key(gpu_sk.clone());
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    check_read(&expander);
+                })
+                .join()
+                .unwrap();
+        });
+
+        // Expansion with an explicit key, on a thread with no key
+        crate::unset_server_key();
+        let expander = compact_list.expand_with_key(&gpu_sk).unwrap();
+        check_read(&expander);
+
+        // The same expander is read when the CUDA server key is set
+        set_server_key(gpu_sk);
+        check_read(&expander);
     }
 
     #[test]
