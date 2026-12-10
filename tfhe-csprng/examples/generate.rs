@@ -6,21 +6,7 @@ use tfhe_csprng::generators::{DefaultRandomGenerator, RandomGenerator};
 
 use std::io::prelude::*;
 use std::io::{stdout, StdoutLock};
-#[cfg(target_os = "macos")]
-use tfhe_csprng::seeders::AppleSecureEnclaveSeeder as ActivatedSeeder;
-#[cfg(all(
-    not(target_os = "macos"),
-    target_arch = "x86_64",
-    target_feature = "rdseed"
-))]
-use tfhe_csprng::seeders::RdseedSeeder as ActivatedSeeder;
-use tfhe_csprng::seeders::Seeder;
-#[cfg(all(
-    not(target_os = "macos"),
-    not(all(target_arch = "x86_64", target_feature = "rdseed")),
-    target_family = "unix"
-))]
-use tfhe_csprng::seeders::UnixSeeder as ActivatedSeeder;
+use tfhe_csprng::seeders::{GetrandomSeeder, Seeder};
 
 fn write_bytes(
     buffer: &mut [u8],
@@ -55,29 +41,6 @@ fn bytes_generation(
     write_bytes(&mut buffer[0..remaining], generator, stdout).unwrap()
 }
 
-fn new_seeder() -> ActivatedSeeder {
-    #[cfg(target_os = "macos")]
-    {
-        ActivatedSeeder
-    }
-    #[cfg(all(
-        not(target_os = "macos"),
-        target_arch = "x86_64",
-        target_feature = "rdseed"
-    ))]
-    {
-        ActivatedSeeder::new()
-    }
-    #[cfg(all(
-        not(target_os = "macos"),
-        not(all(target_arch = "x86_64", target_feature = "rdseed")),
-        target_family = "unix"
-    ))]
-    {
-        ActivatedSeeder::new(0)
-    }
-}
-
 pub fn main() {
     let matches = Command::new(
         "Generate a stream of random numbers, specify no flags for infinite generation",
@@ -91,7 +54,7 @@ pub fn main() {
     )
     .get_matches();
 
-    let mut seeder = new_seeder();
+    let mut seeder = GetrandomSeeder;
     let seed = seeder.seed();
     // Don't print on std out
     eprintln!("seed={seed:?}");
