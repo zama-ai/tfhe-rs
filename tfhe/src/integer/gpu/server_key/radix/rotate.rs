@@ -1,13 +1,57 @@
 use crate::core_crypto::gpu::CudaStreams;
+use crate::integer::bigint::{U1024, U2048};
 use crate::integer::gpu::ciphertext::{CudaIntegerRadixCiphertext, CudaUnsignedRadixCiphertext};
 use crate::integer::gpu::server_key::CudaDynamicKeyswitchingKey;
 use crate::integer::gpu::{
     cuda_backend_get_full_propagate_assign_size_on_gpu, cuda_backend_get_rotate_left_size_on_gpu,
     cuda_backend_get_rotate_right_size_on_gpu, cuda_backend_unchecked_rotate_left_assign,
-    cuda_backend_unchecked_rotate_right_assign, CudaServerKey,
+    cuda_backend_unchecked_rotate_right_assign, CudaServerKey, UnsignedScalarDivisor,
 };
+use crate::integer::{U256, U512};
 
 impl CudaServerKey {
+    /// A rotation by amount is a rotation by amount % num_bits, with num_bits the bit width of
+    /// ct. The barrel shifters of the backend read only the low bits of amount, and dropping the
+    /// others can change the rotation, as in the example at amount_rem_mem in
+    /// int_shift_and_rotate_buffer. The backend then computes the remainder first, by dividing
+    /// amount by num_bits.
+    ///
+    /// Returns num_bits as the divisor of that division, or None when the backend needs no
+    /// division.
+    fn rotation_amount_divisor<T: CudaIntegerRadixCiphertext>(
+        &self,
+        ct: &T,
+        amount: &CudaUnsignedRadixCiphertext,
+    ) -> Option<UnsignedScalarDivisor> {
+        let bits_per_block = self.message_modulus.0.ilog2();
+        let num_bits =
+            u64::from(bits_per_block) * ct.as_ref().d_blocks.lwe_ciphertext_count().0 as u64;
+        let amount_blocks = amount.as_ref().d_blocks.lwe_ciphertext_count().0 as u32;
+        let amount_bits = bits_per_block * amount_blocks;
+        // At most one bit set: a power of two, or the 0 of an empty radix. Otherwise the barrel
+        // shifters read ilog2(num_bits) + 1 bits of the amount, so an amount with no more bits
+        // is read whole.
+        if num_bits.count_ones() <= 1 || amount_bits <= num_bits.ilog2() + 1 {
+            return None;
+        }
+        // The divisor type has at least as many bits as the numerator, here the amount
+        let modulus = self.message_modulus;
+        Some(match amount_bits {
+            0..=64 => UnsignedScalarDivisor::new(num_bits, amount_blocks, modulus),
+            65..=128 => UnsignedScalarDivisor::new(u128::from(num_bits), amount_blocks, modulus),
+            129..=256 => UnsignedScalarDivisor::new(U256::from(num_bits), amount_blocks, modulus),
+            257..=512 => UnsignedScalarDivisor::new(U512::from(num_bits), amount_blocks, modulus),
+            513..=1024 => UnsignedScalarDivisor::new(U1024::from(num_bits), amount_blocks, modulus),
+            1025..=2048 => {
+                UnsignedScalarDivisor::new(U2048::from(num_bits), amount_blocks, modulus)
+            }
+            _ => panic!(
+                "rotations by an `amount` that encrypts more than 2048 bits are not supported, \
+                got {amount_bits} bits, consider casting the amount to a smaller radix"
+            ),
+        })
+    }
+
     pub(crate) fn unchecked_rotate_right_assign<T>(
         &self,
         ct: &mut T,
@@ -18,6 +62,7 @@ impl CudaServerKey {
     {
         let lwe_ciphertext_count = ct.as_ref().d_blocks.lwe_ciphertext_count();
         let is_signed = T::IS_SIGNED;
+        let amount_divisor = self.rotation_amount_divisor(ct, rotate);
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
@@ -44,6 +89,7 @@ impl CudaServerKey {
                 computing_ks_key.params_ffi(),
                 lwe_ciphertext_count.0 as u32,
                 is_signed,
+                amount_divisor.as_ref(),
             );
         }
     }
@@ -73,6 +119,7 @@ impl CudaServerKey {
     {
         let lwe_ciphertext_count = ct.as_ref().d_blocks.lwe_ciphertext_count();
         let is_signed = T::IS_SIGNED;
+        let amount_divisor = self.rotation_amount_divisor(ct, rotate);
         let CudaDynamicKeyswitchingKey::Standard(computing_ks_key) = &self.key_switching_key else {
             panic!("Only the standard atomic pattern is supported on GPU")
         };
@@ -99,6 +146,7 @@ impl CudaServerKey {
                 computing_ks_key.params_ffi(),
                 lwe_ciphertext_count.0 as u32,
                 is_signed,
+                amount_divisor.as_ref(),
             );
         }
     }
@@ -408,6 +456,7 @@ impl CudaServerKey {
             lwe_ciphertext_count.0 as u32,
             ct_right.as_ref().d_blocks.lwe_ciphertext_count().0 as u32,
             T::IS_SIGNED,
+            self.rotation_amount_divisor(ct_left, ct_right).as_ref(),
         );
         lhs_copy + rhs_copy + actual_full_prop_mem.max(output_size + rotate_mem)
     }
@@ -474,6 +523,7 @@ impl CudaServerKey {
             lwe_ciphertext_count.0 as u32,
             ct_right.as_ref().d_blocks.lwe_ciphertext_count().0 as u32,
             T::IS_SIGNED,
+            self.rotation_amount_divisor(ct_left, ct_right).as_ref(),
         );
         lhs_copy + rhs_copy + actual_full_prop_mem.max(output_size + rotate_mem)
     }

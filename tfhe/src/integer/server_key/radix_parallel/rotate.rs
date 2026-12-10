@@ -107,6 +107,10 @@ impl ServerKey {
             BarrelShifterOperation::LeftRotate | BarrelShifterOperation::RightRotate
         ));
 
+        if ct.blocks().is_empty() {
+            return;
+        }
+
         let bits_per_block = self.message_modulus().0.ilog2();
         let num_bits_encrypted_by_ct = ct.blocks().len() as u64 * u64::from(bits_per_block);
         let num_bits_encrypted_by_amount = amount.blocks.len() as u32 * bits_per_block;

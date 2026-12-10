@@ -853,6 +853,7 @@ unsafe extern "C" {
         carry_modulus: u32,
         shift_type: SHIFT_OR_ROTATE_TYPE,
         is_signed: bool,
+        amount_divisor_ffi: *const CudaScalarDivisorFFI,
         allocate_gpu_memory: bool,
     ) -> u64;
 }
@@ -864,6 +865,7 @@ unsafe extern "C" {
         mem_ptr: *mut i8,
         bsks: *const *mut ffi::c_void,
         ksks: *const *mut ffi::c_void,
+        amount_divisor_ffi: *const CudaScalarDivisorFFI,
     );
 }
 unsafe extern "C" {
