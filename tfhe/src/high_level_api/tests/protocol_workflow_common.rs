@@ -151,7 +151,8 @@ pub(crate) fn generate_protocol_keys(
 /// installed for one transaction at a time or for several in flight.
 #[cfg(feature = "gpu")]
 pub(crate) mod gpu {
-    use crate::{clear_gpu_thread_locals, set_server_key, CompressedServerKey, GpuIndex};
+    use crate::high_level_api::tests::gpu::GpuThreadLocalsPool;
+    use crate::{set_server_key, CompressedServerKey, GpuIndex};
 
     /// The GPU every test runs on.
     ///
@@ -185,15 +186,9 @@ pub(crate) mod gpu {
     pub(crate) fn transaction_pool(
         concurrency: usize,
         compressed_sks: &CompressedServerKey,
-    ) -> rayon::ThreadPool {
+    ) -> GpuThreadLocalsPool {
         let gpu_sks = compressed_sks.decompress_to_specific_gpu(GpuIndex::new(TEST_GPU));
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(2 * concurrency)
-            // Dropping a pool whose threads hold GPU thread locals needs this, rayon does not wait
-            // for thread destruction and the CUDA driver is sensitive to the ordering.
-            .exit_handler(|_| clear_gpu_thread_locals())
-            .build()
-            .unwrap();
+        let pool = GpuThreadLocalsPool::new(2 * concurrency);
         pool.broadcast(|_| set_server_key(gpu_sks.clone()));
         pool
     }

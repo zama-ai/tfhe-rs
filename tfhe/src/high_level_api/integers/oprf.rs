@@ -1572,19 +1572,16 @@ mod test {
     mod gpu {
         use super::*;
         use crate::core_crypto::gpu::get_number_of_gpus;
+        use crate::high_level_api::tests::gpu::GpuThreadLocalsPool;
         use crate::prelude::check_valid_cuda_malloc_assert_oom;
         #[cfg(feature = "gpu-experimental-pbs")]
         use crate::shortint::parameters::PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
         use crate::shortint::parameters::{
             AtomicPatternParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
         };
-        use crate::{
-            clear_gpu_thread_locals, ClientKey, CompressedServerKey, FheInt128, FheUint32,
-            FheUint64, GpuIndex,
-        };
+        use crate::{ClientKey, CompressedServerKey, FheInt128, FheUint32, FheUint64, GpuIndex};
         use rayon::iter::IndexedParallelIterator;
         use rayon::prelude::{IntoParallelRefIterator, ParallelSlice};
-        use rayon::ThreadPoolBuilder;
 
         #[test]
         fn test_oprf_bounded_zero() {
@@ -1805,11 +1802,7 @@ mod test {
                         .collect::<Vec<_>>();
 
                     let idx: Vec<usize> = (0..sample_count).collect();
-                    let pool = ThreadPoolBuilder::new()
-                        .num_threads(8 * num_gpus)
-                        .exit_handler(|_| clear_gpu_thread_locals())
-                        .build()
-                        .unwrap();
+                    let pool = GpuThreadLocalsPool::new(8 * num_gpus);
                     let real_values: Vec<u64> = pool.install(|| {
                         idx.par_chunks(sample_count / num_gpus)
                             .enumerate()
