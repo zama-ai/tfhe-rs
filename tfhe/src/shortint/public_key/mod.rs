@@ -2,4 +2,6 @@
 
 pub mod compact;
 
-pub use compact::{CompactPrivateKey, CompactPublicKey, CompressedCompactPublicKey};
+pub use compact::{
+    CompactPrivateKey, CompactPublicKey, CompressedCompactPublicKey, SeededEncryptionMode,
+};
