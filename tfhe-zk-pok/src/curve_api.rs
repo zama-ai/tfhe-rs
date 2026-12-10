@@ -360,6 +360,11 @@ impl CurveGroupOps<bls12_446::Zp> for bls12_446::G1 {
 
     #[track_caller]
     fn multi_mul_scalar(bases: &[Self::Affine], scalars: &[bls12_446::Zp]) -> Self {
+        #[cfg(feature = "fuzz-stubs")]
+        {
+            let _ = (bases, scalars);
+            return Self::ZERO;
+        }
         // wnaf overhead seems to not be worth it outside of wasm
         #[cfg(all(target_family = "wasm", feature = "cross-origin-wasm"))]
         if wasm_par_mq::is_pool_initialized() {
@@ -413,6 +418,11 @@ impl CurveGroupOps<bls12_446::Zp> for bls12_446::G2 {
 
     #[track_caller]
     fn multi_mul_scalar(bases: &[Self::Affine], scalars: &[bls12_446::Zp]) -> Self {
+        #[cfg(feature = "fuzz-stubs")]
+        {
+            let _ = (bases, scalars);
+            return Self::ZERO;
+        }
         #[cfg(all(target_family = "wasm", feature = "cross-origin-wasm"))]
         if wasm_par_mq::is_pool_initialized() {
             return msm::cross_origin::msm_wnaf_g2_446_cross_origin(bases, scalars);

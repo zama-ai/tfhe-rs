@@ -14,8 +14,8 @@
 # Usage (GPU):
 #   ./run.sh --gpu                              # auto-detect GPUs, 24h, both harnesses
 #   ./run.sh --gpu --duration-seconds 3600      # 1-hour GPU run
-#   ./run.sh --gpu --compute-secondary 5        # force secondary count (overrides 2*NUM_GPUS-1)
-#   ./run.sh --gpu --cuda-verify-secondary 2    # scale cuda_verify beyond default
+#   ./run.sh --gpu --compute-secondary 5        # force compute secondary count
+#   ./run.sh --gpu --verify-secondary 2         # force verify secondary count
 #   ./run.sh --gpu --harness compute            # fuzz only cuda_compute
 #   ./run.sh --gpu --harness verify             # fuzz only cuda_verify
 #
@@ -59,7 +59,6 @@ VERIFY_SECONDARY=""
 COMPUTE_SECONDARY=""
 
 # ── GPU-specific defaults ────────────────────────────────────────────────────
-CUDA_VERIFY_SECONDARY=""  # empty → defaults to 2*NUM_GPUS-1 in GPU mode (mirrors compute)
 GPU_HARNESS_SELECT=""     # empty → defaults to "compute,verify" in GPU mode
 
 # ── Parse arguments ────────────────────────────────────────────────────────
@@ -75,16 +74,14 @@ usage() {
     echo "  --verify-weight N        Weight for verify secondaries (default: 3)"
     echo "  --compute-weight N       Weight for compute secondaries (default: 8)"
     echo "  --deser-secondary N      Force deser secondaries count (overrides derivation)"
-    echo "  --verify-secondary N     Force verify secondaries count (overrides derivation)"
     echo ""
-    echo "Sizing options (both modes):"
-    echo "  --compute-secondary N    Force compute/cuda_compute secondaries count"
-    echo "                           CPU default: derived from weights; GPU default: 2*NUM_GPUS-1"
+    echo "Sizing options:"
+    echo "  --verify-secondary N     Force verify secondaries count"
+    echo "  --compute-secondary N    Force compute secondaries count"
     echo ""
     echo "GPU-only sizing options:"
-    echo "  --cuda-verify-secondary N  Force cuda_verify secondaries count (GPU default: 2*NUM_GPUS-1)"
-    echo "  --harness LIST             Comma-separated GPU harness selection: compute, verify"
-    echo "                             (default: compute,verify; use to run only one)"
+    echo "  --harness LIST           Comma-separated harness selection: compute, verify"
+    echo "                           (default: compute,verify; use to run only one)"
     echo ""
     echo "Other options:"
     echo "  --corpus-dir DIR         Initial corpus directory (default: $SCRIPT_DIR/corpus)"
@@ -109,8 +106,7 @@ while [[ $# -gt 0 ]]; do
         --deser-secondary)   DESER_SECONDARY="$2"; shift 2 ;;
         --verify-secondary)  VERIFY_SECONDARY="$2"; shift 2 ;;
         --compute-secondary) COMPUTE_SECONDARY="$2"; shift 2 ;;
-        --cuda-verify-secondary) CUDA_VERIFY_SECONDARY="$2"; shift 2 ;;
-        --harness)               GPU_HARNESS_SELECT="$2"; shift 2 ;;
+        --harness)           GPU_HARNESS_SELECT="$2"; shift 2 ;;
         -h|--help)           usage; exit 0 ;;
         *)                   echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
@@ -136,13 +132,13 @@ if [[ "$GPU_MODE" == 1 ]]; then
         exit 1
     fi
     COMPUTE_SECONDARY="${COMPUTE_SECONDARY:-$(( 2 * NUM_GPUS - 1 ))}"
-    CUDA_VERIFY_SECONDARY="${CUDA_VERIFY_SECONDARY:-$(( 2 * NUM_GPUS - 1 ))}"
+    VERIFY_SECONDARY="${VERIFY_SECONDARY:-$(( 2 * NUM_GPUS - 1 ))}"
     GPU_HARNESS_SELECT="${GPU_HARNESS_SELECT:-compute,verify}"
     IFS=',' read -ra _selected <<< "$GPU_HARNESS_SELECT"
     for sel in "${_selected[@]}"; do
         case "$sel" in
             compute) HARNESS_NAMES+=(cuda_compute); HARNESS_SECONDARY+=("$COMPUTE_SECONDARY") ;;
-            verify)  HARNESS_NAMES+=(cuda_verify); HARNESS_SECONDARY+=("$CUDA_VERIFY_SECONDARY") ;;
+            verify)  HARNESS_NAMES+=(cuda_verify); HARNESS_SECONDARY+=("$VERIFY_SECONDARY") ;;
             *) echo "ERROR: --harness unknown value '$sel' (valid: compute, verify)" >&2; exit 1 ;;
         esac
     done

@@ -1587,6 +1587,7 @@ version = "0.1.0"
 dependencies = [
  "fuzz-utils",
  "tfhe",
+ "tfhe-zk-pok",
 ]
 
 [[package]]

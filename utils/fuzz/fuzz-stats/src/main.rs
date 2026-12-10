@@ -8,14 +8,13 @@ use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
-use fuzz_utils::{ExecEndCause, FUZZ_DOMAIN_SEPARATOR, FuzzContext, INPUT_MAX_SIZE, use_list};
+use fuzz_utils::{ExecEndCause, FuzzContext, INPUT_MAX_SIZE, handle_verify_input, use_list};
 #[cfg(feature = "gpu")]
-use fuzz_utils::{GpuFuzzContext, use_list_gpu};
+use fuzz_utils::{GpuFuzzContext, rerand_and_expand_without_verification, use_list_gpu};
 use rayon::prelude::*;
 use serde::Serialize;
 use tfhe::ProvenCompactCiphertextList;
 use tfhe::safe_serialization::safe_deserialize_conformant;
-use tfhe::zk::ZkVerificationOutcome;
 
 /// Histogram of outcomes over a set of inputs.
 ///
@@ -93,23 +92,27 @@ fn classify(input: &[u8], ctx: &FuzzContext) -> Histogram {
         ..Default::default()
     };
 
+    // Verify branch: delegate to the exact pipeline harness-verify runs so stats match the harness.
+    let verify_outcome = handle_verify_input(input, &ctx.conformance_params, &ctx.crs, &ctx.pubkey);
+    match verify_outcome {
+        ExecEndCause::SafeDeserializationFailed => {
+            hist.safe_deserialization_failed = 1;
+            return hist;
+        }
+        ExecEndCause::ZkVerificationFailed => hist.zk_verification_failed = 1,
+        _ => {}
+    }
+    let verify_ok = matches!(verify_outcome, ExecEndCause::ExecSuccess);
+
+    // Compute branch: re-deserialize since handle_verify_input doesn't hand the list back.
+    // `safe_deserialize_conformant` would have failed above, so it succeeds here.
     let Ok(ct_list) = safe_deserialize_conformant::<ProvenCompactCiphertextList>(
         input,
         INPUT_MAX_SIZE,
         &ctx.conformance_params,
     ) else {
-        hist.safe_deserialization_failed = 1;
         return hist;
     };
-
-    // Deserialization passed. The verify and compute branches are independent.
-    let verify_ok = matches!(
-        ct_list.verify(&ctx.crs, &ctx.pubkey, FUZZ_DOMAIN_SEPARATOR),
-        ZkVerificationOutcome::Valid
-    );
-    if !verify_ok {
-        hist.zk_verification_failed = 1;
-    }
 
     let compute_result = match ct_list.expand_without_verification() {
         Ok(exp) => use_list(&exp),
@@ -220,14 +223,10 @@ fn print_json(hist: &Histogram, dir: &Path) {
     println!("{}", serde_json::to_string(&report).unwrap());
 }
 
-/// GPU campaign classify: deserialize, then run verify and expand+compute independently.
-///
-/// Runs the full pipeline on GPU with a `CudaServerKey` installed and `tfhe/gpu-zk`
-/// enabled: deserialize deserializes against the GPU conformance params, verify dispatches
-/// through `tfhe-zk-pok/gpu`, and expand/compute go through the CUDA integer backend.
-/// This matches the code paths the live `harness-cuda-{compute,zk}` binaries execute, so a
-/// GPU-only crash (CUDA fault, g2_msm_gpu bug, device-side OOB) that AFL left in the queue
-/// is surfaced here instead of being silently classified as a clean outcome.
+/// To classify crash input files that were stored by the harness on disk, they are re-run with
+/// the same pipeline of TFHE-rs operations as the harness. This is done only on a minimized set
+/// of input files, removing duplicates based on coverage attained by each input file. The error
+/// codes encountered by re-running are reported.
 #[cfg(feature = "gpu")]
 fn classify_gpu(input: &[u8], ctx: &GpuFuzzContext) -> Histogram {
     let mut hist = Histogram {
@@ -235,27 +234,35 @@ fn classify_gpu(input: &[u8], ctx: &GpuFuzzContext) -> Histogram {
         ..Default::default()
     };
 
+    // Verify branch: delegate to harness-cuda-verify's exact pipeline (deser + move_to_device +
+    // verify) so the stats histogram reflects what the harness actually saw.
+    let verify_outcome =
+        handle_verify_input(input, &ctx.conformance_params, &ctx.crs, &ctx.public_key);
+    match verify_outcome {
+        ExecEndCause::SafeDeserializationFailed => {
+            hist.safe_deserialization_failed = 1;
+            return hist;
+        }
+        ExecEndCause::ZkVerificationFailed => hist.zk_verification_failed = 1,
+        _ => {}
+    }
+    let verify_ok = matches!(verify_outcome, ExecEndCause::ExecSuccess);
+
+    // Compute branch: mirror harness-cuda-compute (no move_to_device; rerand+expand picks placement
+    // from the server key context). Re-deserialize since handle_verify_input consumed its ct_list.
     let Ok(ct_list) = safe_deserialize_conformant::<ProvenCompactCiphertextList>(
         input,
         INPUT_MAX_SIZE,
         &ctx.conformance_params,
     ) else {
-        hist.safe_deserialization_failed = 1;
         return hist;
     };
 
-    let verify_ok = matches!(
-        ct_list.verify(&ctx.crs, &ctx.public_key, FUZZ_DOMAIN_SEPARATOR),
-        ZkVerificationOutcome::Valid
-    );
-    if !verify_ok {
-        hist.zk_verification_failed = 1;
-    }
-
-    let compute_result = match ct_list.expand_without_verification() {
-        Ok(exp) => use_list_gpu(&exp),
-        Err(_) => ExecEndCause::ExpandFailed,
-    };
+    let compute_result =
+        match rerand_and_expand_without_verification(&ct_list, &ctx.public_key, input) {
+            Ok(exp) => use_list_gpu(&exp),
+            Err(cause) => cause,
+        };
     match compute_result {
         ExecEndCause::ExpandFailed => hist.expand_failed = 1,
         ExecEndCause::ExpanderGetFailed => hist.expander_get_failed = 1,
@@ -297,13 +304,6 @@ struct Args {
 }
 
 fn main() {
-    // ProvenCompactCiphertextList::verify (PKE v2) blows the default 2 MiB Rayon worker
-    // stack. Raise it before any rayon::* call, including the set_server_key broadcast.
-    rayon::ThreadPoolBuilder::new()
-        .stack_size(16 * 1024 * 1024)
-        .build_global()
-        .unwrap();
-
     let args = Args::parse();
     let dir = args.corpus_dir;
 

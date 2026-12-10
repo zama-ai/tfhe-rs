@@ -36,6 +36,10 @@ wasm-par-mq = { version = "0.1.1", path = "../utils/wasm-par-mq", features = [
 [features]
 cross-origin-wasm = ["dep:wasm-par-mq"]
 gpu = ["dep:zk-cuda-backend", "dep:tfhe-cuda-common"]
+# UNSAFE: replaces BLS12-446 multi_mul_scalar with ZERO. For fuzz-harness
+# benchmarking only. With this enabled, every ZK proof verifies as invalid.
+# Do NOT enable for release builds or any correctness-sensitive workload.
+fuzz-stubs = []
 
 [dev-dependencies]
 serde_json = { workspace = true }

@@ -46,7 +46,11 @@ fn main() {
         .push(u1024_val)
         .push(u2048_val);
 
-    let crs = CompactPkeCrs::from_config(config, 32).unwrap();
+    // FUZZ: max_bit_size=4 shrinks the CRS (k=1, smallest D, smallest d+k MSMs). Trade-off:
+    // build_with_proof_packed will split the ciphertext list into many more sub-proofs
+    // (k=1 → ~one sub-proof per shortint), and verify runs par_iter over all of them. If
+    // the corpus below contains many ciphertexts this undoes the per-sub-proof savings.
+    let crs = CompactPkeCrs::from_config(config, 4).unwrap();
 
     let compact_list = compact_builder
         .build_with_proof_packed(&crs, FUZZ_DOMAIN_SEPARATOR, ZkComputeLoad::Verify)

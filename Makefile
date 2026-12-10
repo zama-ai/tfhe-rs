@@ -779,7 +779,7 @@ fuzz_run: install_cargo_afl check_fuzz_system_config
 
 .PHONY: fuzz_postcampaign # Postprocess a finished campaign: save crashes, minimize corpus, write summary.md
 fuzz_postcampaign: install_cargo_afl
-	cd utils/fuzz && ./postcampaign.sh
+	cd utils/fuzz && RUST_MIN_STACK=8388608 ./postcampaign.sh
 
 .PHONY: fuzz_clean # Remove all artifacts produced by a campaign (keeps corpus/ and aux_data/)
 fuzz_clean:
@@ -791,7 +791,7 @@ fuzz_clean_all: fuzz_clean
 
 .PHONY: fuzz_gpu_postcampaign # Postprocess a finished GPU campaign: save crashes, minimize corpus, write summary.md
 fuzz_gpu_postcampaign: install_cargo_afl
-	cd utils/fuzz && ./postcampaign.sh --gpu
+	cd utils/fuzz && RUST_MIN_STACK=8388608 ./postcampaign.sh --gpu
 
 .PHONY: fuzz_gpu_precampaign # Build GPU AFL harness and seed GPU corpus (corpus gen runs on CPU)
 fuzz_gpu_precampaign: install_cargo_afl

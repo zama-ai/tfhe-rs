@@ -14,6 +14,9 @@ gpu = ["tfhe/gpu-zk", "fuzz-utils/gpu"]
 
 [dependencies]
 tfhe = { path = "../../../tfhe", features = ["zk-pok", "integer"] }
+# Direct dep so we can enable tfhe-zk-pok's `fuzz-stubs` feature on this build only.
+# Any ZK verify in this harness returns Invalid — intentional for benchmarking.
+tfhe-zk-pok = { path = "../../../tfhe-zk-pok", features = ["fuzz-stubs"] }
 fuzz-utils = { path = "../fuzz-utils" }
 
 [lints.rust]

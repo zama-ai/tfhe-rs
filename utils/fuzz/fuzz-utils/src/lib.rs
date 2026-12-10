@@ -8,8 +8,8 @@ use tfhe::{ClientKey, CompressedServerKey, CudaServerKey};
 
 use tfhe::core_crypto::commons::parameters::*;
 use tfhe::integer::ciphertext::IntegerProvenCompactCiphertextListConformanceParams;
-use tfhe::prelude::{CiphertextList, ReRandomize, Tagged};
-use tfhe::safe_serialization::safe_deserialize;
+use tfhe::prelude::{CiphertextList, Tagged};
+use tfhe::safe_serialization::{safe_deserialize, safe_deserialize_conformant};
 use tfhe::shortint::parameters::list_compression::ClassicCompressionParameters;
 use tfhe::shortint::parameters::*;
 use tfhe::shortint::{CarryModulus, MessageModulus};
@@ -401,42 +401,6 @@ impl FhevmCt {
         })
     }
 
-    fn add_to_re_randomization_context(&self, context: &mut ReRandomizationContext) {
-        match self {
-            Self::Bool(x) => context.add_ciphertext(x),
-            Self::U8(x) => context.add_ciphertext(x),
-            Self::U16(x) => context.add_ciphertext(x),
-            Self::U32(x) => context.add_ciphertext(x),
-            Self::U64(x) => context.add_ciphertext(x),
-            Self::U128(x) => context.add_ciphertext(x),
-            Self::U160(x) => context.add_ciphertext(x),
-            Self::U256(x) => context.add_ciphertext(x),
-            Self::U512(x) => context.add_ciphertext(x),
-            Self::U1024(x) => context.add_ciphertext(x),
-            Self::U2048(x) => context.add_ciphertext(x),
-        }
-    }
-
-    fn re_randomise(
-        &mut self,
-        cpk: &CompactPublicKey,
-        seed: tfhe::integer::ciphertext::ReRandomizationSeed,
-    ) -> tfhe::Result<()> {
-        match self {
-            Self::Bool(x) => x.re_randomize(cpk, seed),
-            Self::U8(x) => x.re_randomize(cpk, seed),
-            Self::U16(x) => x.re_randomize(cpk, seed),
-            Self::U32(x) => x.re_randomize(cpk, seed),
-            Self::U64(x) => x.re_randomize(cpk, seed),
-            Self::U128(x) => x.re_randomize(cpk, seed),
-            Self::U160(x) => x.re_randomize(cpk, seed),
-            Self::U256(x) => x.re_randomize(cpk, seed),
-            Self::U512(x) => x.re_randomize(cpk, seed),
-            Self::U1024(x) => x.re_randomize(cpk, seed),
-            Self::U2048(x) => x.re_randomize(cpk, seed),
-        }
-    }
-
     /// Widths >64 bits (U128, U256) perform a single addition instead of add+mul+sub.
     /// See `compute_integer_add_only` for the rationale.
     fn compute_and_push_gpu(self, builder: &mut CompressedCiphertextListBuilder) {
@@ -491,99 +455,54 @@ pub fn use_list_gpu(exp: &CompactCiphertextListExpander) -> ExecEndCause {
     ExecEndCause::ExecSuccess
 }
 
-/// GPU variant that re-randomizes every ciphertext against `public_key` before computing on it.
+/// Shared verify pipeline for both the CPU and GPU verify harnesses.
 ///
-/// Mirrors [`use_list_gpu`] but inserts a re-randomization pass after decompression. The
-/// seed generator is driven by `input_seed` through the function-description slot of the
-/// [`ReRandomizationContext`], which makes AFL replays deterministic: identical input bytes
-/// produce identical post-rerand ciphertexts.
-pub fn use_list_gpu_rerand(
-    exp: &CompactCiphertextListExpander,
+/// Deserialize + conformance, move the list to the current server key's device (no-op on CPU,
+/// host→device copy on GPU), then run `verify`. No rerand, no expand — those live in the
+/// compute harnesses.
+pub fn handle_verify_input(
+    input: &[u8],
+    conformance_params: &IntegerProvenCompactCiphertextListConformanceParams,
+    crs: &CompactPkeCrs,
     public_key: &CompactPublicKey,
-    input_seed: &[u8],
 ) -> ExecEndCause {
-    let mut cts = Vec::with_capacity(exp.len());
-    for i in 0..exp.len() {
-        let Some(kind) = exp.get_kind_of(i) else {
-            return ExecEndCause::ExpanderGetFailed;
-        };
-        match FhevmCt::extract(exp, i, kind) {
-            Ok(ct) => cts.push(ct),
-            Err(cause) => return cause,
-        }
-    }
+    let Ok(mut ct_list) = safe_deserialize_conformant::<ProvenCompactCiphertextList>(
+        input,
+        INPUT_MAX_SIZE,
+        conformance_params,
+    ) else {
+        return ExecEndCause::SafeDeserializationFailed;
+    };
 
-    let mut re_rand_context = ReRandomizationContext::new(*b"FUZZ_Rrd", [input_seed], *b"FUZZ_Enc");
-    for ct in &cts {
-        ct.add_to_re_randomization_context(&mut re_rand_context);
-    }
-    let mut seed_gen = re_rand_context.finalize();
+    ct_list.move_to_current_device().unwrap();
 
-    for ct in &mut cts {
-        let seed = match seed_gen.next_seed() {
-            Ok(seed) => seed,
-            Err(_) => return ExecEndCause::ReRandomizationFailed,
-        };
-        if ct.re_randomise(public_key, seed).is_err() {
-            return ExecEndCause::ReRandomizationFailed;
-        }
-    }
-
-    let mut builder = CompressedCiphertextListBuilder::new();
-    for ct in cts {
-        ct.compute_and_push_gpu(&mut builder);
-    }
-
-    if builder.build().is_err() {
-        return ExecEndCause::CompressionFailed;
+    if ct_list
+        .verify(crs, public_key, FUZZ_DOMAIN_SEPARATOR)
+        .is_invalid()
+    {
+        return ExecEndCause::ZkVerificationFailed;
     }
 
     ExecEndCause::ExecSuccess
 }
 
-/// Re-randomize and expand a verified [`ProvenCompactCiphertextList`] following the fhevm
-/// host-executor `rerand_and_expand_verified_list` pattern:
-///   1. Seed a [`ReRandomizationContext`] with the input blob and the compact list, then draw a
-///      single seed (the compact list is bound to the seed, so re-randomization is reproducible yet
-///      tied to this specific list).
-///   2. Call [`ProvenCompactCiphertextList::re_randomize_and_expand_without_verification`], which
-///      dispatches CPU vs GPU based on the installed server key. The verify step must have
-///      succeeded upstream; we deliberately skip re-running the ZK proof here.
-///   3. Walk the resulting [`CompactCiphertextListExpander`] and extract each element as a
-///      [`FhevmCt`], applying the fhevm host-executor type filter (unsupported kinds surface as
-///      [`ExecEndCause::UnsupportedType`]).
-///
-/// No arithmetic, no compression: this stops where the fhevm host-executor stops, so the
-/// harness exercises deserialize → verify → rerand → expand → extract without the
-/// compute pipeline.
-pub fn rerand_and_expand_verified_list(
+/// Rerand + expand the compact list, seeding [`ReRandomizationContext`] from the fuzzer input
+/// bytes bound to `ct_list` so AFL replays stay deterministic. Dispatches CPU vs GPU based on
+/// the installed server key.
+pub fn rerand_and_expand_without_verification(
     ct_list: &ProvenCompactCiphertextList,
     public_key: &CompactPublicKey,
-    input_blob: &[u8],
-) -> ExecEndCause {
-    let mut re_rand_context = ReRandomizationContext::new(*b"FUZZ_Rrd", [input_blob], *b"FUZZ_Enc");
+    input_seed: &[u8],
+) -> Result<CompactCiphertextListExpander, ExecEndCause> {
+    let mut re_rand_context = ReRandomizationContext::new(*b"FUZZ_Rrd", [input_seed], *b"FUZZ_Enc");
     re_rand_context.add_ciphertext(ct_list);
     let mut seed_gen = re_rand_context.finalize();
-    let seed = match seed_gen.next_seed() {
-        Ok(s) => s,
-        Err(_) => return ExecEndCause::ReRandomizationFailed,
-    };
-
-    let expanded = match ct_list.re_randomize_and_expand_without_verification(public_key, seed) {
-        Ok(e) => e,
-        Err(_) => return ExecEndCause::ReRandomizationFailed,
-    };
-
-    for i in 0..expanded.len() {
-        let Some(kind) = expanded.get_kind_of(i) else {
-            return ExecEndCause::ExpanderGetFailed;
-        };
-        if let Err(cause) = FhevmCt::extract(&expanded, i, kind) {
-            return cause;
-        }
-    }
-
-    ExecEndCause::ExecSuccess
+    let seed = seed_gen
+        .next_seed()
+        .map_err(|_| ExecEndCause::ReRandomizationFailed)?;
+    ct_list
+        .re_randomize_and_expand_without_verification(public_key, seed)
+        .map_err(|_| ExecEndCause::ReRandomizationFailed)
 }
 
 /// The reason why the execution of a sample ended (without crash)
