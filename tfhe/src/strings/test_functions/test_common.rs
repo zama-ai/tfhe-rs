@@ -1,12 +1,9 @@
 use crate::integer::keycache::KEY_CACHE;
-use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
-use crate::integer::server_key::radix_parallel::tests_unsigned::{CpuFunctionExecutor, NotTuple};
-use crate::integer::{BooleanBlock, RadixClientKey, ServerKey as IntegerServerKey};
+use crate::integer::{BooleanBlock, ServerKey as IntegerServerKey};
 use crate::shortint::parameters::{TestParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128};
 use crate::strings::ciphertext::{ClearString, FheString, GenericPattern, GenericPatternRef};
 use crate::strings::client_key::ClientKey;
 use crate::strings::server_key::{FheStringIsEmpty, FheStringLen, ServerKey};
-use std::sync::Arc;
 
 #[test]
 fn test_encrypt_decrypt_parameterized() {
@@ -37,30 +34,13 @@ fn is_empty_test_parameterized() {
     is_empty_test(PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128);
 }
 
-impl NotTuple for &FheString {}
-
 #[allow(clippy::needless_pass_by_value)]
 fn is_empty_test<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = CpuFunctionExecutor::new(&|sk: &IntegerServerKey, str: &FheString| {
-        let sk = ServerKey::new(sk);
-        sk.is_empty(str)
-    });
-    is_empty_test_impl(param, executor);
-}
-
-pub(crate) fn is_empty_test_impl<P, T>(param: P, mut is_empty_executor: T)
-where
-    P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<&'a FheString, FheStringIsEmpty>,
-{
     let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks2 = RadixClientKey::from((cks.clone(), 0));
-
-    is_empty_executor.setup(&cks2, sks);
+    let sk = ServerKey::new(&sks);
 
     let cks = ClientKey::new(cks);
 
@@ -71,7 +51,7 @@ where
 
             let enc_str = FheString::new_trivial(&cks, str, Some(pad));
 
-            let result = is_empty_executor.execute(&enc_str);
+            let result = sk.is_empty(&enc_str);
 
             match result {
                 FheStringIsEmpty::NoPadding(result) => assert_eq!(result, expected_result),
@@ -90,7 +70,7 @@ where
 
             let enc_str = FheString::new(&cks, str, Some(pad));
 
-            let result = is_empty_executor.execute(&enc_str);
+            let result = sk.is_empty(&enc_str);
 
             match result {
                 FheStringIsEmpty::NoPadding(result) => assert_eq!(result, expected_result),
@@ -112,23 +92,8 @@ fn len_test<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor = CpuFunctionExecutor::new(&|sk: &IntegerServerKey, str: &FheString| {
-        let sk = ServerKey::new(sk);
-        sk.len(str)
-    });
-    len_test_impl(param, executor);
-}
-
-pub(crate) fn len_test_impl<P, T>(param: P, mut len_executor: T)
-where
-    P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<&'a FheString, FheStringLen>,
-{
     let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks2 = RadixClientKey::from((cks.clone(), 0));
-
-    len_executor.setup(&cks2, sks);
+    let sk = ServerKey::new(&sks);
 
     let cks = ClientKey::new(cks);
 
@@ -139,7 +104,7 @@ where
 
             let enc_str = FheString::new_trivial(&cks, str, Some(pad));
 
-            let result = len_executor.execute(&enc_str);
+            let result = sk.len(&enc_str);
 
             match result {
                 FheStringLen::NoPadding(result) => {
@@ -163,7 +128,7 @@ where
 
             let enc_str = FheString::new(&cks, str, Some(pad));
 
-            let result = len_executor.execute(&enc_str);
+            let result = sk.len(&enc_str);
 
             match result {
                 FheStringLen::NoPadding(result) => {
@@ -212,29 +177,23 @@ where
     let param = param.into();
 
     for (clear_op, encrypted_op) in ops {
-        let encrypted_op_wrapper =
-            |sk: &IntegerServerKey, str: &FheString, pat: GenericPatternRef<'_>| {
-                let sk = ServerKey::new(sk);
-                encrypted_op(&sk, str, pat)
-            };
-        let executor = CpuFunctionExecutor::new(&encrypted_op_wrapper);
-        strip_test_impl(param, executor, clear_op);
+        strip_test_impl(param, encrypted_op, clear_op);
     }
 }
 
-pub(crate) fn strip_test_impl<P, T>(
+fn strip_test_impl<P>(
     param: P,
-    mut strip_executor: T,
+    strip_op: impl Fn(
+        &ServerKey<&IntegerServerKey>,
+        &FheString,
+        GenericPatternRef<'_>,
+    ) -> (FheString, BooleanBlock),
     clear_function: for<'a> fn(&'a str, &'a str) -> Option<&'a str>,
 ) where
     P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<(&'a FheString, GenericPatternRef<'a>), (FheString, BooleanBlock)>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks2 = RadixClientKey::from((cks.clone(), 0));
-
-    strip_executor.setup(&cks2, sks);
+    let sk = ServerKey::new(&sks);
 
     let cks = ClientKey::new(cks);
 
@@ -258,7 +217,7 @@ pub(crate) fn strip_test_impl<P, T>(
                     let clear_rhs = GenericPattern::Clear(ClearString::new(pat.to_string()));
 
                     for rhs in [enc_rhs, clear_rhs] {
-                        let result = strip_executor.execute((&enc_lhs, rhs.as_ref()));
+                        let result = strip_op(&sk, &enc_lhs, rhs.as_ref());
 
                         assert_result(expected_result, result);
                     }
@@ -280,7 +239,7 @@ pub(crate) fn strip_test_impl<P, T>(
             let clear_rhs = GenericPattern::Clear(ClearString::new(rhs.to_string()));
 
             for rhs in [enc_rhs, clear_rhs] {
-                let result = strip_executor.execute((&enc_lhs, rhs.as_ref()));
+                let result = strip_op(&sk, &enc_lhs, rhs.as_ref());
 
                 assert_result(expected_result, result);
             }
@@ -316,27 +275,19 @@ where
     let param = param.into();
 
     for (clear_op, encrypted_op) in ops {
-        let encrypted_op_wrapper =
-            |sk: &IntegerServerKey, lhs: &FheString, rhs: GenericPatternRef<'_>| {
-                let sk = ServerKey::new(sk);
-                encrypted_op(&sk, lhs, rhs)
-            };
-        let executor = CpuFunctionExecutor::new(&encrypted_op_wrapper);
-        comp_test_impl(param, executor, clear_op);
+        comp_test_impl(param, encrypted_op, clear_op);
     }
 }
 
-pub(crate) fn comp_test_impl<P, T>(
+fn comp_test_impl<P>(
     param: P,
-    mut comp_executor: T,
+    comp_op: impl Fn(&ServerKey<&IntegerServerKey>, &FheString, GenericPatternRef<'_>) -> BooleanBlock,
     clear_function: fn(&str, &str) -> bool,
 ) where
     P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<(&'a FheString, GenericPatternRef<'a>), BooleanBlock>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks2 = RadixClientKey::from((cks.clone(), 0));
+    let sk = ServerKey::new(&sks);
 
     let cks = ClientKey::new(cks);
 
@@ -345,8 +296,6 @@ pub(crate) fn comp_test_impl<P, T>(
 
         assert_eq!(dec_result, expected_result);
     };
-
-    comp_executor.setup(&cks2, sks);
 
     // trivial
     for str_pad in 0..2 {
@@ -361,7 +310,7 @@ pub(crate) fn comp_test_impl<P, T>(
                     let clear_rhs = GenericPattern::Clear(ClearString::new(rhs.to_string()));
 
                     for rhs in [enc_rhs, clear_rhs] {
-                        let result = comp_executor.execute((&enc_lhs, rhs.as_ref()));
+                        let result = comp_op(&sk, &enc_lhs, rhs.as_ref());
 
                         assert_result(expected_result, result);
                     }
@@ -383,7 +332,7 @@ pub(crate) fn comp_test_impl<P, T>(
             let clear_rhs = GenericPattern::Clear(ClearString::new(rhs.to_string()));
 
             for rhs in [enc_rhs, clear_rhs] {
-                let result = comp_executor.execute((&enc_lhs, rhs.as_ref()));
+                let result = comp_op(&sk, &enc_lhs, rhs.as_ref());
 
                 assert_result(expected_result, result);
             }

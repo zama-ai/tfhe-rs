@@ -1,13 +1,10 @@
 use crate::integer::keycache::KEY_CACHE;
-use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
-use crate::integer::server_key::radix_parallel::tests_unsigned::CpuFunctionExecutor;
-use crate::integer::{RadixClientKey, ServerKey as IntegerServerKey};
+use crate::integer::ServerKey as IntegerServerKey;
 use crate::shortint::parameters::{TestParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128};
 use crate::strings::ciphertext::FheString;
 use crate::strings::client_key::ClientKey;
 use crate::strings::server_key::{split_ascii_whitespace, FheStringIterator, ServerKey};
 use std::iter::once;
-use std::sync::Arc;
 
 const WHITESPACES: [&str; 5] = [" ", "\n", "\t", "\r", "\u{000C}"];
 
@@ -24,52 +21,29 @@ where
     #[allow(clippy::type_complexity)]
     let ops: [(
         for<'a> fn(&'a str) -> &'a str,
-        fn(&IntegerServerKey, &FheString) -> FheString,
+        fn(&ServerKey<&IntegerServerKey>, &FheString) -> FheString,
     ); 3] = [
-        (
-            |lhs| lhs.trim(),
-            |sk: &IntegerServerKey, str: &FheString| {
-                let sk = ServerKey::new(sk);
-                sk.trim(str)
-            },
-        ),
-        (
-            |lhs| lhs.trim_start(),
-            |sk: &IntegerServerKey, str: &FheString| {
-                let sk = ServerKey::new(sk);
-                sk.trim_start(str)
-            },
-        ),
-        (
-            |lhs| lhs.trim_end(),
-            |sk: &IntegerServerKey, str: &FheString| {
-                let sk = ServerKey::new(sk);
-                sk.trim_end(str)
-            },
-        ),
+        (|lhs| lhs.trim(), |sk, str| sk.trim(str)),
+        (|lhs| lhs.trim_start(), |sk, str| sk.trim_start(str)),
+        (|lhs| lhs.trim_end(), |sk, str| sk.trim_end(str)),
     ];
 
     let param = param.into();
 
     for (clear_op, encrypted_op) in ops {
-        let executor = CpuFunctionExecutor::new(&encrypted_op);
-        trim_test_impl(param, executor, clear_op);
+        trim_test_impl(param, encrypted_op, clear_op);
     }
 }
 
-pub(crate) fn trim_test_impl<P, T>(
+fn trim_test_impl<P>(
     param: P,
-    mut trim_executor: T,
+    trim_op: impl Fn(&ServerKey<&IntegerServerKey>, &FheString) -> FheString,
     clear_function: for<'a> fn(&'a str) -> &'a str,
 ) where
     P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<&'a FheString, FheString>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks2 = RadixClientKey::from((cks.clone(), 0));
-
-    trim_executor.setup(&cks2, sks);
+    let sk = ServerKey::new(&sks);
 
     let cks = ClientKey::new(cks);
 
@@ -88,7 +62,7 @@ pub(crate) fn trim_test_impl<P, T>(
 
                     let enc_str = FheString::new(&cks, &str, Some(str_pad));
 
-                    let result = trim_executor.execute(&enc_str);
+                    let result = trim_op(&sk, &enc_str);
 
                     assert_eq!(expected_result, &cks.decrypt_ascii(&result));
                 }
@@ -104,7 +78,7 @@ pub(crate) fn trim_test_impl<P, T>(
 
             let enc_str = FheString::new(&cks, str, Some(str_pad));
 
-            let result = trim_executor.execute(&enc_str);
+            let result = trim_op(&sk, &enc_str);
 
             assert_eq!(expected_result, &cks.decrypt_ascii(&result));
         }
@@ -121,33 +95,9 @@ fn split_whitespace_test<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    #[allow(clippy::type_complexity)]
-    let fhe_func: fn(
-        &IntegerServerKey,
-        &FheString,
-    ) -> Box<dyn for<'a> FheStringIterator<&'a IntegerServerKey>> =
-        |_sk, str| Box::new(split_ascii_whitespace(str));
-
-    let executor = CpuFunctionExecutor::new(&fhe_func);
-
-    split_whitespace_test_impl(param, executor);
-}
-
-pub(crate) fn split_whitespace_test_impl<P, T>(param: P, mut split_whitespace_executor: T)
-where
-    P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<
-        &'a FheString,
-        Box<dyn for<'b> FheStringIterator<&'b IntegerServerKey>>,
-    >,
-{
     let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks2 = RadixClientKey::from((cks.clone(), 0));
+    let sk = ServerKey::new(&sks);
 
-    split_whitespace_executor.setup(&cks2, sks.clone());
-
-    let sks = ServerKey::new(&*sks);
     let cks = ClientKey::new(cks);
 
     // trivial
@@ -177,10 +127,10 @@ where
 
                 let enc_str = FheString::new(&cks, &str, Some(str_pad));
 
-                let mut iterator = split_whitespace_executor.execute(&enc_str);
+                let mut iterator = split_ascii_whitespace(&enc_str);
 
                 for expected in &expected {
-                    let (split, is_some) = iterator.next(&sks);
+                    let (split, is_some) = iterator.next(&sk);
 
                     let dec_split = cks.decrypt_ascii(&split);
                     let dec_is_some = cks.inner().decrypt_bool(&is_some);
@@ -206,10 +156,10 @@ where
 
             let enc_str = FheString::new(&cks, str, Some(str_pad));
 
-            let mut iterator = split_whitespace_executor.execute(&enc_str);
+            let mut iterator = split_ascii_whitespace(&enc_str);
 
             for expected in &expected {
-                let (split, is_some) = iterator.next(&sks);
+                let (split, is_some) = iterator.next(&sk);
 
                 let dec_split = cks.decrypt_ascii(&split);
                 let dec_is_some = cks.inner().decrypt_bool(&is_some);

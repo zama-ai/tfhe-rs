@@ -1,12 +1,9 @@
 use crate::integer::keycache::KEY_CACHE;
-use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
-use crate::integer::server_key::radix_parallel::tests_unsigned::CpuFunctionExecutor;
-use crate::integer::{BooleanBlock, RadixClientKey, ServerKey as IntegerServerKey};
+use crate::integer::ServerKey as IntegerServerKey;
 use crate::shortint::parameters::{TestParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128};
-use crate::strings::ciphertext::{ClearString, FheString, GenericPattern, GenericPatternRef};
+use crate::strings::ciphertext::{ClearString, FheString, GenericPattern};
 use crate::strings::client_key::ClientKey;
 use crate::strings::server_key::ServerKey;
-use std::sync::Arc;
 
 const UP_LOW_CASE: [&str; 21] = [
     "",  //
@@ -31,45 +28,28 @@ where
     #[allow(clippy::type_complexity)]
     let ops: [(
         for<'a> fn(&'a str) -> String,
-        fn(&IntegerServerKey, &FheString) -> FheString,
+        fn(&ServerKey<&IntegerServerKey>, &FheString) -> FheString,
     ); 2] = [
-        (
-            |lhs| lhs.to_lowercase(),
-            |sk, str| {
-                let sk = ServerKey::new(sk);
-                sk.to_lowercase(str)
-            },
-        ),
-        (
-            |lhs| lhs.to_uppercase(),
-            |sk, str| {
-                let sk = ServerKey::new(sk);
-                sk.to_uppercase(str)
-            },
-        ),
+        (|lhs| lhs.to_lowercase(), |sk, str| sk.to_lowercase(str)),
+        (|lhs| lhs.to_uppercase(), |sk, str| sk.to_uppercase(str)),
     ];
 
     let param = param.into();
 
     for (clear_op, encrypted_op) in ops {
-        let executor = CpuFunctionExecutor::new(&encrypted_op);
-        to_lower_upper_case_test_impl(param, executor, clear_op);
+        to_lower_upper_case_test_impl(param, encrypted_op, clear_op);
     }
 }
 
-pub(crate) fn to_lower_upper_case_test_impl<P, T>(
+fn to_lower_upper_case_test_impl<P>(
     param: P,
-    mut to_lower_upper_case_executor: T,
+    to_lower_upper_case_op: impl Fn(&ServerKey<&IntegerServerKey>, &FheString) -> FheString,
     clear_function: for<'a> fn(&'a str) -> String,
 ) where
     P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<&'a FheString, FheString>,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks2 = RadixClientKey::from((cks.clone(), 0));
-
-    to_lower_upper_case_executor.setup(&cks2, sks);
+    let sk = ServerKey::new(&sks);
 
     let cks = ClientKey::new(cks);
 
@@ -80,7 +60,7 @@ pub(crate) fn to_lower_upper_case_test_impl<P, T>(
 
             let enc_str = FheString::new(&cks, str, Some(str_pad));
 
-            let result = to_lower_upper_case_executor.execute(&enc_str);
+            let result = to_lower_upper_case_op(&sk, &enc_str);
 
             assert_eq!(expected_result, cks.decrypt_ascii(&result));
         }
@@ -94,7 +74,7 @@ pub(crate) fn to_lower_upper_case_test_impl<P, T>(
 
             let enc_str = FheString::new(&cks, str, Some(str_pad));
 
-            let result = to_lower_upper_case_executor.execute(&enc_str);
+            let result = to_lower_upper_case_op(&sk, &enc_str);
 
             assert_eq!(expected_result, cks.decrypt_ascii(&result));
         }
@@ -111,27 +91,8 @@ fn eq_ignore_case_test<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor =
-        CpuFunctionExecutor::new(&|sk: &IntegerServerKey,
-                                   lhs: &FheString,
-                                   rhs: GenericPatternRef<'_>| {
-            let sk = ServerKey::new(sk);
-
-            sk.eq_ignore_case(lhs, rhs)
-        });
-    eq_ignore_case_test_impl(param, executor);
-}
-
-pub(crate) fn eq_ignore_case_test_impl<P, T>(param: P, mut eq_ignore_case_executor: T)
-where
-    P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<(&'a FheString, GenericPatternRef<'a>), BooleanBlock>,
-{
     let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks2 = RadixClientKey::from((cks.clone(), 0));
-
-    eq_ignore_case_executor.setup(&cks2, sks);
+    let sk = ServerKey::new(&sks);
 
     let cks = ClientKey::new(cks);
 
@@ -149,7 +110,7 @@ where
                     let clear_rhs = GenericPattern::Clear(ClearString::new(rhs.to_string()));
 
                     for rhs in [enc_rhs, clear_rhs] {
-                        let result = eq_ignore_case_executor.execute((&enc_str, rhs.as_ref()));
+                        let result = sk.eq_ignore_case(&enc_str, rhs.as_ref());
 
                         assert_eq!(expected_result, cks.inner().decrypt_bool(&result));
                     }
@@ -171,7 +132,7 @@ where
             let clear_rhs = GenericPattern::Clear(ClearString::new(rhs.to_string()));
 
             for rhs in [enc_rhs, clear_rhs] {
-                let result = eq_ignore_case_executor.execute((&enc_str, rhs.as_ref()));
+                let result = sk.eq_ignore_case(&enc_str, rhs.as_ref());
 
                 assert_eq!(expected_result, cks.inner().decrypt_bool(&result));
             }

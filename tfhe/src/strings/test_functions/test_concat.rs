@@ -1,12 +1,8 @@
 use crate::integer::keycache::KEY_CACHE;
-use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
-use crate::integer::server_key::radix_parallel::tests_unsigned::CpuFunctionExecutor;
-use crate::integer::{RadixClientKey, ServerKey as IntegerServerKey};
 use crate::shortint::parameters::{TestParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128};
 use crate::strings::ciphertext::{FheString, UIntArg};
 use crate::strings::client_key::ClientKey;
 use crate::strings::server_key::ServerKey;
-use std::sync::Arc;
 
 const TEST_CASES_CONCAT: [&str; 5] = ["", "a", "ab", "abc", "abcd"];
 
@@ -20,24 +16,8 @@ fn concat_test<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor =
-        CpuFunctionExecutor::new(&|sk: &IntegerServerKey, in1: &FheString, in2: &FheString| {
-            let sk = ServerKey::new(sk);
-            sk.concat(in1, in2)
-        });
-    concat_test_impl(param, executor);
-}
-
-pub(crate) fn concat_test_impl<P, T>(param: P, mut concat_executor: T)
-where
-    P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<(&'a FheString, &'a FheString), FheString>,
-{
     let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks2 = RadixClientKey::from((cks.clone(), 0));
-
-    concat_executor.setup(&cks2, sks);
+    let sk = ServerKey::new(&sks);
 
     let cks = ClientKey::new(cks);
     // trivial
@@ -50,7 +30,7 @@ where
                     let enc_lhs = FheString::new_trivial(&cks, str, Some(str_pad));
                     let enc_rhs = FheString::new_trivial(&cks, rhs, Some(rhs_pad));
 
-                    let result = concat_executor.execute((&enc_lhs, &enc_rhs));
+                    let result = sk.concat(&enc_lhs, &enc_rhs);
 
                     assert_eq!(expected_result, cks.decrypt_ascii(&result));
                 }
@@ -69,7 +49,7 @@ where
         let enc_lhs = FheString::new(&cks, str, Some(str_pad));
         let enc_rhs = FheString::new(&cks, rhs, Some(rhs_pad));
 
-        let result = concat_executor.execute((&enc_lhs, &enc_rhs));
+        let result = sk.concat(&enc_lhs, &enc_rhs);
 
         assert_eq!(expected_result, cks.decrypt_ascii(&result));
     }
@@ -85,24 +65,8 @@ fn repeat_test<P>(param: P)
 where
     P: Into<TestParameters>,
 {
-    let executor =
-        CpuFunctionExecutor::new(&|sk: &IntegerServerKey, str: &FheString, n: &UIntArg| {
-            let sk = ServerKey::new(sk);
-            sk.repeat(str, n)
-        });
-    repeat_test_impl(param, executor);
-}
-
-pub(crate) fn repeat_test_impl<P, T>(param: P, mut repeat_executor: T)
-where
-    P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<(&'a FheString, &'a UIntArg), FheString>,
-{
     let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks2 = RadixClientKey::from((cks.clone(), 0));
-
-    repeat_executor.setup(&cks2, sks);
+    let sk = ServerKey::new(&sks);
 
     let cks = ClientKey::new(cks);
     // trivial
@@ -119,7 +83,7 @@ where
                     let clear_n = UIntArg::Clear(n);
 
                     for n in [clear_n, enc_n] {
-                        let result = repeat_executor.execute((&enc_str, &n));
+                        let result = sk.repeat(&enc_str, &n);
 
                         assert_eq!(expected_result, cks.decrypt_ascii(&result));
                     }
@@ -143,7 +107,7 @@ where
         let clear_n = UIntArg::Clear(n);
 
         for n in [clear_n, enc_n] {
-            let result = repeat_executor.execute((&enc_str, &n));
+            let result = sk.repeat(&enc_str, &n);
 
             assert_eq!(expected_result, cks.decrypt_ascii(&result));
         }

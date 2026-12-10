@@ -1,7 +1,5 @@
 use crate::integer::keycache::KEY_CACHE;
-use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionExecutor;
-use crate::integer::server_key::radix_parallel::tests_unsigned::CpuFunctionExecutor;
-use crate::integer::{BooleanBlock, RadixClientKey, ServerKey as IntegerServerKey};
+use crate::integer::{BooleanBlock, ServerKey as IntegerServerKey};
 use crate::shortint::parameters::{TestParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128};
 use crate::strings::ciphertext::{
     ClearString, FheString, GenericPattern, GenericPatternRef, UIntArg,
@@ -9,7 +7,6 @@ use crate::strings::ciphertext::{
 use crate::strings::client_key::ClientKey;
 use crate::strings::server_key::{FheStringIterator, ServerKey};
 use std::iter::once;
-use std::sync::Arc;
 
 const TEST_CASES_SPLIT: [(&str, &str); 21] = [
     ("", ""),
@@ -49,51 +46,41 @@ where
     let ops: [(
         for<'a> fn(&'a str, &'a str) -> Option<(&'a str, &'a str)>,
         fn(
-            &IntegerServerKey,
+            &ServerKey<&IntegerServerKey>,
             &FheString,
             GenericPatternRef<'_>,
         ) -> (FheString, FheString, BooleanBlock),
     ); 2] = [
         (
             |lhs: &str, rhs: &str| lhs.split_once(rhs),
-            |sk: &IntegerServerKey, str: &FheString, pat: GenericPatternRef| {
-                let sk = ServerKey::new(sk);
-                sk.split_once(str, pat)
-            },
+            |sk, str, pat| sk.split_once(str, pat),
         ),
         (
             |lhs: &str, rhs: &str| lhs.rsplit_once(rhs),
-            |sk: &IntegerServerKey, str: &FheString, pat: GenericPatternRef| {
-                let sk = ServerKey::new(sk);
-                sk.rsplit_once(str, pat)
-            },
+            |sk, str, pat| sk.rsplit_once(str, pat),
         ),
     ];
 
     let param = param.into();
 
     for (clear_op, encrypted_op) in ops {
-        let executor = CpuFunctionExecutor::new(&encrypted_op);
-        split_once_test_impl(param, executor, clear_op);
+        split_once_test_impl(param, encrypted_op, clear_op);
     }
 }
 
-pub(crate) fn split_once_test_impl<P, T>(
+fn split_once_test_impl<P>(
     param: P,
-    mut split_once_executor: T,
+    split_once_op: impl Fn(
+        &ServerKey<&IntegerServerKey>,
+        &FheString,
+        GenericPatternRef<'_>,
+    ) -> (FheString, FheString, BooleanBlock),
     clear_function: for<'a> fn(&'a str, &'a str) -> Option<(&'a str, &'a str)>,
 ) where
     P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<
-        (&'a FheString, GenericPatternRef<'a>),
-        (FheString, FheString, BooleanBlock),
-    >,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks2 = RadixClientKey::from((cks.clone(), 0));
-
-    split_once_executor.setup(&cks2, sks);
+    let sk = ServerKey::new(&sks);
 
     let cks = ClientKey::new(cks);
 
@@ -108,8 +95,7 @@ pub(crate) fn split_once_test_impl<P, T>(
                 let clear_rhs = GenericPattern::Clear(ClearString::new(pat.to_string()));
 
                 for rhs in [enc_rhs, clear_rhs] {
-                    let (split1, split2, is_some) =
-                        split_once_executor.execute((&enc_lhs, rhs.as_ref()));
+                    let (split1, split2, is_some) = split_once_op(&sk, &enc_lhs, rhs.as_ref());
 
                     let dec_split1 = cks.decrypt_ascii(&split1);
 
@@ -138,8 +124,7 @@ pub(crate) fn split_once_test_impl<P, T>(
             let clear_rhs = GenericPattern::Clear(ClearString::new(rhs.to_string()));
 
             for rhs in [enc_rhs, clear_rhs] {
-                let (split1, split2, is_some) =
-                    split_once_executor.execute((&enc_lhs, rhs.as_ref()));
+                let (split1, split2, is_some) = split_once_op(&sk, &enc_lhs, rhs.as_ref());
 
                 let dec_split1 = cks.decrypt_ascii(&split1);
 
@@ -169,74 +154,54 @@ where
     let ops: [(
         for<'a> fn(&'a str, &'a str) -> Box<dyn Iterator<Item = &'a str> + 'a>,
         fn(
-            &IntegerServerKey,
+            &ServerKey<&IntegerServerKey>,
             &FheString,
             GenericPatternRef<'_>,
         ) -> Box<dyn for<'a> FheStringIterator<&'a IntegerServerKey>>,
     ); 5] = [
         (
             |lhs: &str, rhs: &str| Box::new(lhs.split(rhs)),
-            |sk, str, pat| {
-                let sk = ServerKey::new(sk);
-                Box::new(sk.split(str, pat))
-            },
+            |sk, str, pat| Box::new(sk.split(str, pat)),
         ),
         (
             |lhs: &str, rhs: &str| Box::new(lhs.rsplit(rhs)),
-            |sk, str, pat| {
-                let sk = ServerKey::new(sk);
-                Box::new(sk.rsplit(str, pat))
-            },
+            |sk, str, pat| Box::new(sk.rsplit(str, pat)),
         ),
         (
             |lhs: &str, rhs: &str| Box::new(lhs.split_terminator(rhs)),
-            |sk, str, pat| {
-                let sk = ServerKey::new(sk);
-                Box::new(sk.split_terminator(str, pat))
-            },
+            |sk, str, pat| Box::new(sk.split_terminator(str, pat)),
         ),
         (
             |lhs: &str, rhs: &str| Box::new(lhs.rsplit_terminator(rhs)),
-            |sk, str, pat| {
-                let sk = ServerKey::new(sk);
-                Box::new(sk.rsplit_terminator(str, pat))
-            },
+            |sk, str, pat| Box::new(sk.rsplit_terminator(str, pat)),
         ),
         (
             |lhs: &str, rhs: &str| Box::new(lhs.split_inclusive(rhs)),
-            |sk, str, pat| {
-                let sk = ServerKey::new(sk);
-                Box::new(sk.split_inclusive(str, pat))
-            },
+            |sk, str, pat| Box::new(sk.split_inclusive(str, pat)),
         ),
     ];
 
     let param = param.into();
 
     for (clear_op, encrypted_op) in ops {
-        let executor = CpuFunctionExecutor::new(&encrypted_op);
-        split_test_impl(param, executor, clear_op);
+        split_test_impl(param, encrypted_op, clear_op);
     }
 }
 
-pub(crate) fn split_test_impl<P, T>(
+fn split_test_impl<P>(
     param: P,
-    mut split_executor: T,
+    split_op: impl Fn(
+        &ServerKey<&IntegerServerKey>,
+        &FheString,
+        GenericPatternRef<'_>,
+    ) -> Box<dyn for<'b> FheStringIterator<&'b IntegerServerKey>>,
     clear_function: for<'a> fn(&'a str, &'a str) -> Box<dyn Iterator<Item = &'a str> + 'a>,
 ) where
     P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<
-        (&'a FheString, GenericPatternRef<'a>),
-        Box<dyn for<'b> FheStringIterator<&'b IntegerServerKey>>,
-    >,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks2 = RadixClientKey::from((cks.clone(), 0));
+    let sk = ServerKey::new(&sks);
 
-    split_executor.setup(&cks2, sks.clone());
-
-    let sks = ServerKey::new(&*sks);
     let cks = ClientKey::new(cks);
 
     // trivial
@@ -253,10 +218,10 @@ pub(crate) fn split_test_impl<P, T>(
                 let clear_rhs = GenericPattern::Clear(ClearString::new(pat.to_string()));
 
                 for rhs in [enc_rhs, clear_rhs] {
-                    let mut iterator = split_executor.execute((&enc_lhs, rhs.as_ref()));
+                    let mut iterator = split_op(&sk, &enc_lhs, rhs.as_ref());
 
                     for expected in &expected {
-                        let (split, is_some) = iterator.next(&sks);
+                        let (split, is_some) = iterator.next(&sk);
 
                         let dec_split = cks.decrypt_ascii(&split);
                         let dec_is_some = cks.inner().decrypt_bool(&is_some);
@@ -286,10 +251,10 @@ pub(crate) fn split_test_impl<P, T>(
             let clear_rhs = GenericPattern::Clear(ClearString::new(rhs.to_string()));
 
             for rhs in [enc_rhs, clear_rhs] {
-                let mut iterator = split_executor.execute((&enc_lhs, rhs.as_ref()));
+                let mut iterator = split_op(&sk, &enc_lhs, rhs.as_ref());
 
                 for expected in &expected {
-                    let (split, is_some) = iterator.next(&sks);
+                    let (split, is_some) = iterator.next(&sk);
 
                     let dec_split = cks.decrypt_ascii(&split);
                     let dec_is_some = cks.inner().decrypt_bool(&is_some);
@@ -317,7 +282,7 @@ where
     let ops: [(
         for<'a> fn(&'a str, &'a str, u16) -> Box<dyn Iterator<Item = &'a str> + 'a>,
         fn(
-            &IntegerServerKey,
+            &ServerKey<&IntegerServerKey>,
             &FheString,
             GenericPatternRef<'_>,
             UIntArg,
@@ -325,46 +290,36 @@ where
     ); 2] = [
         (
             |lhs: &str, rhs: &str, n: u16| Box::new(lhs.splitn(n as usize, rhs)),
-            |sk: &IntegerServerKey, str: &FheString, pat: GenericPatternRef<'_>, n: UIntArg| {
-                let sk = ServerKey::new(sk);
-                Box::new(sk.splitn(str, pat, n))
-            },
+            |sk, str, pat, n| Box::new(sk.splitn(str, pat, n)),
         ),
         (
             |lhs: &str, rhs: &str, n: u16| Box::new(lhs.rsplitn(n as usize, rhs)),
-            |sk: &IntegerServerKey, str: &FheString, pat: GenericPatternRef<'_>, n: UIntArg| {
-                let sk = ServerKey::new(sk);
-                Box::new(sk.rsplitn(str, pat, n))
-            },
+            |sk, str, pat, n| Box::new(sk.rsplitn(str, pat, n)),
         ),
     ];
 
     let param = param.into();
 
     for (clear_op, encrypted_op) in ops {
-        let executor = CpuFunctionExecutor::new(&encrypted_op);
-        splitn_test_impl(param, executor, clear_op);
+        splitn_test_impl(param, encrypted_op, clear_op);
     }
 }
 
-pub(crate) fn splitn_test_impl<P, T>(
+fn splitn_test_impl<P>(
     param: P,
-    mut splitn_executor: T,
+    splitn_op: impl Fn(
+        &ServerKey<&IntegerServerKey>,
+        &FheString,
+        GenericPatternRef<'_>,
+        UIntArg,
+    ) -> Box<dyn for<'b> FheStringIterator<&'b IntegerServerKey>>,
     clear_function: for<'a> fn(&'a str, &'a str, u16) -> Box<dyn Iterator<Item = &'a str> + 'a>,
 ) where
     P: Into<TestParameters>,
-    T: for<'a> FunctionExecutor<
-        (&'a FheString, GenericPatternRef<'a>, UIntArg),
-        Box<dyn for<'b> FheStringIterator<&'b IntegerServerKey>>,
-    >,
 {
     let (cks, sks) = KEY_CACHE.get_from_params(param);
-    let sks = Arc::new(sks);
-    let cks2 = RadixClientKey::from((cks.clone(), 0));
+    let sk = ServerKey::new(&sks);
 
-    splitn_executor.setup(&cks2, sks.clone());
-
-    let sks = ServerKey::new(&*sks);
     let cks = ClientKey::new(cks);
 
     // trivial
@@ -388,11 +343,10 @@ pub(crate) fn splitn_test_impl<P, T>(
 
                         for rhs in [enc_rhs, clear_rhs] {
                             for n in [clear_n.clone(), enc_n.clone()] {
-                                let mut iterator =
-                                    splitn_executor.execute((&enc_lhs, rhs.as_ref(), n));
+                                let mut iterator = splitn_op(&sk, &enc_lhs, rhs.as_ref(), n);
 
                                 for expected in &expected {
-                                    let (split, is_some) = iterator.next(&sks);
+                                    let (split, is_some) = iterator.next(&sk);
 
                                     let dec_split = cks.decrypt_ascii(&split);
                                     let dec_is_some = cks.inner().decrypt_bool(&is_some);
@@ -429,10 +383,10 @@ pub(crate) fn splitn_test_impl<P, T>(
             let enc_n = UIntArg::Enc(cks.encrypt_u16(n, Some(max)));
 
             for rhs in [enc_rhs, clear_rhs] {
-                let mut iterator = splitn_executor.execute((&enc_lhs, rhs.as_ref(), enc_n.clone()));
+                let mut iterator = splitn_op(&sk, &enc_lhs, rhs.as_ref(), enc_n.clone());
 
                 for expected in &expected {
-                    let (split, is_some) = iterator.next(&sks);
+                    let (split, is_some) = iterator.next(&sk);
 
                     let dec_split = cks.decrypt_ascii(&split);
                     let dec_is_some = cks.inner().decrypt_bool(&is_some);
