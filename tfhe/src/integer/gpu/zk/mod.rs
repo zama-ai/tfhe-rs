@@ -1283,7 +1283,7 @@ mod tests {
         let pk = CompactPublicKey::new(&compact_private_key);
 
         let clear_integer = random::<u8>();
-        let clear_booleans = [false, random::<bool>(), random::<bool>()];
+        let clear_booleans = [false, true, random::<bool>()];
         println!("clear_integer: {clear_integer}, clear_booleans: {clear_booleans:?}");
 
         // An item of several blocks followed by items of one block. The block count is odd, so
@@ -1339,14 +1339,11 @@ mod tests {
         );
         assert_eq!(cks.decrypt_radix::<u8>(&converted_integer), clear_integer);
 
-        for index in 1..4 {
+        for (index, expected) in (1..).zip(clear_booleans) {
             let cpu_boolean: BooleanBlock = cpu_expander.get(index).unwrap().unwrap();
             let converted_boolean: BooleanBlock = converted_expander.get(index).unwrap().unwrap();
             assert_eq!(info_of(&converted_boolean.0), info_of(&cpu_boolean.0));
-            assert_eq!(
-                cks.decrypt_bool(&converted_boolean),
-                clear_booleans[index - 1]
-            );
+            assert_eq!(cks.decrypt_bool(&converted_boolean), expected);
         }
 
         assert!(converted_expander.get::<BooleanBlock>(4).unwrap().is_none());
