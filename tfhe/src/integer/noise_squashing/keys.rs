@@ -1,5 +1,6 @@
 use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::commons::numeric::UnsignedNumeric;
+use crate::core_crypto::prelude::{GlweSize, PolynomialSize};
 use crate::integer::backward_compatibility::noise_squashing::*;
 use crate::integer::block_decomposition::{BlockRecomposer, RecomposableFrom, SignExtendable};
 use crate::integer::ciphertext::{
@@ -299,6 +300,14 @@ impl NoiseSquashingKey {
 
     pub fn from_raw_parts(key: crate::shortint::noise_squashing::NoiseSquashingKey) -> Self {
         Self { key }
+    }
+
+    pub fn glwe_size(&self) -> GlweSize {
+        self.key.glwe_size()
+    }
+
+    pub fn polynomial_size(&self) -> PolynomialSize {
+        self.key.polynomial_size()
     }
 
     fn pack_and_squash_ct_blocks(

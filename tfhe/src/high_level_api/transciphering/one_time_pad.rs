@@ -12,7 +12,9 @@ use crate::high_level_api::backward_compatibility::transciphering::{
 };
 use crate::high_level_api::compressed_ciphertext_list::HlExpandable;
 use crate::high_level_api::details::MaybeCloned;
-use crate::high_level_api::errors::{UninitializedNoiseSquashing, UninitializedServerKey};
+use crate::high_level_api::errors::{
+    UninitializedNoiseSquashing, UninitializedServerKey, UninitializedTranscipheringKey,
+};
 #[cfg(feature = "gpu")]
 use crate::high_level_api::global_state::{
     cuda_clone, with_cuda_internal_keys, with_thread_local_cuda_streams_for_gpu_indexes,
@@ -268,7 +270,9 @@ impl OneTimePadFheSecretMask {
     pub fn new_random(seed: impl OprfSeed, n_bits: u64) -> crate::Result<Self> {
         try_with_internal_keys(|keys| match keys {
             Some(InternalServerKey::Cpu(cpu_key)) => {
-                let transciphering_key = cpu_key.transciphering_key()?;
+                let transciphering_key = cpu_key
+                    .transciphering_key()
+                    .ok_or(UninitializedTranscipheringKey)?;
                 let shortint_sks = &cpu_key.key.key.key;
                 Ok(Self::new_cpu(
                     TranscipheringOneTimePadFheSecretMask::new_random(
@@ -285,7 +289,9 @@ impl OneTimePadFheSecretMask {
             Some(InternalServerKey::Cuda(cuda_key)) => {
                 let mask = CudaOneTimePadFheSecretMask::new_random(
                     seed,
-                    cuda_key.transciphering_key()?,
+                    cuda_key
+                        .transciphering_key()
+                        .ok_or(UninitializedTranscipheringKey)?,
                     cuda_key.pbs_key(),
                     n_bits,
                     &cuda_key.streams,
@@ -316,7 +322,9 @@ impl OneTimePadFheSecretMask {
         try_with_internal_keys(|keys| match keys {
             Some(InternalServerKey::Cuda(cuda_key)) => {
                 CudaOneTimePadFheSecretMask::get_new_random_size_on_gpu(
-                    cuda_key.transciphering_key()?,
+                    cuda_key
+                        .transciphering_key()
+                        .ok_or(UninitializedTranscipheringKey)?,
                     cuda_key.pbs_key(),
                     n_bits,
                     &cuda_key.streams,
