@@ -9,16 +9,19 @@
 //!
 //! Each test iterates over 3 CRS variants (original, compressed, not-compressed)
 //! × 32 combinations of valid/invalid inputs (e1, e2, r, m, metadata) × 2 compute
-//! loads (Proof, Verify) × 2 pairing modes (TwoSteps, Batched).
+//! loads (Proof, Verify) × the hash configs given to the round × 2 pairing modes
+//! (TwoSteps, Batched). `test_pke_v2_gpu_cpu_equivalence` gives all the hash configs.
+//! `test_pke_v2_long_run` gives only the default hash config, because the hash config does
+//! not depend on the seed.
 
 #![allow(non_snake_case)]
 
 use crate::curve_api::bls12_446::{G1, G2};
 use crate::curve_api::Bls12_446;
 use crate::gpu::pke_v2 as gpu_pke_v2;
-use crate::proofs::pke_v2::VerificationPairingMode;
+use crate::proofs::pke_v2::{PkeV2SupportedHashConfig, VerificationPairingMode};
 use crate::proofs::test::*;
-use crate::proofs::{pke_v2, ComputeLoad};
+use crate::proofs::{pke_v2, ComputeLoad, ProofSanityCheckMode};
 use rand::rngs::StdRng;
 use rand::{thread_rng, Rng, SeedableRng};
 
@@ -66,7 +69,7 @@ fn get_zk_long_run_base_seed() -> u64 {
 ///   - Seed bytes are little-endian (`to_le_bytes`) per v2 convention.
 ///   - Verify takes a `VerificationPairingMode`; we test both `TwoSteps` and `Batched` and assert
 ///     they agree.
-fn run_pke_v2_gpu_cpu_equivalence_round(seed: u64) {
+fn run_pke_v2_gpu_cpu_equivalence_round(seed: u64, hash_configs: &[PkeV2SupportedHashConfig]) {
     let params = crate::proofs::pke_v2::tests::PKEV2_TEST_PARAMS;
     let PkeTestParameters {
         d,
@@ -179,105 +182,115 @@ fn run_pke_v2_gpu_cpu_equivalence_round(seed: u64) {
         // ComputeLoad::Proof shifts work to the prover; ComputeLoad::Verify
         // shifts it to the verifier. Both must yield identical results.
         for load in [ComputeLoad::Proof, ComputeLoad::Verify] {
-            // v2 convention: seed bytes are little-endian (to_le_bytes).
-            let cpu_proof = pke_v2::prove(
-                (&public_param, &public_commit),
-                &private_commit,
-                &testcase.metadata,
-                load,
-                &seed.to_le_bytes(),
-            );
-
-            let gpu_proof = gpu_pke_v2::prove(
-                (&public_param, &public_commit),
-                &private_commit,
-                &testcase.metadata,
-                load,
-                &seed.to_le_bytes(),
-            );
-
-            // GPU MSM is exact integer arithmetic, so the serialized proofs
-            // must be byte-for-byte identical
-            assert_eq!(
-                bincode::serialize(&cpu_proof).unwrap(),
-                bincode::serialize(&gpu_proof).unwrap(),
-                "v2 proof mismatch: seed={seed:#x}, load={load}, \
-                 invalid_r={use_invalid_r}, invalid_e1={use_invalid_e1}, \
-                 invalid_e2={use_invalid_e2}, invalid_m={use_invalid_m}",
-            );
-
-            // When invalid metadata is used at verification time (but not at
-            // proving time), the proof is valid but Fiat-Shamir binding fails
-            let verify_metadata = if use_invalid_metadata {
-                &invalid_testcase.metadata
-            } else {
-                &testcase.metadata
-            };
-
-            let should_fail = use_invalid_e1
-                || use_invalid_e2
-                || use_invalid_r
-                || use_invalid_m
-                || use_invalid_metadata;
-
-            // v2 supports two pairing strategies for verification:
-            //   - TwoSteps: two independent pairing checks
-            //   - Batched: single batched pairing check (faster but same result)
-            // Both must agree with each other and with the CPU verifier.
-            for pairing_mode in [
-                VerificationPairingMode::TwoSteps,
-                VerificationPairingMode::Batched,
-            ] {
-                // --- Verify GPU proof on CPU ---
-                let cpu_verify_result = pke_v2::verify(
-                    &gpu_proof,
+            for &hash_config in hash_configs {
+                // v2 convention: seed bytes are little-endian (to_le_bytes).
+                let cpu_proof = pke_v2::prove_impl(
                     (&public_param, &public_commit),
-                    verify_metadata,
-                    pairing_mode,
-                );
-                assert_eq!(
-                    cpu_verify_result.is_err(),
-                    should_fail,
-                    "v2 CPU verify mismatch: seed={seed:#x}, load={load}, \
-                     mode={pairing_mode:?}, should_fail={should_fail}",
+                    &private_commit,
+                    &testcase.metadata,
+                    load,
+                    &seed.to_le_bytes(),
+                    hash_config,
+                    ProofSanityCheckMode::Panic,
                 );
 
-                // --- Verify GPU proof on GPU ---
-                let gpu_verify_result = gpu_pke_v2::verify(
-                    &gpu_proof,
+                let gpu_proof = gpu_pke_v2::prove_impl(
                     (&public_param, &public_commit),
-                    verify_metadata,
-                    pairing_mode,
-                );
-                assert_eq!(
-                    gpu_verify_result.is_err(),
-                    should_fail,
-                    "v2 GPU verify mismatch: seed={seed:#x}, load={load}, \
-                     mode={pairing_mode:?}, should_fail={should_fail}",
+                    &private_commit,
+                    &testcase.metadata,
+                    load,
+                    &seed.to_le_bytes(),
+                    hash_config,
+                    ProofSanityCheckMode::Panic,
                 );
 
+                // GPU MSM is exact integer arithmetic, so the serialized proofs
+                // must be byte-for-byte identical
                 assert_eq!(
-                    cpu_verify_result, gpu_verify_result,
-                    "v2 CPU/GPU verify disagree: seed={seed:#x}, load={load}, \
-                     mode={pairing_mode:?}",
+                    bincode::serialize(&cpu_proof).unwrap(),
+                    bincode::serialize(&gpu_proof).unwrap(),
+                    "v2 proof mismatch: seed={seed:#x}, load={load}, \
+                     hash_config={hash_config:?}, invalid_r={use_invalid_r}, \
+                     invalid_e1={use_invalid_e1}, invalid_e2={use_invalid_e2}, \
+                     invalid_m={use_invalid_m}",
                 );
 
-                // --- Cross-direction: GPU verify of CPU-produced proof ---
-                // Although proofs are byte-identical, this exercises
-                // gpu_pke_v2::verify with a proof object constructed entirely
-                // on the CPU side, ensuring the GPU verifier does not depend
-                // on any GPU-side proof metadata.
-                let gpu_verify_cpu_proof = gpu_pke_v2::verify(
-                    &cpu_proof,
-                    (&public_param, &public_commit),
-                    verify_metadata,
-                    pairing_mode,
-                );
-                assert_eq!(
-                    gpu_verify_cpu_proof, cpu_verify_result,
-                    "v2 GPU-verify-of-CPU-proof disagrees with CPU-verify: \
-                     seed={seed:#x}, load={load}, mode={pairing_mode:?}",
-                );
+                // When invalid metadata is used at verification time (but not at
+                // proving time), the proof is valid but Fiat-Shamir binding fails
+                let verify_metadata = if use_invalid_metadata {
+                    &invalid_testcase.metadata
+                } else {
+                    &testcase.metadata
+                };
+
+                let should_fail = use_invalid_e1
+                    || use_invalid_e2
+                    || use_invalid_r
+                    || use_invalid_m
+                    || use_invalid_metadata;
+
+                // v2 supports two pairing strategies for verification:
+                //   - TwoSteps: two independent pairing checks
+                //   - Batched: single batched pairing check (faster but same result)
+                // Both must agree with each other and with the CPU verifier.
+                for pairing_mode in [
+                    VerificationPairingMode::TwoSteps,
+                    VerificationPairingMode::Batched,
+                ] {
+                    // --- Verify GPU proof on CPU ---
+                    let cpu_verify_result = pke_v2::verify(
+                        &gpu_proof,
+                        (&public_param, &public_commit),
+                        verify_metadata,
+                        pairing_mode,
+                    );
+                    assert_eq!(
+                        cpu_verify_result.is_err(),
+                        should_fail,
+                        "v2 CPU verify mismatch: seed={seed:#x}, load={load}, \
+                         hash_config={hash_config:?}, mode={pairing_mode:?}, \
+                         should_fail={should_fail}",
+                    );
+
+                    // --- Verify GPU proof on GPU ---
+                    let gpu_verify_result = gpu_pke_v2::verify(
+                        &gpu_proof,
+                        (&public_param, &public_commit),
+                        verify_metadata,
+                        pairing_mode,
+                    );
+                    assert_eq!(
+                        gpu_verify_result.is_err(),
+                        should_fail,
+                        "v2 GPU verify mismatch: seed={seed:#x}, load={load}, \
+                         hash_config={hash_config:?}, mode={pairing_mode:?}, \
+                         should_fail={should_fail}",
+                    );
+
+                    assert_eq!(
+                        cpu_verify_result, gpu_verify_result,
+                        "v2 CPU/GPU verify disagree: seed={seed:#x}, load={load}, \
+                         hash_config={hash_config:?}, mode={pairing_mode:?}",
+                    );
+
+                    // --- Cross-direction: GPU verify of CPU-produced proof ---
+                    // Although proofs are byte-identical, this exercises
+                    // gpu_pke_v2::verify with a proof object constructed entirely
+                    // on the CPU side, ensuring the GPU verifier does not depend
+                    // on any GPU-side proof metadata.
+                    let gpu_verify_cpu_proof = gpu_pke_v2::verify(
+                        &cpu_proof,
+                        (&public_param, &public_commit),
+                        verify_metadata,
+                        pairing_mode,
+                    );
+                    assert_eq!(
+                        gpu_verify_cpu_proof, cpu_verify_result,
+                        "v2 GPU-verify-of-CPU-proof disagrees with CPU-verify: \
+                         seed={seed:#x}, load={load}, hash_config={hash_config:?}, \
+                         mode={pairing_mode:?}",
+                    );
+                }
             }
         }
     }
@@ -287,7 +300,14 @@ fn run_pke_v2_gpu_cpu_equivalence_round(seed: u64) {
 fn test_pke_v2_gpu_cpu_equivalence() {
     let seed: u64 = get_zk_long_run_base_seed();
     println!("test_pke_v2_gpu_cpu_equivalence seed: {seed:#x}");
-    run_pke_v2_gpu_cpu_equivalence_round(seed);
+    run_pke_v2_gpu_cpu_equivalence_round(
+        seed,
+        &[
+            PkeV2SupportedHashConfig::V0_4_0,
+            PkeV2SupportedHashConfig::V0_7_0,
+            PkeV2SupportedHashConfig::V0_8_0,
+        ],
+    );
 }
 
 #[test]
@@ -302,7 +322,7 @@ fn test_pke_v2_long_run() {
     for round in 0..rounds {
         let round_seed: u64 = seed_rng.gen();
         println!("  round {round}/{rounds}: seed={round_seed:#x}");
-        run_pke_v2_gpu_cpu_equivalence_round(round_seed);
+        run_pke_v2_gpu_cpu_equivalence_round(round_seed, &[PkeV2SupportedHashConfig::default()]);
     }
 }
 

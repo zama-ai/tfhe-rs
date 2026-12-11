@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 #include <iostream>
 #include <random>
+#include <vector>
 
 // Test-only GPU helper functions are compiled separately
 // Forward declarations
@@ -93,6 +94,9 @@ protected:
   static void SetUpTestSuite() {
     // Use GPU 0 by default
     gpu_index = 0;
+    if (!cuda_is_available()) {
+      return;
+    }
     cuda_set_device(gpu_index);
 
     // Create a CUDA stream
@@ -108,13 +112,14 @@ protected:
   }
 
   // Common test values
-  Fp2 zero, one, i_unit; // 0, 1, i
+  Fp2 zero, one; // 0, 1
 
   void SetUp() override {
+    if (stream == nullptr) {
+      GTEST_SKIP() << "CUDA not available";
+    }
     fp2_zero(zero);
     fp2_one(one);
-    fp2_zero(i_unit);
-    fp_one(i_unit.c1); // i = 0 + 1*i
   }
 };
 
@@ -823,63 +828,54 @@ TEST_F(Fp2CudaKernelTest, CudaKernelArrayMul) {
 // Curve Point Tests for G2
 // ============================================================================
 
-// Test is_on_curve_g2 with point at infinity
+// Test g2_point_at_infinity and g2_is_infinity
 TEST_F(Fp2ArithmeticTest, CurveG2PointAtInfinity) {
 
   G2Affine point;
   g2_point_at_infinity(point);
 
   EXPECT_TRUE(g2_is_infinity(point)) << "Point should be at infinity";
-  EXPECT_TRUE(is_on_curve_g2(point)) << "Point at infinity should be on curve";
 }
 
-// Test is_on_curve_g2 with valid point construction
-TEST_F(Fp2ArithmeticTest, CurveG2ValidPointCheck) {
+// fp2_mont_mul against the schoolbook product computed with fp_mont_mul.
+// Montgomery-form components equal to p - 1 make the lazy sum a0 + a1 larger
+// than p.
+TEST_F(Fp2PropertyTest, MontgomeryMultiplication) {
+  Fp one_fp, p_minus_one;
+  fp_one(one_fp);
+  fp_sub_raw(p_minus_one, fp_modulus(), one_fp);
+  const Fp2 high = {p_minus_one, p_minus_one};
 
-  G2Affine point;
-  point.infinity = false;
+  const int n = 100;
+  std::vector<Fp2> a(n), b(n);
+  for (int i = 0; i < n; i++) {
+    a[i] = random_value();
+    b[i] = random_value();
+    fp_to_montgomery(a[i].c0, a[i].c0);
+    fp_to_montgomery(a[i].c1, a[i].c1);
+    fp_to_montgomery(b[i].c0, b[i].c0);
+    fp_to_montgomery(b[i].c1, b[i].c1);
+  }
+  a[0] = high;
+  b[0] = high;
+  b[1] = high;
+  std::vector<Fp2> device_results(n);
+  fp2_mul_batch_on_host(stream, gpu_index, device_results.data(), a.data(),
+                        b.data(), n, true);
 
-  // Set x = (1, 0)
-  fp2_one(point.x);
+  for (int i = 0; i < n; i++) {
+    Fp a0b0, a1b1, a0b1, a1b0;
+    fp_mont_mul(a0b0, a[i].c0, b[i].c0);
+    fp_mont_mul(a1b1, a[i].c1, b[i].c1);
+    fp_mont_mul(a0b1, a[i].c0, b[i].c1);
+    fp_mont_mul(a1b0, a[i].c1, b[i].c0);
+    Fp2 expected;
+    fp_sub(expected.c0, a0b0, a1b1);
+    fp_add(expected.c1, a0b1, a1b0);
 
-  // Set y = (1, 0) - this may or may not be valid, but we test the function
-  // works
-  fp2_one(point.y);
-
-  // Verify the function works (doesn't crash)
-  bool on_curve = is_on_curve_g2(point);
-  (void)on_curve; // Suppress unused warning
-
-  // Test that modifying y changes the result
-  Fp2 neg_y = -point.y;
-  fp2_copy(point.y, neg_y);
-
-  bool on_curve_neg = is_on_curve_g2(point);
-  (void)on_curve_neg; // Suppress unused warning
-}
-
-// Test that field operations maintain curve validity for G2
-TEST_F(Fp2ArithmeticTest, CurveG2FieldOperationsConsistency) {
-
-  // Create a point (we'll test the consistency check works)
-  G2Affine point;
-  point.infinity = false;
-  fp2_one(point.x);
-  fp2_one(point.y);
-
-  // Store initial state
-  bool initial_on_curve = is_on_curve_g2(point);
-
-  // Negate y coordinate
-  Fp2 neg_y = -point.y;
-  fp2_copy(point.y, neg_y);
-
-  // If initial point was on curve, negated y should also be on curve
-  // (since (-y)^2 = y^2)
-  bool after_neg_on_curve = is_on_curve_g2(point);
-
-  if (initial_on_curve) {
-    EXPECT_TRUE(after_neg_on_curve)
-        << "If point was on curve, negating y should keep it on curve";
+    Fp2 host_result;
+    fp2_mont_mul(host_result, a[i], b[i]);
+    EXPECT_TRUE(host_result == expected) << "host, index " << i;
+    EXPECT_TRUE(device_results[i] == expected) << "device, index " << i;
   }
 }

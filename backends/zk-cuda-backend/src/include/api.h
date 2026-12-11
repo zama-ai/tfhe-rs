@@ -167,10 +167,6 @@ void fp_from_montgomery_wrapper(Fp* result, const Fp* value);
 void g1_projective_from_montgomery_normalized_wrapper(G1ProjectivePoint* result, const G1ProjectivePoint* point);
 void g2_projective_from_montgomery_normalized_wrapper(G2ProjectivePoint* result, const G2ProjectivePoint* point);
 
-// Point validation - check if point is on the curve
-bool is_on_curve_g1_wrapper(const G1Point* point);
-bool is_on_curve_g2_wrapper(const G2Point* point);
-
 // Scalar modulus accessor - returns the scalar field modulus (group order)
 void scalar_modulus_limbs_wrapper(uint64_t* limbs);
 

@@ -1094,7 +1094,7 @@ pub fn prove<G: Curve>(
     )
 }
 
-fn prove_impl<G: Curve>(
+pub(crate) fn prove_impl<G: Curve>(
     public: (&PublicParams<G>, &PublicCommit<G>),
     private_commit: &PrivateCommit<G>,
     metadata: &[u8],

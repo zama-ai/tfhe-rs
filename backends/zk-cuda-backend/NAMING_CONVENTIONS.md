@@ -79,8 +79,8 @@ point_to_montgomery_batch
 |-------------|-------------|
 | `g1_point_at_infinity` | `projective_to_affine_g1` |
 | `g1_is_infinity` | `normalize_projective_g1` |
-| `g1_generator` | `is_on_curve_g1` |
-| `g1_projective_point_at_infinity` | `curve_b_g1` |
+| `g1_generator` | `normalize_from_montgomery_g1` |
+| `g1_projective_point_at_infinity` | `point_msm_g1` |
 
 Overloaded functions omit the group entirely.
 
@@ -113,7 +113,7 @@ Internal: `point_msm_g1_async`, `point_msm_g1`, `pippenger_scratch_size_g1` (gro
 **Rule: `*_wrapper` suffix.** Group position follows the underlying function's convention:
 
 - Group prefix: `g1_msm_managed_wrapper`, `g1_msm_unmanaged_wrapper_async`, `g1_from_montgomery_wrapper`
-- Group suffix: `affine_to_projective_g1_wrapper`, `is_on_curve_g1_wrapper`, `pippenger_scratch_size_g1_wrapper`
+- Group suffix: `affine_to_projective_g1_wrapper`, `projective_to_affine_g1_wrapper`, `pippenger_scratch_size_g1_wrapper`
 - No group: `fp_to_montgomery_wrapper`, `scalar_modulus_limbs_wrapper`
 
 ### Rust API

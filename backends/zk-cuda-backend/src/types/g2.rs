@@ -81,15 +81,6 @@ impl G2Affine {
                 .iter()
                 .all(|c| c.c0.is_reduced() && c.c1.is_reduced())
     }
-
-    /// Check if the point is on the curve (satisfies y^2 = x^3 + b')
-    /// Only available when the `validate_points` feature is enabled
-    #[cfg(feature = "validate_points")]
-    pub fn is_on_curve(&self) -> bool {
-        // SAFETY: `self.inner` is a valid G2Point with repr(C) layout.
-        // The FFI function only reads from the pointer.
-        unsafe { crate::bindings::is_on_curve_g2_wrapper(&self.inner) }
-    }
 }
 
 /// Displays coordinates in decimal. Assumes the point is in Montgomery form (e.g., from MSM

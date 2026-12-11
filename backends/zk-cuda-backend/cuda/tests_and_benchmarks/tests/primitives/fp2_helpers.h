@@ -11,7 +11,7 @@
 __global__ void kernel_fp2_add_array(Fp2 *c, const Fp2 *a, const Fp2 *b,
                                      uint32_t n);
 __global__ void kernel_fp2_mul_array(Fp2 *c, const Fp2 *a, const Fp2 *b,
-                                     uint32_t n);
+                                     uint32_t n, bool montgomery);
 
 // ============================================================================
 // Single-thread kernels for testing (test-only)
@@ -40,5 +40,8 @@ __global__ void kernel_fp2_cmov(Fp2 *result, const Fp2 *src,
 
 void fp2_add_batch_on_host(cudaStream_t stream, uint32_t gpu_index, Fp2 *c,
                            const Fp2 *a, const Fp2 *b, uint32_t n);
+// With montgomery = true, the inputs and outputs are in Montgomery form and
+// the kernel calls fp2_mont_mul. Otherwise it calls fp2_mul (normal form).
 void fp2_mul_batch_on_host(cudaStream_t stream, uint32_t gpu_index, Fp2 *c,
-                           const Fp2 *a, const Fp2 *b, uint32_t n);
+                           const Fp2 *a, const Fp2 *b, uint32_t n,
+                           bool montgomery = false);
