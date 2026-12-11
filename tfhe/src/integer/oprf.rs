@@ -1,6 +1,6 @@
 use super::{RadixCiphertext, ServerKey, SignedRadixCiphertext};
 use crate::conformance::ParameterSetConformant;
-use crate::core_crypto::prelude::{Container, IntoContainerOwned};
+use crate::core_crypto::prelude::{Container, GlweSize, IntoContainerOwned, PolynomialSize};
 use crate::integer::ciphertext::{
     IntegerRadixCiphertext, PrfReRandomizationContext, ReRandomizationKey,
 };
@@ -108,6 +108,14 @@ where
 
     pub fn into_raw_parts(self) -> ShortintGenericOprfServerKey<C> {
         self.key
+    }
+
+    pub fn glwe_size(&self) -> GlweSize {
+        self.key.glwe_size()
+    }
+
+    pub fn polynomial_size(&self) -> PolynomialSize {
+        self.key.polynomial_size()
     }
 
     /// Generates an encrypted `num_block` blocks unsigned integer

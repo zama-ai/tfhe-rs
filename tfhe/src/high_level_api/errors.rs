@@ -90,6 +90,27 @@ impl From<UninitializedReRandKey> for Error {
 impl std::error::Error for UninitializedReRandKey {}
 
 #[derive(Debug)]
+pub struct UninitializedTranscipheringKey;
+
+impl Display for UninitializedTranscipheringKey {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Transciphering key not set in server key, \
+            did you forget to call `enable_transciphering` when building your Config?",
+        )
+    }
+}
+
+impl std::error::Error for UninitializedTranscipheringKey {}
+
+impl From<UninitializedTranscipheringKey> for Error {
+    fn from(value: UninitializedTranscipheringKey) -> Self {
+        Self::new(format!("{value}"))
+    }
+}
+
+#[derive(Debug)]
 pub struct UninitializedCompressionKey;
 
 impl Display for UninitializedCompressionKey {
