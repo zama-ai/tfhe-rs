@@ -1,9 +1,6 @@
-use crate::high_level_api::global_state::with_internal_keys;
-use crate::high_level_api::keys::InternalServerKey;
-use crate::high_level_api::re_randomization::ReRandomizationMetadata;
+use super::compute_string;
 use crate::high_level_api::strings::ascii::FheAsciiString;
-use crate::high_level_api::strings::traits::FheStringReplace;
-use crate::prelude::FheStringReplaceN;
+use crate::high_level_api::strings::traits::{FheStringReplace, FheStringReplaceN};
 use crate::strings::ciphertext::{ClearString, UIntArg};
 use crate::strings::client_key::EncU16;
 use crate::FheUint16;
@@ -30,27 +27,12 @@ impl FheStringReplace<&Self> for FheAsciiString {
     /// assert_eq!(&dec, "tcookie is an cookie scheme");
     /// ```
     fn replace(&self, from: &Self, to: &Self) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().replace(
-                    &self.inner.on_cpu(),
-                    (&*from.inner.on_cpu()).into(),
-                    &to.inner.on_cpu(),
-                );
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings replace");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings replace");
-            }
+        compute_string("replace", |sk| {
+            sk.replace(
+                self.inner.on_cpu(),
+                from.inner.on_cpu().into(),
+                to.inner.on_cpu(),
+            )
         })
     }
 }
@@ -77,140 +59,60 @@ impl FheStringReplace<&ClearString> for FheAsciiString {
     /// assert_eq!(&dec, "tcookie is an cookie scheme");
     /// ```
     fn replace(&self, from: &ClearString, to: &Self) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().replace(
-                    &self.inner.on_cpu(),
-                    from.into(),
-                    &to.inner.on_cpu(),
-                );
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings replace");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings replace");
-            }
+        compute_string("replace", |sk| {
+            sk.replace(self.inner.on_cpu(), from.into(), to.inner.on_cpu())
         })
     }
 }
 
 impl FheStringReplaceN<&Self, u16> for FheAsciiString {
     fn replacen(&self, from: &Self, to: &Self, count: u16) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().replacen(
-                    &self.inner.on_cpu(),
-                    (&*from.inner.on_cpu()).into(),
-                    &to.inner.on_cpu(),
-                    &UIntArg::Clear(count),
-                );
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings replacen");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings replacen");
-            }
+        compute_string("replacen", |sk| {
+            sk.replacen(
+                self.inner.on_cpu(),
+                from.inner.on_cpu().into(),
+                to.inner.on_cpu(),
+                &UIntArg::Clear(count),
+            )
         })
     }
 }
 
 impl FheStringReplaceN<&Self, (FheUint16, u16)> for FheAsciiString {
     fn replacen(&self, from: &Self, to: &Self, (count, max): (FheUint16, u16)) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().replacen(
-                    &self.inner.on_cpu(),
-                    (&*from.inner.on_cpu()).into(),
-                    &to.inner.on_cpu(),
-                    &UIntArg::Enc(EncU16::new(count.ciphertext.into_cpu(), Some(max))),
-                );
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings replacen");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings replacen");
-            }
+        compute_string("replacen", |sk| {
+            sk.replacen(
+                self.inner.on_cpu(),
+                from.inner.on_cpu().into(),
+                to.inner.on_cpu(),
+                &UIntArg::Enc(EncU16::new(count.into_raw_parts().0, Some(max))),
+            )
         })
     }
 }
 
 impl FheStringReplaceN<&ClearString, u16> for FheAsciiString {
     fn replacen(&self, from: &ClearString, to: &Self, count: u16) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().replacen(
-                    &self.inner.on_cpu(),
-                    from.into(),
-                    &to.inner.on_cpu(),
-                    &UIntArg::Clear(count),
-                );
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings replacen");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings replacen");
-            }
+        compute_string("replacen", |sk| {
+            sk.replacen(
+                self.inner.on_cpu(),
+                from.into(),
+                to.inner.on_cpu(),
+                &UIntArg::Clear(count),
+            )
         })
     }
 }
 
 impl FheStringReplaceN<&ClearString, (FheUint16, u16)> for FheAsciiString {
     fn replacen(&self, from: &ClearString, to: &Self, (count, max): (FheUint16, u16)) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().replacen(
-                    &self.inner.on_cpu(),
-                    from.into(),
-                    &to.inner.on_cpu(),
-                    &UIntArg::Enc(EncU16::new(count.ciphertext.into_cpu(), Some(max))),
-                );
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings replacen");
-            }
-
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings replacen");
-            }
+        compute_string("replacen", |sk| {
+            sk.replacen(
+                self.inner.on_cpu(),
+                from.into(),
+                to.inner.on_cpu(),
+                &UIntArg::Enc(EncU16::new(count.into_raw_parts().0, Some(max))),
+            )
         })
     }
 }

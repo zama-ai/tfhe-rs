@@ -1,280 +1,75 @@
-use crate::high_level_api::global_state::with_internal_keys;
-use crate::high_level_api::keys::InternalServerKey;
-use crate::high_level_api::re_randomization::ReRandomizationMetadata;
+use super::compute_bool;
 use crate::high_level_api::strings::ascii::FheAsciiString;
-use crate::prelude::{FheEq, FheEqIgnoreCase, FheOrd};
+use crate::high_level_api::strings::traits::FheEqIgnoreCase;
+use crate::prelude::{FheEq, FheOrd};
 use crate::strings::ciphertext::ClearString;
 use crate::FheBool;
 
 impl FheEq<&Self> for FheAsciiString {
     fn eq(&self, other: &Self) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .eq(&self.inner.on_cpu(), (&*other.inner.on_cpu()).into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings eq");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
+        compute_bool("eq", |sk| {
+            sk.eq(self.inner.on_cpu(), other.inner.on_cpu().into())
         })
     }
 
     fn ne(&self, other: &Self) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .ne(&self.inner.on_cpu(), (&*other.inner.on_cpu()).into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings ne");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
+        compute_bool("ne", |sk| {
+            sk.ne(self.inner.on_cpu(), other.inner.on_cpu().into())
         })
     }
 }
 
 impl FheEq<&ClearString> for FheAsciiString {
     fn eq(&self, other: &ClearString) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().eq(&self.inner.on_cpu(), other.into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings eq");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
-        })
+        compute_bool("eq", |sk| sk.eq(self.inner.on_cpu(), other.into()))
     }
 
     fn ne(&self, other: &ClearString) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().ne(&self.inner.on_cpu(), other.into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings ne");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
-        })
+        compute_bool("ne", |sk| sk.ne(self.inner.on_cpu(), other.into()))
     }
 }
 
 impl FheOrd<&Self> for FheAsciiString {
     fn lt(&self, other: &Self) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .lt(&self.inner.on_cpu(), (&*other.inner.on_cpu()).into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings lt");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
+        compute_bool("lt", |sk| {
+            sk.lt(self.inner.on_cpu(), other.inner.on_cpu().into())
         })
     }
 
     fn le(&self, other: &Self) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .le(&self.inner.on_cpu(), (&*other.inner.on_cpu()).into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings le");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
+        compute_bool("le", |sk| {
+            sk.le(self.inner.on_cpu(), other.inner.on_cpu().into())
         })
     }
 
     fn gt(&self, other: &Self) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .gt(&self.inner.on_cpu(), (&*other.inner.on_cpu()).into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings gt");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
+        compute_bool("gt", |sk| {
+            sk.gt(self.inner.on_cpu(), other.inner.on_cpu().into())
         })
     }
 
     fn ge(&self, other: &Self) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .ge(&self.inner.on_cpu(), (&*other.inner.on_cpu()).into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings ge");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
+        compute_bool("ge", |sk| {
+            sk.ge(self.inner.on_cpu(), other.inner.on_cpu().into())
         })
     }
 }
 
 impl FheOrd<&ClearString> for FheAsciiString {
     fn lt(&self, other: &ClearString) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().lt(&self.inner.on_cpu(), other.into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings lt");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
-        })
+        compute_bool("lt", |sk| sk.lt(self.inner.on_cpu(), other.into()))
     }
 
     fn le(&self, other: &ClearString) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().le(&self.inner.on_cpu(), other.into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings le");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
-        })
+        compute_bool("le", |sk| sk.le(self.inner.on_cpu(), other.into()))
     }
 
     fn gt(&self, other: &ClearString) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().gt(&self.inner.on_cpu(), other.into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings gt");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
-        })
+        compute_bool("gt", |sk| sk.gt(self.inner.on_cpu(), other.into()))
     }
 
     fn ge(&self, other: &ClearString) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().ge(&self.inner.on_cpu(), other.into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings ge");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
-        })
+        compute_bool("ge", |sk| sk.ge(self.inner.on_cpu(), other.into()))
     }
 }
 
@@ -299,25 +94,8 @@ impl FheEqIgnoreCase for FheAsciiString {
     /// assert!(is_eq.decrypt(&client_key));
     /// ```
     fn eq_ignore_case(&self, rhs: &Self) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .eq_ignore_case(&self.inner.on_cpu(), (&*rhs.inner.on_cpu()).into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings eq_ignore_case");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
+        compute_bool("eq_ignore_case", |sk| {
+            sk.eq_ignore_case(self.inner.on_cpu(), rhs.inner.on_cpu().into())
         })
     }
 }
@@ -343,25 +121,8 @@ impl FheEqIgnoreCase<ClearString> for FheAsciiString {
     /// assert!(is_eq.decrypt(&client_key));
     /// ```
     fn eq_ignore_case(&self, rhs: &ClearString) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .eq_ignore_case(&self.inner.on_cpu(), rhs.into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings eq_ignore_case");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("Hpu does not support this operation yet.")
-            }
+        compute_bool("eq_ignore_case", |sk| {
+            sk.eq_ignore_case(self.inner.on_cpu(), rhs.into())
         })
     }
 }

@@ -6,17 +6,60 @@ mod replace;
 mod strip;
 mod trim;
 
-use crate::high_level_api::details::MaybeCloned;
 use crate::high_level_api::errors::UninitializedServerKey;
 use crate::high_level_api::global_state;
 use crate::high_level_api::keys::InternalServerKey;
 use crate::high_level_api::re_randomization::ReRandomizationMetadata;
+use crate::integer::{BooleanBlock, RadixCiphertext};
 use crate::prelude::{FheDecrypt, FheTryEncrypt, FheTryTrivialEncrypt, Tagged};
 use crate::shortint::ciphertext::NotTrivialCiphertextError;
 use crate::strings::ciphertext::FheString;
-use crate::{ClientKey, Tag};
+use crate::strings::ServerKeyRef;
+use crate::{ClientKey, FheBool, FheUint32, FheUint32Id, Tag};
 pub use no_pattern::{FheStringIsEmpty, FheStringLen};
 use serde::{Deserialize, Serialize};
+
+/// Calls `func` with the string key and the tag of the CPU server key set for the current
+/// thread, strings only being supported on CPU
+///
+/// # Panics
+///
+/// Panics if no server key is set, or if it is not a CPU one, with a message naming the
+/// operation `op_name`
+fn with_string_key<T>(op_name: &str, func: impl FnOnce(&ServerKeyRef<'_>, &Tag) -> T) -> T {
+    crate::try_with_cpu_server_key(|key| func(&ServerKeyRef::new(key.as_ref()), key.tag()))
+        .unwrap_or_else(|err| panic!("FheAsciiString::{op_name}: {err}"))
+}
+
+// Results of string operations carry the tag of the server key that computed them, and no
+// re-randomization metadata
+fn new_string(inner: FheString, tag: &Tag) -> FheAsciiString {
+    FheAsciiString::new(inner, tag.clone(), ReRandomizationMetadata::default())
+}
+
+fn new_bool(block: BooleanBlock, tag: &Tag) -> FheBool {
+    FheBool::from_raw_parts(block, tag.clone(), ReRandomizationMetadata::default())
+}
+
+fn new_u32(inner: RadixCiphertext, tag: &Tag) -> FheUint32 {
+    FheUint32::from_raw_parts(
+        inner,
+        FheUint32Id,
+        tag.clone(),
+        ReRandomizationMetadata::default(),
+    )
+}
+
+fn compute_string(
+    op_name: &str,
+    op: impl FnOnce(&ServerKeyRef<'_>) -> FheString,
+) -> FheAsciiString {
+    with_string_key(op_name, |sk, tag| new_string(op(sk), tag))
+}
+
+fn compute_bool(op_name: &str, op: impl FnOnce(&ServerKeyRef<'_>) -> BooleanBlock) -> FheBool {
+    with_string_key(op_name, |sk, tag| new_bool(op(sk), tag))
+}
 
 pub enum EncryptableString<'a> {
     NoPadding(&'a str),
@@ -61,9 +104,9 @@ impl From<AsciiDevice> for SerializableAsciiDevice {
 }
 
 impl AsciiDevice {
-    pub fn on_cpu(&self) -> MaybeCloned<'_, FheString> {
+    pub fn on_cpu(&self) -> &FheString {
         match self {
-            Self::Cpu(cpu_string) => MaybeCloned::Borrowed(cpu_string),
+            Self::Cpu(cpu_string) => cpu_string,
         }
     }
 
@@ -359,6 +402,6 @@ impl FheTryTrivialEncrypt<&String> for FheAsciiString {
 
 impl FheDecrypt<String> for FheAsciiString {
     fn decrypt(&self, key: &ClientKey) -> String {
-        crate::strings::ClientKey::new(&key.key.key).decrypt_ascii(&self.inner.on_cpu())
+        crate::strings::ClientKey::new(&key.key.key).decrypt_ascii(self.inner.on_cpu())
     }
 }

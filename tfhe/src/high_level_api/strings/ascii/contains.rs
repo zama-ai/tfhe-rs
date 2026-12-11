@@ -1,6 +1,4 @@
-use crate::high_level_api::global_state::with_internal_keys;
-use crate::high_level_api::keys::InternalServerKey;
-use crate::high_level_api::re_randomization::ReRandomizationMetadata;
+use super::compute_bool;
 use crate::high_level_api::strings::ascii::FheAsciiString;
 use crate::high_level_api::strings::traits::FheStringMatching;
 use crate::strings::ciphertext::ClearString;
@@ -27,25 +25,8 @@ impl FheStringMatching<&Self> for FheAsciiString {
     /// assert!(found.decrypt(&client_key));
     /// ```
     fn contains(&self, other: &Self) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .contains(&self.inner.on_cpu(), (&*other.inner.on_cpu()).into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings contains");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support contains");
-            }
+        compute_bool("contains", |sk| {
+            sk.contains(self.inner.on_cpu(), other.inner.on_cpu().into())
         })
     }
 
@@ -69,25 +50,8 @@ impl FheStringMatching<&Self> for FheAsciiString {
     /// assert!(!found.decrypt(&client_key));
     /// ```
     fn starts_with(&self, other: &Self) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .starts_with(&self.inner.on_cpu(), (&*other.inner.on_cpu()).into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings starts_with");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support starts_with");
-            }
+        compute_bool("starts_with", |sk| {
+            sk.starts_with(self.inner.on_cpu(), other.inner.on_cpu().into())
         })
     }
 
@@ -111,96 +75,28 @@ impl FheStringMatching<&Self> for FheAsciiString {
     /// assert!(found.decrypt(&client_key));
     /// ```
     fn ends_with(&self, other: &Self) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .ends_with(&self.inner.on_cpu(), (&*other.inner.on_cpu()).into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings ends_with");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support ends_with");
-            }
+        compute_bool("ends_with", |sk| {
+            sk.ends_with(self.inner.on_cpu(), other.inner.on_cpu().into())
         })
     }
 }
 
 impl FheStringMatching<&ClearString> for FheAsciiString {
     fn contains(&self, other: &ClearString) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .contains(&self.inner.on_cpu(), other.into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings contains");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support contains");
-            }
+        compute_bool("contains", |sk| {
+            sk.contains(self.inner.on_cpu(), other.into())
         })
     }
 
     fn starts_with(&self, other: &ClearString) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .starts_with(&self.inner.on_cpu(), other.into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings starts_with");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support starts_with");
-            }
+        compute_bool("starts_with", |sk| {
+            sk.starts_with(self.inner.on_cpu(), other.into())
         })
     }
 
     fn ends_with(&self, other: &ClearString) -> FheBool {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .ends_with(&self.inner.on_cpu(), other.into());
-                FheBool::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings ends_with");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support ends_with");
-            }
+        compute_bool("ends_with", |sk| {
+            sk.ends_with(self.inner.on_cpu(), other.into())
         })
     }
 }

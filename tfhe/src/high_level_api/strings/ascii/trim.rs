@@ -1,6 +1,4 @@
-use crate::high_level_api::global_state::with_internal_keys;
-use crate::high_level_api::keys::InternalServerKey;
-use crate::high_level_api::re_randomization::ReRandomizationMetadata;
+use super::compute_string;
 use crate::high_level_api::strings::ascii::FheAsciiString;
 
 impl FheAsciiString {
@@ -21,24 +19,7 @@ impl FheAsciiString {
     /// assert_eq!(&dec, "tfhe-rs   ");
     /// ```
     pub fn trim_start(&self) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().trim_start(&self.inner.on_cpu());
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support trim_start");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support trim_start");
-            }
-        })
+        compute_string("trim_start", |sk| sk.trim_start(self.inner.on_cpu()))
     }
 
     /// Returns a new encrypted string with whitespace removed from the end.
@@ -58,24 +39,7 @@ impl FheAsciiString {
     /// assert_eq!(&dec, "   tfhe-rs");
     /// ```
     pub fn trim_end(&self) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().trim_end(&self.inner.on_cpu());
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support trim_end");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support trim_end");
-            }
-        })
+        compute_string("trim_end", |sk| sk.trim_end(self.inner.on_cpu()))
     }
 
     /// Returns a new encrypted string with whitespace removed from both the start and end.
@@ -95,23 +59,6 @@ impl FheAsciiString {
     /// assert_eq!(&dec, "tfhe-rs");
     /// ```
     pub fn trim(&self) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().trim(&self.inner.on_cpu());
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support trim");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support trim");
-            }
-        })
+        compute_string("trim", |sk| sk.trim(self.inner.on_cpu()))
     }
 }

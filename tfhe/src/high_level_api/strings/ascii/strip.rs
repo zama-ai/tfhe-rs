@@ -1,10 +1,8 @@
-use crate::high_level_api::global_state::with_internal_keys;
-use crate::high_level_api::keys::InternalServerKey;
-use crate::high_level_api::re_randomization::ReRandomizationMetadata;
+use super::{new_bool, new_string, with_string_key};
 use crate::high_level_api::strings::ascii::FheAsciiString;
 use crate::high_level_api::strings::traits::FheStringStrip;
-use crate::high_level_api::FheBool;
 use crate::strings::ciphertext::ClearString;
+use crate::FheBool;
 
 impl FheStringStrip<&Self> for FheAsciiString {
     /// If the pattern does match the start of the string, returns a new encrypted string
@@ -33,32 +31,9 @@ impl FheStringStrip<&Self> for FheAsciiString {
     /// assert_eq!(&dec, "-rs");
     /// ```
     fn strip_prefix<'a>(&self, pat: &Self) -> (Self, FheBool) {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let (inner, block) = cpu_key
-                    .string_key()
-                    .strip_prefix(&self.inner.on_cpu(), (&*pat.inner.on_cpu()).into());
-                (
-                    Self::new(
-                        inner,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                    FheBool::new(
-                        block,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strip_prefix");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings strip_prefix");
-            }
+        with_string_key("strip_prefix", |sk, tag| {
+            let (stripped, found) = sk.strip_prefix(self.inner.on_cpu(), pat.inner.on_cpu().into());
+            (new_string(stripped, tag), new_bool(found, tag))
         })
     }
 
@@ -88,32 +63,9 @@ impl FheStringStrip<&Self> for FheAsciiString {
     /// assert_eq!(&dec, "tfhe-rs");
     /// ```
     fn strip_suffix<'a>(&self, pat: &Self) -> (Self, FheBool) {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let (inner, block) = cpu_key
-                    .string_key()
-                    .strip_suffix(&self.inner.on_cpu(), (&*pat.inner.on_cpu()).into());
-                (
-                    Self::new(
-                        inner,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                    FheBool::new(
-                        block,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strip_suffix");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings string_suffix");
-            }
+        with_string_key("strip_suffix", |sk, tag| {
+            let (stripped, found) = sk.strip_suffix(self.inner.on_cpu(), pat.inner.on_cpu().into());
+            (new_string(stripped, tag), new_bool(found, tag))
         })
     }
 }
@@ -145,32 +97,9 @@ impl FheStringStrip<&ClearString> for FheAsciiString {
     /// assert_eq!(&dec, "-rs");
     /// ```
     fn strip_prefix<'a>(&self, pat: &ClearString) -> (Self, FheBool) {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let (inner, block) = cpu_key
-                    .string_key()
-                    .strip_prefix(&self.inner.on_cpu(), pat.into());
-                (
-                    Self::new(
-                        inner,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                    FheBool::new(
-                        block,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strip_prefix");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings strip_prefix");
-            }
+        with_string_key("strip_prefix", |sk, tag| {
+            let (stripped, found) = sk.strip_prefix(self.inner.on_cpu(), pat.into());
+            (new_string(stripped, tag), new_bool(found, tag))
         })
     }
 
@@ -200,32 +129,9 @@ impl FheStringStrip<&ClearString> for FheAsciiString {
     /// assert_eq!(&dec, "tfhe-rs");
     /// ```
     fn strip_suffix<'a>(&self, pat: &ClearString) -> (Self, FheBool) {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let (inner, block) = cpu_key
-                    .string_key()
-                    .strip_suffix(&self.inner.on_cpu(), pat.into());
-                (
-                    Self::new(
-                        inner,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                    FheBool::new(
-                        block,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strip_suffix");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings strip_suffix");
-            }
+        with_string_key("strip_suffix", |sk, tag| {
+            let (stripped, found) = sk.strip_suffix(self.inner.on_cpu(), pat.into());
+            (new_string(stripped, tag), new_bool(found, tag))
         })
     }
 }

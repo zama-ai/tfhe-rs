@@ -1,13 +1,10 @@
-use crate::high_level_api::global_state::with_internal_keys;
-use crate::high_level_api::integers::FheUint16;
-use crate::high_level_api::keys::InternalServerKey;
-use crate::high_level_api::re_randomization::ReRandomizationMetadata;
+use super::{compute_string, with_string_key};
 use crate::high_level_api::strings::ascii::FheAsciiString;
-use crate::high_level_api::traits::FheTrivialEncrypt;
-use crate::prelude::FheStringRepeat;
+use crate::high_level_api::strings::traits::FheStringRepeat;
+use crate::prelude::{FheTrivialEncrypt, Tagged};
 use crate::strings::ciphertext::UIntArg;
 use crate::strings::client_key::EncU16;
-use crate::{FheBool, Tag};
+use crate::{FheBool, FheUint16, ReRandomizationMetadata, Tag};
 
 pub enum FheStringLen {
     NoPadding(u16),
@@ -100,22 +97,12 @@ impl FheAsciiString {
     /// }
     /// ```
     pub fn len(&self) -> FheStringLen {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let mut len = cpu_key.string_key().len(&self.inner.on_cpu()).into();
-                if let FheStringLen::Padding(len) = &mut len {
-                    len.tag = cpu_key.tag.clone();
-                }
-                len
+        with_string_key("len", |sk, tag| {
+            let mut len = sk.len(self.inner.on_cpu()).into();
+            if let FheStringLen::Padding(len) = &mut len {
+                *len.tag_mut() = tag.clone();
             }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings len");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings len");
-            }
+            len
         })
     }
 
@@ -149,22 +136,12 @@ impl FheAsciiString {
     /// }
     /// ```
     pub fn is_empty(&self) -> FheStringIsEmpty {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let mut result = cpu_key.string_key().is_empty(&self.inner.on_cpu()).into();
-                if let FheStringIsEmpty::Padding(r) = &mut result {
-                    r.tag = cpu_key.tag.clone();
-                }
-                result
+        with_string_key("is_empty", |sk, tag| {
+            let mut result = sk.is_empty(self.inner.on_cpu()).into();
+            if let FheStringIsEmpty::Padding(r) = &mut result {
+                *r.tag_mut() = tag.clone();
             }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings is_empty");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings is_empty");
-            }
+            result
         })
     }
 
@@ -186,24 +163,7 @@ impl FheAsciiString {
     /// assert_eq!(&dec, "tfhe-rs");
     /// ```
     pub fn to_lowercase(&self) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().to_lowercase(&self.inner.on_cpu());
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings to_lowercase");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings to_lowercase");
-            }
-        })
+        compute_string("to_lowercase", |sk| sk.to_lowercase(self.inner.on_cpu()))
     }
 
     /// Returns a new encrypted string with all characters converted to uppercase.
@@ -224,24 +184,7 @@ impl FheAsciiString {
     /// assert_eq!(&dec, "TFHE-RS");
     /// ```
     pub fn to_uppercase(&self) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().to_uppercase(&self.inner.on_cpu());
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings to_uppercase");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings to_uppercase");
-            }
-        })
+        compute_string("to_uppercase", |sk| sk.to_uppercase(self.inner.on_cpu()))
     }
 
     /// Concatenates two encrypted strings and returns the result as a new encrypted string.
@@ -263,25 +206,8 @@ impl FheAsciiString {
     /// assert_eq!(&dec, "tfhe-rs");
     /// ```
     pub fn concat(&self, other: &Self) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .concat(&self.inner.on_cpu(), &other.inner.on_cpu());
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings concatenating");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings concatenating");
-            }
+        compute_string("concat", |sk| {
+            sk.concat(self.inner.on_cpu(), other.inner.on_cpu())
         })
     }
 }
@@ -305,25 +231,8 @@ impl FheStringRepeat<u16> for FheAsciiString {
     /// assert_eq!(&dec, "tfhe tfhe tfhe ");
     /// ```
     fn repeat(&self, count: u16) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key
-                    .string_key()
-                    .repeat(&self.inner.on_cpu(), &UIntArg::Clear(count));
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings repeat");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings repeat");
-            }
+        compute_string("repeat", |sk| {
+            sk.repeat(self.inner.on_cpu(), &UIntArg::Clear(count))
         })
     }
 }
@@ -356,26 +265,11 @@ impl FheStringRepeat<(FheUint16, u16)> for FheAsciiString {
     /// assert_eq!(&dec, &expected);
     /// ```
     fn repeat(&self, (count, bound): (FheUint16, u16)) -> Self {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let inner = cpu_key.string_key().repeat(
-                    &self.inner.on_cpu(),
-                    &UIntArg::Enc(EncU16::new(count.ciphertext.into_cpu(), Some(bound))),
-                );
-                Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings repeat");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings repeat");
-            }
+        compute_string("repeat", |sk| {
+            sk.repeat(
+                self.inner.on_cpu(),
+                &UIntArg::Enc(EncU16::new(count.into_raw_parts().0, Some(bound))),
+            )
         })
     }
 }

@@ -1,6 +1,4 @@
-use crate::high_level_api::global_state::with_internal_keys;
-use crate::high_level_api::keys::InternalServerKey;
-use crate::high_level_api::re_randomization::ReRandomizationMetadata;
+use super::{new_bool, new_u32, with_string_key};
 use crate::high_level_api::strings::ascii::FheAsciiString;
 use crate::high_level_api::strings::traits::FheStringFind;
 use crate::strings::ciphertext::ClearString;
@@ -30,32 +28,9 @@ impl FheStringFind<&Self> for FheAsciiString {
     /// assert_eq!(pos, 1);
     /// ```
     fn find(&self, pat: &Self) -> (FheUint32, FheBool) {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let (inner, block) = cpu_key
-                    .string_key()
-                    .find(&self.inner.on_cpu(), (&*pat.inner.on_cpu()).into());
-                (
-                    FheUint32::new(
-                        inner,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                    FheBool::new(
-                        block,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings find");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings find");
-            }
+        with_string_key("find", |sk, tag| {
+            let (index, found) = sk.find(self.inner.on_cpu(), pat.inner.on_cpu().into());
+            (new_u32(index, tag), new_bool(found, tag))
         })
     }
 
@@ -82,32 +57,9 @@ impl FheStringFind<&Self> for FheAsciiString {
     /// assert_eq!(pos, 11);
     /// ```
     fn rfind(&self, pat: &Self) -> (FheUint32, FheBool) {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let (inner, block) = cpu_key
-                    .string_key()
-                    .rfind(&self.inner.on_cpu(), (&*pat.inner.on_cpu()).into());
-                (
-                    FheUint32::new(
-                        inner,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                    FheBool::new(
-                        block,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings rfind");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings rfind");
-            }
+        with_string_key("rfind", |sk, tag| {
+            let (index, found) = sk.rfind(self.inner.on_cpu(), pat.inner.on_cpu().into());
+            (new_u32(index, tag), new_bool(found, tag))
         })
     }
 }
@@ -136,30 +88,9 @@ impl FheStringFind<&ClearString> for FheAsciiString {
     /// assert_eq!(pos, 1);
     /// ```
     fn find(&self, pat: &ClearString) -> (FheUint32, FheBool) {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let (inner, block) = cpu_key.string_key().find(&self.inner.on_cpu(), pat.into());
-                (
-                    FheUint32::new(
-                        inner,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                    FheBool::new(
-                        block,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings find");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings find");
-            }
+        with_string_key("find", |sk, tag| {
+            let (index, found) = sk.find(self.inner.on_cpu(), pat.into());
+            (new_u32(index, tag), new_bool(found, tag))
         })
     }
 
@@ -186,30 +117,9 @@ impl FheStringFind<&ClearString> for FheAsciiString {
     /// assert_eq!(pos, 11);
     /// ```
     fn rfind(&self, pat: &ClearString) -> (FheUint32, FheBool) {
-        with_internal_keys(|keys| match keys {
-            InternalServerKey::Cpu(cpu_key) => {
-                let (inner, block) = cpu_key.string_key().rfind(&self.inner.on_cpu(), pat.into());
-                (
-                    FheUint32::new(
-                        inner,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                    FheBool::new(
-                        block,
-                        cpu_key.tag.clone(),
-                        ReRandomizationMetadata::default(),
-                    ),
-                )
-            }
-            #[cfg(feature = "gpu")]
-            InternalServerKey::Cuda(_) => {
-                panic!("gpu does not support strings rfind");
-            }
-            #[cfg(feature = "hpu")]
-            InternalServerKey::Hpu(_) => {
-                panic!("hpu does not support strings rfind");
-            }
+        with_string_key("rfind", |sk, tag| {
+            let (index, found) = sk.rfind(self.inner.on_cpu(), pat.into());
+            (new_u32(index, tag), new_bool(found, tag))
         })
     }
 }
