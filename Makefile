@@ -1907,6 +1907,12 @@ check_md_docs_are_tested:
 check_local_workspace_version:
 	RUSTFLAGS="" cargo xtask check-local-workspace-version
 
+# Same toolchain, profile and flags as `cargo xtask`: what is tested is what the recipes run, and
+# its build is shared with them.
+.PHONY: test_tasks # Run tests for the helper tasks crate
+test_tasks:
+	RUSTFLAGS="" cargo test -p tasks
+
 .PHONY: release_status # Show which released crates need a version bump, a tag or a publish
 release_status:
 	RUSTFLAGS="" cargo xtask release-status
@@ -2794,6 +2800,7 @@ pcc_batch_1:
 	$(call run_recipe_with_details,lint_doc)
 	$(call run_recipe_with_details,check_md_docs_are_tested)
 	$(call run_recipe_with_details,check_local_workspace_version)
+	$(call run_recipe_with_details,test_tasks)
 	$(call run_recipe_with_details,check_intra_md_links)
 	$(call run_recipe_with_details,check_doc_paths_use_dash)
 	$(call run_recipe_with_details,test_tfhe_lints)
