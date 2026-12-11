@@ -154,6 +154,9 @@ jobs:
           persist-credentials: "false"
           token: ${{ env.CHECKOUT_TOKEN }}
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       - name: Install latest stable
         uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # zizmor: ignore[stale-action-refs] this action doesn't create releases
         with:

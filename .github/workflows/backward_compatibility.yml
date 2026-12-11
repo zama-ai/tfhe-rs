@@ -33,6 +33,9 @@ jobs:
           persist-credentials: "true"
           fetch-depth: 2
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       - name: Resolve base commit
         id: base
         env:
