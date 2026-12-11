@@ -1748,7 +1748,7 @@ mod tests {
         let pk = crate::CompactPublicKey::new(&ck);
 
         let clear_integer = rand::random::<u32>();
-        let clear_booleans = [false, rand::random::<bool>()];
+        let clear_booleans = [false, true];
         println!("clear_integer: {clear_integer}, clear_booleans: {clear_booleans:?}");
 
         let compact_list = CompactCiphertextList::builder(&pk)
