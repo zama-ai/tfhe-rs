@@ -1,3 +1,4 @@
 *.hpu filter=lfs diff=lfs merge=lfs -text
 *.bcode filter=lfs diff=lfs merge=lfs -text
 *.cbor filter=lfs diff=lfs merge=lfs -text
+apps/consensus-test-vectors/keys/**/*.bin filter=lfs diff=lfs merge=lfs -text
