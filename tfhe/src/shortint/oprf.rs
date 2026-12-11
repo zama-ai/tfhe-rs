@@ -199,14 +199,14 @@ impl<C: Container<Element = c64>> OprfBootstrappingKey<C> {
         }
     }
 
-    pub(crate) fn polynomial_size(&self) -> PolynomialSize {
+    pub fn polynomial_size(&self) -> PolynomialSize {
         match self {
             Self::Classic { bsk } => bsk.polynomial_size(),
             Self::MultiBit { fourier_bsk, .. } => fourier_bsk.polynomial_size(),
         }
     }
 
-    pub(crate) fn glwe_size(&self) -> GlweSize {
+    pub fn glwe_size(&self) -> GlweSize {
         match self {
             Self::Classic { bsk } => bsk.glwe_size(),
             Self::MultiBit { fourier_bsk, .. } => fourier_bsk.glwe_size(),
@@ -697,6 +697,14 @@ impl<C: Container<Element = c64> + Sync> GenericOprfServerKey<C> {
 
     pub fn into_raw_parts(self) -> OprfBootstrappingKey<C> {
         self.inner
+    }
+
+    pub fn glwe_size(&self) -> GlweSize {
+        self.inner.glwe_size()
+    }
+
+    pub fn polynomial_size(&self) -> PolynomialSize {
+        self.inner.polynomial_size()
     }
 
     /// Uniformly generates a batch of encrypted random bit-chunks from a single seed in one call.

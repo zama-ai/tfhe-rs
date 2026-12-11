@@ -8,7 +8,7 @@ pub use radix_parallel::kv_store::{CompressedKVStore, KVStore};
 
 use super::backward_compatibility::server_key::{CompressedServerKeyVersions, ServerKeyVersions};
 use crate::conformance::ParameterSetConformant;
-use crate::core_crypto::prelude::UnsignedInteger;
+use crate::core_crypto::prelude::{GlweSize, PolynomialSize, UnsignedInteger};
 use crate::integer::client_key::ClientKey;
 use crate::shortint::atomic_pattern::AtomicPatternParameters;
 use crate::shortint::ciphertext::{Degree, MaxDegree};
@@ -125,6 +125,14 @@ impl ServerKey {
     pub fn is_compatible_with_strings(&self) -> bool {
         self.message_modulus()
             .is_compatible_with_strings(self.carry_modulus())
+    }
+
+    pub fn glwe_size(&self) -> GlweSize {
+        self.key.glwe_size()
+    }
+
+    pub fn polynomial_size(&self) -> PolynomialSize {
+        self.key.polynomial_size()
     }
 }
 

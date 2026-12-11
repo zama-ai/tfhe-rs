@@ -1602,36 +1602,6 @@ impl NoiseSquashingKey {
         }
     }
 
-    pub fn polynomial_size(&self) -> PolynomialSize {
-        match self.atomic_pattern() {
-            AtomicPatternNoiseSquashingKey::Standard(
-                standard_atomic_pattern_noise_squashing_key,
-            ) => standard_atomic_pattern_noise_squashing_key
-                .bootstrapping_key()
-                .polynomial_size(),
-            AtomicPatternNoiseSquashingKey::KeySwitch32(
-                ks32_atomic_pattern_noise_squashing_key,
-            ) => ks32_atomic_pattern_noise_squashing_key
-                .bootstrapping_key()
-                .polynomial_size(),
-        }
-    }
-
-    pub fn glwe_size(&self) -> GlweSize {
-        match self.atomic_pattern() {
-            AtomicPatternNoiseSquashingKey::Standard(
-                standard_atomic_pattern_noise_squashing_key,
-            ) => standard_atomic_pattern_noise_squashing_key
-                .bootstrapping_key()
-                .glwe_size(),
-            AtomicPatternNoiseSquashingKey::KeySwitch32(
-                ks32_atomic_pattern_noise_squashing_key,
-            ) => ks32_atomic_pattern_noise_squashing_key
-                .bootstrapping_key()
-                .glwe_size(),
-        }
-    }
-
     pub fn br_input_modulus_log(&self) -> CiphertextModulusLog {
         match self.atomic_pattern() {
             AtomicPatternNoiseSquashingKey::Standard(

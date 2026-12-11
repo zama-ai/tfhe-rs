@@ -740,6 +740,14 @@ impl<AP: AtomicPattern> GenericServerKey<AP> {
         self.atomic_pattern.ciphertext_lwe_dimension()
     }
 
+    pub fn glwe_size(&self) -> GlweSize {
+        self.atomic_pattern.lookup_table_size().glwe_size()
+    }
+
+    pub fn polynomial_size(&self) -> PolynomialSize {
+        self.atomic_pattern.lookup_table_size().polynomial_size()
+    }
+
     pub fn as_view(&self) -> GenericServerKey<&AP> {
         GenericServerKey {
             atomic_pattern: &self.atomic_pattern,

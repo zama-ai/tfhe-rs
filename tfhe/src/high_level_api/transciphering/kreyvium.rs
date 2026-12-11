@@ -1,6 +1,6 @@
 use super::TranscipherSession;
 use crate::high_level_api::backward_compatibility::transciphering::KreyviumFheKeyVersions;
-use crate::high_level_api::errors::UninitializedServerKey;
+use crate::high_level_api::errors::{UninitializedServerKey, UninitializedTranscipheringKey};
 #[cfg(feature = "gpu")]
 use crate::high_level_api::global_state::cuda_clone;
 use crate::high_level_api::global_state::try_with_internal_keys;
@@ -140,7 +140,9 @@ impl KreyviumFheKey {
     pub fn new_random(seed: impl OprfSeed) -> crate::Result<Self> {
         try_with_internal_keys(|keys| match keys {
             Some(InternalServerKey::Cpu(cpu_key)) => {
-                let transciphering_key = cpu_key.transciphering_key()?;
+                let transciphering_key = cpu_key
+                    .transciphering_key()
+                    .ok_or(UninitializedTranscipheringKey)?;
                 let shortint_sks = &cpu_key.key.key.key;
                 Ok(Self::new_cpu(
                     TranscipheringKreyviumFheKey::new_random(
