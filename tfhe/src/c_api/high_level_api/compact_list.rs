@@ -14,7 +14,9 @@ use crate::c_api::high_level_api::utils::{
 };
 #[cfg(feature = "zk-pok")]
 use crate::c_api::high_level_api::zk::{CompactPkeCrs, ZkComputeLoad};
-use crate::c_api::utils::{catch_panic, get_mut_checked, get_ref_checked};
+use crate::c_api::utils::{
+    catch_panic, check_ptr_is_non_null_and_aligned, get_mut_checked, get_ref_checked,
+};
 use crate::conformance::{ListSizeConstraint, ParameterSetConformant};
 use crate::prelude::CiphertextList;
 use std::ffi::c_int;
@@ -100,6 +102,7 @@ pub unsafe extern "C" fn compact_ciphertext_list_builder_new(
     builder: *mut *mut CompactCiphertextListBuilder,
 ) -> c_int {
     catch_panic(|| {
+        check_ptr_is_non_null_and_aligned(builder).unwrap();
         let pk = get_ref_checked(compact_public_key).unwrap();
 
         let inner = crate::high_level_api::CompactCiphertextListBuilder::new(&pk.0);
@@ -114,6 +117,7 @@ pub unsafe extern "C" fn compact_ciphertext_list_builder_build(
     list: *mut *mut CompactCiphertextList,
 ) -> c_int {
     catch_panic(|| {
+        check_ptr_is_non_null_and_aligned(list).unwrap();
         let builder = get_ref_checked(builder).unwrap();
 
         let inner = builder.0.build();
@@ -128,6 +132,7 @@ pub unsafe extern "C" fn compact_ciphertext_list_builder_build_packed(
     list: *mut *mut CompactCiphertextList,
 ) -> c_int {
     catch_panic(|| {
+        check_ptr_is_non_null_and_aligned(list).unwrap();
         let builder = get_ref_checked(builder).unwrap();
 
         let inner = builder.0.build_packed();
@@ -147,6 +152,7 @@ pub unsafe extern "C" fn compact_ciphertext_list_builder_build_with_proof_packed
     list: *mut *mut ProvenCompactCiphertextList,
 ) -> c_int {
     catch_panic(|| {
+        check_ptr_is_non_null_and_aligned(list).unwrap();
         let builder = get_ref_checked(builder).unwrap();
         let crs = get_ref_checked(crs).unwrap();
 
@@ -232,6 +238,7 @@ pub unsafe extern "C" fn compact_ciphertext_list_expand(
     expander: *mut *mut CompactCiphertextListExpander,
 ) -> c_int {
     catch_panic(|| {
+        check_ptr_is_non_null_and_aligned(expander).unwrap();
         let list = get_ref_checked(compact_list).unwrap();
 
         let inner = list.0.expand().unwrap();
@@ -251,6 +258,7 @@ pub unsafe extern "C" fn proven_compact_ciphertext_list_verify_and_expand(
     expander: *mut *mut CompactCiphertextListExpander,
 ) -> c_int {
     catch_panic(|| {
+        check_ptr_is_non_null_and_aligned(expander).unwrap();
         let list = get_ref_checked(compact_list).unwrap();
         let crs = get_ref_checked(crs).unwrap();
         let public_key = get_ref_checked(public_key).unwrap();
@@ -278,6 +286,7 @@ pub unsafe extern "C" fn proven_compact_ciphertext_list_expand_without_verificat
     expander: *mut *mut CompactCiphertextListExpander,
 ) -> c_int {
     catch_panic(|| {
+        check_ptr_is_non_null_and_aligned(expander).unwrap();
         let list = get_ref_checked(compact_list).unwrap();
 
         let inner = list.0.expand_without_verification().unwrap();
@@ -292,6 +301,7 @@ pub unsafe extern "C" fn compact_ciphertext_list_expander_len(
     out: *mut usize,
 ) -> c_int {
     catch_panic(|| {
+        check_ptr_is_non_null_and_aligned(out).unwrap();
         let expander = get_ref_checked(expander).unwrap();
         *out = expander.0.len();
     })
@@ -303,15 +313,16 @@ pub unsafe extern "C" fn compact_ciphertext_list_expander_get_kind_of(
     index: usize,
     out: *mut super::FheTypes,
 ) -> c_int {
-    let mut result = None;
+    let mut found = false;
     catch_panic(|| {
+        check_ptr_is_non_null_and_aligned(out).unwrap();
         let expander = get_ref_checked(expander).unwrap();
-        result = expander.0.get_kind_of(index);
+        if let Some(kind) = expander.0.get_kind_of(index) {
+            *out = kind.into();
+            found = true;
+        }
     });
-    result.map_or(1, |r| {
-        *out = r.into();
-        0
-    })
+    c_int::from(!found)
 }
 
 macro_rules! define_compact_ciphertext_list_expander_get {
@@ -328,6 +339,7 @@ macro_rules! define_compact_ciphertext_list_expander_get {
                     out: *mut *mut [<FheUint $num_bits>],
                 ) -> c_int {
                     catch_panic(|| {
+                        check_ptr_is_non_null_and_aligned(out).unwrap();
                         let expander = get_mut_checked(expander).unwrap();
 
                         let inner = expander.0.get(index).unwrap().unwrap();
@@ -351,6 +363,7 @@ macro_rules! define_compact_ciphertext_list_expander_get {
                     out: *mut *mut [<FheInt $num_bits>],
                 ) -> c_int {
                     catch_panic(|| {
+                        check_ptr_is_non_null_and_aligned(out).unwrap();
                         let expander = get_mut_checked(expander).unwrap();
 
                         let inner = expander.0.get(index).unwrap().unwrap();
@@ -376,6 +389,7 @@ pub unsafe extern "C" fn compact_ciphertext_list_expander_get_fhe_bool(
     out: *mut *mut FheBool,
 ) -> c_int {
     catch_panic(|| {
+        check_ptr_is_non_null_and_aligned(out).unwrap();
         let expander = get_mut_checked(expander).unwrap();
 
         let inner = expander.0.get(index).unwrap().unwrap();

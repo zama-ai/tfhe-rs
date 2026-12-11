@@ -79,6 +79,12 @@ int cpk_use_case(Config *config) {
     ok = compact_ciphertext_list_expander_get_kind_of(expander, 3, &type);
     assert(ok == 0 && type == Type_FheUint4);
 
+    ok = compact_ciphertext_list_expander_get_kind_of(expander, 0, NULL);
+    assert(ok == 1);
+
+    ok = compact_ciphertext_list_expander_get_kind_of(expander, len, &type);
+    assert(ok == 1 && type == Type_FheUint2);
+
     // Then how to get the values
     ok = compact_ciphertext_list_expander_get_fhe_uint32(expander, 0, &a);
     assert(ok == 0);
