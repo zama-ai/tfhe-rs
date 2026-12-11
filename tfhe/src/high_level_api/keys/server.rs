@@ -154,17 +154,11 @@ impl ServerKey {
 
     /// Returns the transciphering key, which the ciphers draw their key material from.
     ///
-    /// Unlike [`Self::oprf_key`] this does not fall back to another key: transciphering key
-    /// material must not derive from the compute key nor from the general purpose OPRF key.
-    pub(in crate::high_level_api) fn transciphering_key(
-        &self,
-    ) -> crate::Result<&TranscipheringServerKey> {
-        self.key.transciphering_key.as_ref().ok_or_else(|| {
-            crate::error!(
-                "no transciphering key in this server key, \
-                the config it was built from needs `enable_transciphering`"
-            )
-        })
+    /// Unlike the OPRF key used for pseudo-random generation, this does not fall back to another
+    /// key: transciphering key material must not derive from the compute key nor from the general
+    /// purpose OPRF key.
+    pub fn transciphering_key(&self) -> Option<&TranscipheringServerKey> {
+        self.key.transciphering_key.as_ref()
     }
 
     /// Returns an OPRF key reference for pseudo-random generation.
@@ -293,6 +287,18 @@ impl ServerKey {
         &self,
     ) -> Option<&crate::integer::noise_squashing::NoiseSquashingKey> {
         self.key.noise_squashing_key.as_ref()
+    }
+
+    pub fn decompression_key(&self) -> Option<&DecompressionKey> {
+        self.key.decompression_key.as_ref()
+    }
+
+    /// Returns the dedicated OPRF key, if one was generated.
+    ///
+    /// When it is absent, pseudo-random generation uses the compute server key's bootstrapping
+    /// key instead.
+    pub fn dedicated_oprf_key(&self) -> Option<&OprfServerKey> {
+        self.key.oprf_key.as_ref()
     }
 
     pub fn supports_noise_squashing(&self) -> bool {
@@ -657,13 +663,8 @@ impl CudaServerKey {
     /// GPU counterpart of the CPU transciphering_key, without fallback on another key either
     pub(in crate::high_level_api) fn transciphering_key(
         &self,
-    ) -> crate::Result<&crate::integer::gpu::transciphering::CudaTranscipheringServerKey> {
-        self.key.transciphering_key.as_ref().ok_or_else(|| {
-            crate::error!(
-                "no transciphering key in this server key, \
-                the config it was built from needs `enable_transciphering`"
-            )
-        })
+    ) -> Option<&crate::integer::gpu::transciphering::CudaTranscipheringServerKey> {
+        self.key.transciphering_key.as_ref()
     }
 
     pub(crate) fn oprf_key(&self) -> crate::integer::gpu::CudaOprfServerKeyView<'_> {

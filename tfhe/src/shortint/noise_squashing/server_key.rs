@@ -334,6 +334,14 @@ impl NoiseSquashingKey {
             output_ciphertext_modulus: self.output_ciphertext_modulus,
         }
     }
+
+    pub fn glwe_size(&self) -> GlweSize {
+        self.atomic_pattern.glwe_size()
+    }
+
+    pub fn polynomial_size(&self) -> PolynomialSize {
+        self.atomic_pattern.polynomial_size()
+    }
 }
 
 impl StandardNoiseSquashingKeyView<'_> {
