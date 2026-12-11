@@ -1,6 +1,12 @@
 use crate::core_crypto::commons::dispersion::Variance;
+use crate::core_crypto::commons::math::random::XofSeed;
+use crate::core_crypto::commons::parameters::LweCiphertextCount;
 use crate::core_crypto::commons::traits::container::Container;
+use crate::core_crypto::commons::traits::contiguous_entity_container::ContiguousEntityContainer;
+use crate::core_crypto::entities::LweCiphertextOwned;
 use crate::nist_submission::NIST_META_PARAMS_2_2;
+use crate::shortint::atomic_pattern::AtomicPattern;
+use crate::shortint::ciphertext::{NoiseLevel, ReRandomizationSeed};
 use crate::shortint::client_key::ClientKey;
 use crate::shortint::engine::ShortintEngine;
 use crate::shortint::key_switching_key::{KeySwitchingKeyBuildHelper, KeySwitchingKeyView};
@@ -9,9 +15,7 @@ use crate::shortint::parameters::{
     ReRandomizationParameters,
 };
 use crate::shortint::public_key::compact::{CompactPrivateKey, CompactPublicKey};
-use crate::shortint::server_key::tests::noise_distribution::br_rerand_dp_ks_ms::{
-    br_rerand_dp_ks_any_ms, SCALAR_MUL_AFTER_RERAND,
-};
+use crate::shortint::server_key::tests::noise_distribution::br_rerand_dp_ks_ms::br_rerand_dp_ks_any_ms;
 use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulation::{
     DynLwe, NoiseSimulationGenericBootstrapKey, NoiseSimulationGlwe, NoiseSimulationLwe,
     NoiseSimulationLweKeyswitchKey, NoiseSimulationModulus, NoiseSimulationModulusSwitchConfig,
@@ -19,6 +23,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
     TestJsonRecorder, TestKind,
 };
+use crate::shortint::server_key::tests::noise_distribution::utils::traits::AllocateLweBootstrapResult;
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     mean_and_variance_check, noise_check, normality_check, pfail_check, update_ap_params_for_pfail,
     DecryptionAndNoiseResult, NoiseSample, PfailTestMeta, PfailTestResult,
@@ -28,6 +33,7 @@ use crate::shortint::server_key::tests::noise_distribution::{
 };
 use crate::shortint::server_key::tests::parameterized_test::create_parameterized_stringified_test;
 use crate::shortint::server_key::ServerKey;
+use crate::shortint::Ciphertext;
 use crate::this_function_name;
 use rayon::prelude::*;
 
@@ -393,6 +399,8 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
         .matches_shortint_server_key_modulus_switch_config(modulus_switch_config));
     assert!(noise_simulation_bsk.matches_actual_shortint_server_key(&sks));
 
+    let max_scalar_mul = sks.max_noise_level.get();
+
     let (
         (_input_sim, _after_br_sim),
         (_input_zero_rerand_sim, _after_ksed_zero_rerand_sim),
@@ -420,7 +428,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
             &noise_simulation_bsk,
             noise_simulation_input_zero_rerand,
             noise_simulation_ksk_rerand.as_ref(),
-            SCALAR_MUL_AFTER_RERAND,
+            max_scalar_mul,
             &noise_simulation_ksk,
             noise_simulation_modulus_switch_config.as_ref(),
             &noise_simulation_accumulator,
@@ -455,7 +463,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
             &sks,
             cpk_zero_sample_input,
             ksk_rerand.as_ref(),
-            SCALAR_MUL_AFTER_RERAND,
+            max_scalar_mul,
             &sks,
             modulus_switch_config,
             &id_lut,
@@ -497,7 +505,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise(
                     &cks,
                     &sks,
                     0,
-                    SCALAR_MUL_AFTER_RERAND,
+                    max_scalar_mul,
                 );
                 (before_ms.value, after_ms.value)
             })
@@ -560,7 +568,8 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
         assert_eq!(original_message_modulus.0, 4);
         assert_eq!(original_carry_modulus.0, 4);
 
-        // Update parameters to fail more frequently by inflating the carry modulus
+        // Update parameters to fail more frequently by inflating the carry modulus, allows to keep
+        // the max multiplication without risks of message overflow
         let (original_pfail_and_precision, new_expected_pfail_and_precision) =
             update_ap_params_for_pfail(
                 &mut ap_params,
@@ -616,6 +625,8 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
         .as_ref()
         .map(|ksk_rerand_builder| ksk_rerand_builder.as_key_switching_key_view());
 
+    let max_scalar_mul = sks.max_noise_level.get();
+
     let total_runs_for_expected_fails = pfail_test_meta.total_runs_for_expected_fails();
 
     let measured_fails: f64 = (0..total_runs_for_expected_fails)
@@ -630,7 +641,7 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
                 &cks,
                 &sks,
                 0,
-                SCALAR_MUL_AFTER_RERAND,
+                max_scalar_mul,
             );
             after_ms_decryption_result.failure_as_f64()
         })
@@ -641,10 +652,163 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail(
     pfail_check(&pfail_test_meta, test_result, &recorder);
 }
 
+/// Test function to verify that the noise checking tools match the re-randomization of the NIST
+/// submission followed by the atomic pattern implemented in shortint
+fn sanity_check_encrypt_br_rerand_dp_ks_ms_pbs(meta_params: MetaParameters, filename_suffix: &str) {
+    let function_name = this_function_name!();
+    let recorder = TestJsonRecorder::new_cpu(
+        &meta_params,
+        filename_suffix,
+        function_name.as_str(),
+        TestKind::Sanity,
+    );
+    let (compute_params, re_rand_parameters) = {
+        let compute_params = meta_params
+            .compute_parameters
+            .with_deterministic_execution();
+
+        (
+            compute_params,
+            meta_params
+                .rerandomization_parameters()
+                .expect("This test requires rerand to be available in parameters"),
+        )
+    };
+
+    let cks = ClientKey::new(compute_params);
+    let sks = ServerKey::new(&cks);
+    let compact_private_key;
+
+    // Create private key for the CPK depending on configuration, as the noise and pfail checks do
+    let (cpk_private_key, rerand_ksk_params) = match re_rand_parameters {
+        ReRandomizationParameters::LegacyDedicatedCPKWithKeySwitch { rerand_ksk_params } => {
+            let dedicated_cpk_params = meta_params.dedicated_compact_public_key_parameters.unwrap();
+            let cpk_params = {
+                let mut cpk_params = dedicated_cpk_params.pke_params;
+                cpk_params.expansion_kind =
+                    CompactCiphertextListExpansionKind::NoCasting(compute_params.atomic_pattern());
+                cpk_params
+            };
+
+            compact_private_key = CompactPrivateKey::new(cpk_params);
+            (compact_private_key.as_view(), Some(rerand_ksk_params))
+        }
+        ReRandomizationParameters::DerivedCPKWithoutKeySwitch => ((&cks).try_into().unwrap(), None),
+    };
+
+    let cpk = CompactPublicKey::new(&cpk_private_key);
+
+    let ksk_rerand_builder = rerand_ksk_params.map(|rerand_ksk_params| {
+        KeySwitchingKeyBuildHelper::new((&cpk_private_key, None), (&cks, &sks), rerand_ksk_params)
+    });
+    let ksk_rerand = ksk_rerand_builder
+        .as_ref()
+        .map(|ksk_rerand_builder| ksk_rerand_builder.as_key_switching_key_view());
+
+    let modulus_switch_config = sks.noise_simulation_modulus_switch_config();
+    let compute_br_input_modulus_log = sks.br_input_modulus_log();
+
+    let max_scalar_mul = sks.max_noise_level.get();
+
+    let id_lut = sks.generate_lookup_table(|x| x);
+
+    let mut results: Vec<(DynLwe, Ciphertext)> = Vec::new();
+
+    for idx in 0..10 {
+        let seed_bytes = vec![idx as u8; 256 / 8];
+        let rerand_xof_seed = XofSeed::new(seed_bytes, *b"TFHE_Enc");
+
+        // Manually build as the seed is made non Clone to protect user normally
+        let noise_simulation_rerand_seed = ReRandomizationSeed(rerand_xof_seed.clone());
+        let shortint_rerand_seed = ReRandomizationSeed(rerand_xof_seed);
+
+        let sample_input = cks.encrypt_noiseless_pbs_input_dyn_lwe(compute_br_input_modulus_log, 0);
+
+        let cpk_zero_sample_input = {
+            let compact_list = cpk
+                .prepare_cpk_zero_for_rerand(noise_simulation_rerand_seed, LweCiphertextCount(1));
+            let zero_list = compact_list.expand_into_lwe_ciphertext_list();
+
+            let zero = zero_list.get(0);
+
+            DynLwe::U64(LweCiphertextOwned::from_container(
+                zero.as_ref().to_vec(),
+                zero.ciphertext_modulus(),
+            ))
+        };
+
+        let (
+            (_input, after_br),
+            (_input_zero_rerand, _after_ksed_zero_rerand),
+            _after_rerand,
+            _after_dp,
+            _after_ks,
+            _before_ms,
+            after_ms,
+        ) = br_rerand_dp_ks_any_ms(
+            sample_input,
+            &sks,
+            cpk_zero_sample_input,
+            ksk_rerand.as_ref(),
+            max_scalar_mul,
+            &sks,
+            modulus_switch_config,
+            &id_lut,
+            compute_br_input_modulus_log,
+            &mut (),
+        );
+
+        // Complete the AP by computing the PBS to match shortint
+        let mut pbs_result = id_lut.allocate_lwe_bootstrap_result(&mut ());
+        sks.apply_generic_blind_rotation(&after_ms, &mut pbs_result, &id_lut);
+
+        // Shortint APIs are not granular enough to inject arbitrary LWEs as input to the blind
+        // rotate step of the PBS, so shortint starts from the output of the blind rotate of the
+        // test case, as in sanity_check_encrypt_br_dp_ks_pbs.
+        let mut shortint_res = Ciphertext::new(
+            after_br.into_lwe_64(),
+            id_lut.degree,
+            NoiseLevel::NOMINAL,
+            sks.message_modulus,
+            sks.carry_modulus,
+            sks.atomic_pattern.kind(),
+        );
+
+        cpk.nist_submission_re_randomize_ciphertexts(
+            core::slice::from_mut(&mut shortint_res),
+            ksk_rerand
+                .as_ref()
+                .map(|ksk_rerand| &ksk_rerand.key_switching_key_material),
+            shortint_rerand_seed,
+        )
+        .unwrap();
+
+        sks.unchecked_scalar_mul_assign(&mut shortint_res, max_scalar_mul.try_into().unwrap());
+        sks.apply_lookup_table_assign(&mut shortint_res, &id_lut);
+
+        results.push((pbs_result, shortint_res));
+    }
+
+    let all_results_match = results
+        .iter()
+        .all(|(lhs, rhs)| lhs.as_lwe_64() == rhs.ct.as_view());
+
+    recorder.write_without_result(all_results_match, None);
+
+    // We check each step to preserve failure details and print the invalid case if one occurs
+    for (pbs_result, shortint_res) in results.iter() {
+        assert_eq!(pbs_result.as_lwe_64(), shortint_res.ct.as_view());
+    }
+}
+
 create_parameterized_stringified_test!(noise_check_encrypt_br_rerand_dp_ks_ms_noise {
     NIST_META_PARAMS_2_2,
 });
 
 create_parameterized_stringified_test!(noise_check_encrypt_br_rerand_dp_ks_ms_pfail {
+    NIST_META_PARAMS_2_2,
+});
+
+create_parameterized_stringified_test!(sanity_check_encrypt_br_rerand_dp_ks_ms_pbs {
     NIST_META_PARAMS_2_2,
 });

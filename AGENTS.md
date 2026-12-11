@@ -92,13 +92,16 @@ The shortint, integer and high-level API suites take hours and many GB of RAM. N
 ```bash
 RUSTFLAGS="-C target-cpu=native" cargo test --profile devo \
   --features=integer,internal-keycache -p tfhe -- \
+  --test-threads=1 \
   integer::block_decomposition::tests::test_bit_block_decomposer --exact
 ```
 
+- Always pass `--test-threads=1`, as in the command above. By default libtest runs the tests matched by the filter in parallel, and each test already spreads its work over all the cores: run together, they starve each other of CPU and individual tests stop making progress.
 - Take the feature list from the layer's `test_*` target in the Makefile (`test_core_crypto`, `test_shortint`, `test_integer`, `test_high_level_api`, …).
 - `--profile devo` is optimized without LTO and compiles much faster than the Makefile default (`release`, fat LTO). `make test_integer CARGO_PROFILE=devo` runs the whole integer suite with this profile.
 - Most shortint/integer tests are generated per parameter set by `create_parameterized_test!`; filter on the function name to run every variant, or on the full generated name for one.
 - `FAST_TESTS` and `NIGHTLY_TESTS` select subsets of tests in the CI test scripts (`scripts/test_filtering.py`). `NIGHTLY_TESTS` has nothing to do with the nightly toolchain.
+- The noise and pfail checks (`test_noise_check_*`) are statistical tests: by default each sample generates its own keys and a pfail check runs a million samples, which is far too heavy to validate a change. For a quick check of noise and pfail, run them with `TFHE_RS_TESTS_NOISE_MEASUREMENT_USE_SINGLE_KEY_DEBUG=1` (one key set for all the samples) and `TFHE_RS_TESTS_NOISE_MEASUREMENT_SHORT_PFAIL_TESTS_DEBUG=1` (a pfail check only runs the samples needed to expect 200 failures) set in the environment.
 - `.lfsconfig` disables automatic Git LFS fetching. Test data is pulled by `make pull_*` targets (`pull_backward_compat_data`, `pull_test_vectors`, …).
 - Investigate each test failure. Do not call a failure "pre-existing" or "unrelated" until you have followed the call chain and found the cause.
 - In a sandboxed environment (a container, a VM), if the cause of a failure seems to lie outside the sandbox (the host machine, a folder shared with it, the network), stop and report the failure to the user with what you observed, instead of investigating further: the user can look there, you cannot.

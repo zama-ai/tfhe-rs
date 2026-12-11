@@ -275,11 +275,22 @@ impl ReRandomizationSeedGen {
     }
 }
 
-/// Checks that `ct` can be re-randomized then bootstrapped by `server_key` without changing the
-/// value it encrypts.
+/// Bootstrap that ends the re-randomization of a ciphertext, once an encryption of zero is added to
+/// it.
+#[derive(Clone, Copy)]
+enum ReRandomizationBootstrap<'key> {
+    /// The ciphertext is bootstrapped by the server key with an identity lookup table.
+    Identity(&'key ServerKey),
+    /// The ciphertext is not bootstrapped, as the NIST submission specifies.
+    #[cfg(feature = "experimental")]
+    Skipped,
+}
+
+/// Checks that `ct` can be re-randomized then go through `bootstrap` without changing the value it
+/// encrypts.
 fn check_ciphertext_can_be_re_randomized(
     ct: &Ciphertext,
-    server_key: &ServerKey,
+    bootstrap: ReRandomizationBootstrap<'_>,
 ) -> crate::Result<()> {
     if ct.noise_level() > NoiseLevel::NOMINAL {
         return Err(crate::error!(
@@ -287,6 +298,20 @@ fn check_ciphertext_can_be_re_randomized(
         ));
     }
 
+    match bootstrap {
+        ReRandomizationBootstrap::Identity(server_key) => {
+            check_ciphertext_can_be_bootstrapped(ct, server_key)
+        }
+        #[cfg(feature = "experimental")]
+        ReRandomizationBootstrap::Skipped => Ok(()),
+    }
+}
+
+/// Checks that `server_key` can bootstrap `ct` without changing the value it encrypts.
+fn check_ciphertext_can_be_bootstrapped(
+    ct: &Ciphertext,
+    server_key: &ServerKey,
+) -> crate::Result<()> {
     if ct.atomic_pattern != server_key.atomic_pattern.kind() {
         return Err(crate::error!(
             "Mismatched AtomicPatternKind between Ciphertext being re-randomized \
@@ -326,6 +351,31 @@ fn check_ciphertext_can_be_re_randomized(
     }
 
     Ok(())
+}
+
+/// Applies `bootstrap` to `cts`, which must all have passed
+/// [`check_ciphertext_can_be_re_randomized`] with it before the encryptions of zero were added to
+/// them.
+fn bootstrap_re_randomized_ciphertexts(
+    cts: &mut [Ciphertext],
+    bootstrap: ReRandomizationBootstrap<'_>,
+) {
+    match bootstrap {
+        ReRandomizationBootstrap::Identity(server_key) => {
+            let identity_lut = server_key.generate_lookup_table(|x| x);
+
+            cts.par_iter_mut().for_each(|ct| {
+                // The identity does not change the encrypted value: the input degree still bounds
+                // it and is tighter than the degree of the lookup table, which is
+                // the max degree.
+                let input_degree = ct.degree;
+                server_key.apply_lookup_table_assign(ct, &identity_lut);
+                ct.degree = input_degree;
+            });
+        }
+        #[cfg(feature = "experimental")]
+        ReRandomizationBootstrap::Skipped => {}
+    }
 }
 
 impl CompactPublicKey {
@@ -386,14 +436,51 @@ impl CompactPublicKey {
         server_key: &ServerKey,
         seed: ReRandomizationSeed,
     ) -> crate::Result<()> {
+        self.re_randomize_ciphertexts_impl(
+            cts,
+            key_switching_key_material,
+            ReRandomizationBootstrap::Identity(server_key),
+            seed,
+        )
+    }
+
+    /// Re-randomization of the NIST submission: [`Self::re_randomize_ciphertexts`] without its
+    /// bootstrap.
+    ///
+    /// The outputs are the inputs with the encryptions of zero added to them: they keep the degree
+    /// of the inputs and have a nominal noise level, the noise of the encryptions of zero is not
+    /// removed by a bootstrap.
+    #[cfg(feature = "experimental")]
+    pub fn nist_submission_re_randomize_ciphertexts(
+        &self,
+        cts: &mut [Ciphertext],
+        key_switching_key_material: Option<&KeySwitchingKeyMaterialView>,
+        seed: ReRandomizationSeed,
+    ) -> crate::Result<()> {
+        self.re_randomize_ciphertexts_impl(
+            cts,
+            key_switching_key_material,
+            ReRandomizationBootstrap::Skipped,
+            seed,
+        )
+    }
+
+    /// See [`Self::re_randomize_ciphertexts`], `bootstrap` ends the re-randomization.
+    fn re_randomize_ciphertexts_impl(
+        &self,
+        cts: &mut [Ciphertext],
+        key_switching_key_material: Option<&KeySwitchingKeyMaterialView>,
+        bootstrap: ReRandomizationBootstrap<'_>,
+        seed: ReRandomizationSeed,
+    ) -> crate::Result<()> {
         match key_switching_key_material {
-            Some(key_switching_key_material) => self.re_randomize_ciphertexts_with_keyswitch(
+            Some(key_switching_key_material) => self.re_randomize_ciphertexts_with_keyswitch_impl(
                 cts,
-                server_key,
+                bootstrap,
                 key_switching_key_material,
                 seed,
             ),
-            None => self.re_randomize_ciphertexts_without_keyswitch(cts, server_key, seed),
+            None => self.re_randomize_ciphertexts_without_keyswitch_impl(cts, bootstrap, seed),
         }
     }
 
@@ -403,6 +490,18 @@ impl CompactPublicKey {
         &self,
         cts: &mut [Ciphertext],
         server_key: &ServerKey,
+        key_switching_key_material: &KeySwitchingKeyMaterialView,
+        seed: ReRandomizationSeed,
+    ) -> crate::Result<()> {
+        self.re_randomize_ciphertexts(cts, Some(key_switching_key_material), server_key, seed)
+    }
+
+    /// See [`Self::re_randomize_ciphertexts_with_keyswitch`], `bootstrap` ends the
+    /// re-randomization.
+    fn re_randomize_ciphertexts_with_keyswitch_impl(
+        &self,
+        cts: &mut [Ciphertext],
+        bootstrap: ReRandomizationBootstrap<'_>,
         key_switching_key_material: &KeySwitchingKeyMaterialView,
         seed: ReRandomizationSeed,
     ) -> crate::Result<()> {
@@ -423,7 +522,7 @@ impl CompactPublicKey {
                 return Err(crate::error!("{}", err));
             }
 
-            check_ciphertext_can_be_re_randomized(ct, server_key)?;
+            check_ciphertext_can_be_re_randomized(ct, bootstrap)?;
         }
 
         if ksk_pbs_order != PBSOrder::KeyswitchBootstrap {
@@ -457,8 +556,6 @@ impl CompactPublicKey {
 
         let zero_lwes = encryption_of_zero.expand_into_lwe_ciphertext_list();
 
-        let identity_lut = server_key.generate_lookup_table(|x| x);
-
         cts.par_iter_mut()
             .zip(zero_lwes.par_iter())
             .for_each(|(ct, lwe_randomizer_cpk)| {
@@ -485,14 +582,9 @@ impl CompactPublicKey {
                 // We take ciphertexts whose noise level is Nominal or less i.e. Zero, so we can
                 // unconditionally set the noise
                 ct.set_noise_level_to_nominal();
-
-                // The identity does not change the encrypted value: the input degree still bounds
-                // it and is tighter than the degree of the lookup table, which is
-                // the max degree.
-                let input_degree = ct.degree;
-                server_key.apply_lookup_table_assign(ct, &identity_lut);
-                ct.degree = input_degree;
             });
+
+        bootstrap_re_randomized_ciphertexts(cts, bootstrap);
 
         Ok(())
     }
@@ -506,6 +598,17 @@ impl CompactPublicKey {
         server_key: &ServerKey,
         seed: ReRandomizationSeed,
     ) -> crate::Result<()> {
+        self.re_randomize_ciphertexts(cts, None, server_key, seed)
+    }
+
+    /// See [`Self::re_randomize_ciphertexts_without_keyswitch`], `bootstrap` ends the
+    /// re-randomization.
+    fn re_randomize_ciphertexts_without_keyswitch_impl(
+        &self,
+        cts: &mut [Ciphertext],
+        bootstrap: ReRandomizationBootstrap<'_>,
+        seed: ReRandomizationSeed,
+    ) -> crate::Result<()> {
         let key_lwe_size = self.key.lwe_dimension().to_lwe_size();
 
         for ct in cts.iter() {
@@ -515,15 +618,13 @@ impl CompactPublicKey {
                 return Err(crate::error!("{}", err));
             }
 
-            check_ciphertext_can_be_re_randomized(ct, server_key)?;
+            check_ciphertext_can_be_re_randomized(ct, bootstrap)?;
         }
 
         let encryption_of_zero =
             self.prepare_cpk_zero_for_rerand(seed, LweCiphertextCount(cts.len()));
 
         let zero_lwes = encryption_of_zero.expand_into_lwe_ciphertext_list();
-
-        let identity_lut = server_key.generate_lookup_table(|x| x);
 
         cts.par_iter_mut()
             .zip(zero_lwes.par_iter())
@@ -533,14 +634,9 @@ impl CompactPublicKey {
                 // We take ciphertexts whose noise level is Nominal or less i.e. Zero, so we can
                 // unconditionally set the noise
                 ct.set_noise_level_to_nominal();
-
-                // The identity does not change the encrypted value: the input degree still bounds
-                // it and is tighter than the degree of the lookup table, which is
-                // the max degree.
-                let input_degree = ct.degree;
-                server_key.apply_lookup_table_assign(ct, &identity_lut);
-                ct.degree = input_degree;
             });
+
+        bootstrap_re_randomized_ciphertexts(cts, bootstrap);
 
         Ok(())
     }
@@ -606,6 +702,26 @@ pub(crate) mod test {
         assert_ne!(re_randomized.ct.as_ref(), input.ct.as_ref());
         assert_eq!(re_randomized.degree, input.degree);
         assert_eq!(re_randomized.noise_level(), NoiseLevel::NOMINAL);
+    }
+
+    /// Checks that bootstrapping `without_bootstrap` with `server_key` and an identity lookup table
+    /// gives `with_bootstrap`: the re-randomizations they come from only differ by that bootstrap.
+    #[cfg(feature = "experimental")]
+    #[track_caller]
+    pub(crate) fn assert_re_randomizations_only_differ_by_bootstrap(
+        server_key: &ServerKey,
+        without_bootstrap: &[Ciphertext],
+        with_bootstrap: &[Ciphertext],
+    ) {
+        let identity_lut = server_key.generate_lookup_table(|x| x);
+
+        assert_eq!(without_bootstrap.len(), with_bootstrap.len());
+        for (without_bootstrap, with_bootstrap) in without_bootstrap.iter().zip(with_bootstrap) {
+            assert_ne!(without_bootstrap.ct, with_bootstrap.ct);
+
+            let bootstrapped = server_key.apply_lookup_table(without_bootstrap, &identity_lut);
+            assert_eq!(bootstrapped.ct, with_bootstrap.ct);
+        }
     }
 
     /// Test the case where we rerand more ciphertexts that what can be stored in one cpk lwe
@@ -680,6 +796,50 @@ pub(crate) mod test {
         let pubk = CompactPublicKey::new(&privk);
         let ksk_material = ksk_material.as_ref().map(|k| k.as_view());
 
+        test_rerand_with_keys(
+            &cks,
+            &sks,
+            &pubk,
+            ksk_material.as_ref(),
+            ReRandomizationBootstrap::Identity(&sks),
+        );
+
+        #[cfg(feature = "experimental")]
+        {
+            test_rerand_with_keys(
+                &cks,
+                &sks,
+                &pubk,
+                ksk_material.as_ref(),
+                ReRandomizationBootstrap::Skipped,
+            );
+            test_nist_submission_rerand_only_skips_bootstrap(
+                &cks,
+                &sks,
+                &pubk,
+                ksk_material.as_ref(),
+            );
+        }
+    }
+
+    /// Checks the re-randomization with `pubk` and `ksk_material` that ends with `bootstrap`.
+    fn test_rerand_with_keys(
+        cks: &ClientKey,
+        sks: &ServerKey,
+        pubk: &CompactPublicKey,
+        ksk_material: Option<&KeySwitchingKeyMaterialView>,
+        bootstrap: ReRandomizationBootstrap<'_>,
+    ) {
+        let re_randomize = |cts: &mut [Ciphertext], seed: ReRandomizationSeed| match bootstrap {
+            ReRandomizationBootstrap::Identity(server_key) => {
+                pubk.re_randomize_ciphertexts(cts, ksk_material, server_key, seed)
+            }
+            #[cfg(feature = "experimental")]
+            ReRandomizationBootstrap::Skipped => {
+                pubk.nist_submission_re_randomize_ciphertexts(cts, ksk_material, seed)
+            }
+        };
+
         let pke_lwe_dim = pubk.parameters().encryption_lwe_dimension.0;
         let message_modulus = cks.parameters().message_modulus();
 
@@ -707,16 +867,10 @@ pub(crate) mod test {
 
             let inputs = cts.clone();
 
-            pubk.re_randomize_ciphertexts(
-                &mut cts,
-                ksk_material.as_ref(),
-                &sks,
-                seeder.next_seed(),
-            )
-            .unwrap();
+            re_randomize(&mut cts, seeder.next_seed()).unwrap();
 
             for ((ct, input), &clear) in cts.iter().zip(inputs.iter()).zip(&clears) {
-                assert_re_randomization_properties(&cks, input, ct, clear);
+                assert_re_randomization_properties(cks, input, ct, clear);
             }
 
             cts.par_chunks_exact(2)
@@ -744,21 +898,15 @@ pub(crate) mod test {
 
             let mut not_trivial = trivial.clone();
 
-            pubk.re_randomize_ciphertexts(
-                core::slice::from_mut(&mut not_trivial),
-                ksk_material.as_ref(),
-                &sks,
-                seeder.next_seed(),
-            )
-            .unwrap();
+            re_randomize(core::slice::from_mut(&mut not_trivial), seeder.next_seed()).unwrap();
 
             // non trivial ct should have a non zero mask
             assert!(not_trivial.ct.get_mask().as_ref().iter().any(|&x| x != 0));
-            assert_re_randomization_properties(&cks, &trivial, &not_trivial, random_clear);
+            assert_re_randomization_properties(cks, &trivial, &not_trivial, random_clear);
         }
 
-        // The bootstrap must return any value of the plaintext space, carry included, and must not
-        // loosen the degree, whatever it is
+        // The re-randomization, bootstrap included when it has one, must return any value of the
+        // plaintext space, carry included, and must not loosen the degree, whatever it is
         {
             let max_degree = sks.max_degree().get();
 
@@ -781,21 +929,15 @@ pub(crate) mod test {
 
             let inputs = cts.clone();
 
-            pubk.re_randomize_ciphertexts(
-                &mut cts,
-                ksk_material.as_ref(),
-                &sks,
-                seeder.next_seed(),
-            )
-            .unwrap();
+            re_randomize(&mut cts, seeder.next_seed()).unwrap();
 
             for ((ct, input), clear) in cts.iter().zip(inputs.iter()).zip(clears.iter()) {
-                assert_re_randomization_properties(&cks, input, ct, *clear);
+                assert_re_randomization_properties(cks, input, ct, *clear);
             }
         }
 
-        // A ciphertext that the server key cannot bootstrap to the same value must make the call
-        // fail without modifying any ciphertext
+        // A ciphertext that cannot be re-randomized, or that the server key cannot then bootstrap
+        // to the same value, must make the call fail without modifying any ciphertext
         {
             let valid = cks.encrypt(1);
             let lwe_size = valid.ct.lwe_size();
@@ -805,43 +947,67 @@ pub(crate) mod test {
                 ct
             };
 
-            let other_atomic_pattern = match sks.atomic_pattern.kind() {
-                AtomicPatternKind::Standard(_) => AtomicPatternKind::KeySwitch32,
-                AtomicPatternKind::KeySwitch32 => {
-                    AtomicPatternKind::Standard(PBSOrder::KeyswitchBootstrap)
-                }
-            };
-            let other_ciphertext_modulus = CiphertextModulus::try_new_power_of_2(63).unwrap();
             let other_lwe_size = invalid(&|ct| {
                 ct.ct = LweCiphertext::new(0, LweSize(lwe_size.0 + 1), ct.ct.ciphertext_modulus())
             });
 
-            let invalid_cts = [
+            let mut invalid_cts = vec![
                 (sks.unchecked_add(&valid, &valid), "non-nominal NoiseLevel"),
-                (
-                    invalid(&|ct| ct.degree = Degree::new(sks.max_degree().get() + 1)),
-                    "Degree exceeds",
-                ),
-                (
-                    invalid(&|ct| ct.atomic_pattern = other_atomic_pattern),
-                    "Mismatched AtomicPatternKind",
-                ),
-                (
-                    invalid(&|ct| ct.message_modulus = MessageModulus(message_modulus.0 * 2)),
-                    "Mismatched MessageModulus or CarryModulus",
-                ),
-                (
-                    invalid(&|ct| ct.carry_modulus = CarryModulus(ct.carry_modulus.0 * 2)),
-                    "Mismatched MessageModulus or CarryModulus",
-                ),
                 (other_lwe_size.clone(), "Mismatched LweSize"),
-                (
-                    invalid(&|ct| {
-                        ct.ct = LweCiphertext::new(0, lwe_size, other_ciphertext_modulus)
-                    }),
-                    "Mismatched CiphertextModulus",
-                ),
             ];
+
+            match bootstrap {
+                ReRandomizationBootstrap::Identity(server_key) => {
+                    let other_atomic_pattern = match server_key.atomic_pattern.kind() {
+                        AtomicPatternKind::Standard(_) => AtomicPatternKind::KeySwitch32,
+                        AtomicPatternKind::KeySwitch32 => {
+                            AtomicPatternKind::Standard(PBSOrder::KeyswitchBootstrap)
+                        }
+                    };
+                    let other_ciphertext_modulus =
+                        CiphertextModulus::try_new_power_of_2(63).unwrap();
+                    let above_max_degree = Degree::new(server_key.max_degree().get() + 1);
+
+                    invalid_cts.extend([
+                        (
+                            invalid(&|ct| ct.degree = above_max_degree),
+                            "Degree exceeds",
+                        ),
+                        (
+                            invalid(&|ct| ct.atomic_pattern = other_atomic_pattern),
+                            "Mismatched AtomicPatternKind",
+                        ),
+                        (
+                            invalid(&|ct| {
+                                ct.message_modulus = MessageModulus(message_modulus.0 * 2)
+                            }),
+                            "Mismatched MessageModulus or CarryModulus",
+                        ),
+                        (
+                            invalid(&|ct| ct.carry_modulus = CarryModulus(ct.carry_modulus.0 * 2)),
+                            "Mismatched MessageModulus or CarryModulus",
+                        ),
+                        (
+                            invalid(&|ct| {
+                                ct.ct = LweCiphertext::new(0, lwe_size, other_ciphertext_modulus)
+                            }),
+                            "Mismatched CiphertextModulus",
+                        ),
+                    ]);
+
+                    // For a wrong LweSize the call below fails on the check against the keys used
+                    // to generate the encryptions of zero, which comes before the one against the
+                    // server key
+                    let error = check_ciphertext_can_be_bootstrapped(&other_lwe_size, server_key)
+                        .unwrap_err();
+                    assert!(
+                        error.to_string().contains("provided ServerKey"),
+                        "unexpected error: {error}"
+                    );
+                }
+                #[cfg(feature = "experimental")]
+                ReRandomizationBootstrap::Skipped => {}
+            }
 
             let mut seeder = ReRandomizationContext::new(*b"TFHE_Rrd", *b"TFHE_Enc").finalize();
 
@@ -849,14 +1015,7 @@ pub(crate) mod test {
                 let mut cts = vec![valid.clone(), invalid_ct, valid.clone()];
                 let inputs = cts.clone();
 
-                let error = pubk
-                    .re_randomize_ciphertexts(
-                        &mut cts,
-                        ksk_material.as_ref(),
-                        &sks,
-                        seeder.next_seed(),
-                    )
-                    .unwrap_err();
+                let error = re_randomize(&mut cts, seeder.next_seed()).unwrap_err();
 
                 assert!(
                     error.to_string().contains(expected_error),
@@ -864,15 +1023,37 @@ pub(crate) mod test {
                 );
                 assert_eq!(cts, inputs);
             }
-
-            // For a wrong LweSize the call above fails on the check against the keys used to
-            // generate the encryptions of zero, which comes before the one against the server key
-            let error = check_ciphertext_can_be_re_randomized(&other_lwe_size, &sks).unwrap_err();
-            assert!(
-                error.to_string().contains("provided ServerKey"),
-                "unexpected error: {error}"
-            );
         }
+    }
+
+    /// Checks that, with the same seed, the re-randomization of the NIST submission and the default
+    /// one only differ by the bootstrap that ends the default one.
+    #[cfg(feature = "experimental")]
+    fn test_nist_submission_rerand_only_skips_bootstrap(
+        cks: &ClientKey,
+        sks: &ServerKey,
+        pubk: &CompactPublicKey,
+        ksk_material: Option<&KeySwitchingKeyMaterialView>,
+    ) {
+        let inputs: Vec<_> = (0..cks.parameters().message_modulus().0)
+            .map(|clear| cks.encrypt(clear))
+            .collect();
+
+        let seed = || {
+            let mut re_rand_context = ReRandomizationContext::new(*b"TFHE_Rrd", *b"TFHE_Enc");
+            re_rand_context.add_ciphertext_iterator(&inputs);
+            re_rand_context.finalize().next_seed()
+        };
+
+        let mut with_bootstrap = inputs.clone();
+        pubk.re_randomize_ciphertexts(&mut with_bootstrap, ksk_material, sks, seed())
+            .unwrap();
+
+        let mut without_bootstrap = inputs.clone();
+        pubk.nist_submission_re_randomize_ciphertexts(&mut without_bootstrap, ksk_material, seed())
+            .unwrap();
+
+        assert_re_randomizations_only_differ_by_bootstrap(sks, &without_bootstrap, &with_bootstrap);
     }
 
     #[test]
