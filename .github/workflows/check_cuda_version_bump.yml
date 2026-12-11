@@ -24,5 +24,8 @@ jobs:
           persist-credentials: "false"
           fetch-depth: 0
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       - name: Check CUDA backend version bumps
         run: make check_cuda_version_bump

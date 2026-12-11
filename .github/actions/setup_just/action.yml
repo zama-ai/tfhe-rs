@@ -1,0 +1,19 @@
+name: Setup just
+description: Install the version of just pinned in scripts/install_just.sh and add it to the PATH
+
+runs:
+  using: composite
+  steps:
+    # Installed in the runner temporary directory, emptied by the runner at the end of each job. The
+    # self-hosted runners (m1mac, 4090-desktop, HPU) are reused from one job to the next: each job
+    # gets the version pinned in its own commit, and nothing stays installed on the machine.
+    # No root access is needed either.
+    - name: Install just
+      shell: bash
+      env:
+        JUST_INSTALL_DIR: ${{ runner.temp }}/just-bin
+      run:
+        | # zizmor: ignore[github-env] the added path is the runner temporary directory, holding only the checksum-verified just binary
+        bash scripts/install_just.sh "${JUST_INSTALL_DIR}"
+        echo "${JUST_INSTALL_DIR}" >> "${GITHUB_PATH}"
+        "${JUST_INSTALL_DIR}/just" --version
