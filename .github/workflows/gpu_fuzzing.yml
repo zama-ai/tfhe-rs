@@ -1,4 +1,4 @@
-# Weekly AFL++ GPU fuzzing campaign for harness-cuda-compute.
+# Weekly AFL++ GPU fuzzing campaign for harness-cuda-compute and harness-cuda-verify.
 # Runs on the internal mirror only, the public repo skips every job.
 name: gpu_fuzzing
 
@@ -29,6 +29,14 @@ on:
         description: "Campaign duration in seconds"
         default: "1200" # 20 min
         required: false
+      harness:
+        description: "Which GPU harness(es) to fuzz"
+        type: choice
+        default: "both"
+        options:
+          - "both"
+          - "compute"
+          - "verify"
       instance-type:
         description: "Instance type"
         type: choice
@@ -119,6 +127,9 @@ jobs:
     timeout-minutes: 1640
     env:
       FUZZ_DURATION_SECONDS: ${{ inputs['duration-seconds'] }}
+      # Empty means "both" (the Makefile omits --harness when this is unset), so scheduled
+      # runs — where workflow inputs are empty — exercise both harnesses, same as before.
+      FUZZ_GPU_HARNESS: ${{ inputs.harness == 'both' && '' || inputs.harness }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -22,6 +22,7 @@ members = [
     "utils/fuzz/fuzz-utils",
     "utils/fuzz/harness-compute",
     "utils/fuzz/harness-cuda-compute",
+    "utils/fuzz/harness-cuda-verify",
     "utils/fuzz/harness-deser",
     "utils/fuzz/harness-verify",
     "utils/param_dedup",

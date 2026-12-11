@@ -12,9 +12,12 @@
 #   ./run.sh --total-cores 16         # simulate a 16-core machine
 #
 # Usage (GPU):
-#   ./run.sh --gpu                              # auto-detect GPUs, 24h
+#   ./run.sh --gpu                              # auto-detect GPUs, 24h, both harnesses
 #   ./run.sh --gpu --duration-seconds 3600      # 1-hour GPU run
-#   ./run.sh --gpu --compute-secondary 5        # force secondary count (overrides 2*NUM_GPUS-1)
+#   ./run.sh --gpu --compute-secondary 5        # force compute secondary count
+#   ./run.sh --gpu --verify-secondary 2         # force verify secondary count
+#   ./run.sh --gpu --harness compute            # fuzz only cuda_compute
+#   ./run.sh --gpu --harness verify             # fuzz only cuda_verify
 #
 # CPU sizing model:
 #   3 masters (one per harness: deser, verify, compute), nproc-3 secondaries
@@ -23,7 +26,8 @@
 #   be improved over time based on campaign reports.
 #
 # GPU sizing model:
-#   1 master + (2*NUM_GPUS-1) secondaries for the cuda_compute harness.
+#   cuda_compute: 1 master + (5*NUM_GPUS-1) secondaries.
+#   cuda_verify:  1 master + (5*NUM_GPUS-1) secondaries (mirrors compute).
 #   Instances are pinned to GPUs via CUDA_VISIBLE_DEVICES (round-robin).
 #
 set -euo pipefail
@@ -34,6 +38,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # ── Shared defaults ─────────────────────────────────────────────────────────
 CORPUS_DIR="$SCRIPT_DIR/corpus"
 SYNC_DIR="$SCRIPT_DIR/sync_dir"
+AUX_DIR=""
 # Also set in .github/workflows/fuzzing.yml and .github/workflows/gpu_fuzzing.yml
 DURATION_SECONDS=86400  # 24 hours
 # Which instances keep a per-instance log: all | masters | none.
@@ -54,12 +59,15 @@ DESER_SECONDARY=""
 VERIFY_SECONDARY=""
 COMPUTE_SECONDARY=""
 
+# ── GPU-specific defaults ────────────────────────────────────────────────────
+GPU_HARNESS_SELECT=""     # empty → defaults to "compute,verify" in GPU mode
+
 # ── Parse arguments ────────────────────────────────────────────────────────
 usage() {
     echo "Usage: $0 [OPTIONS]"
     echo ""
     echo "Mode:"
-    echo "  --gpu                    GPU mode: fuzz the cuda_compute harness (default: CPU)"
+    echo "  --gpu                    GPU mode: fuzz the cuda_compute + cuda_verify harnesses (default: CPU)"
     echo ""
     echo "CPU sizing options (ignored in --gpu mode):"
     echo "  --total-cores N          Override auto-detected core count (default: nproc)"
@@ -67,15 +75,20 @@ usage() {
     echo "  --verify-weight N        Weight for verify secondaries (default: 3)"
     echo "  --compute-weight N       Weight for compute secondaries (default: 8)"
     echo "  --deser-secondary N      Force deser secondaries count (overrides derivation)"
-    echo "  --verify-secondary N     Force verify secondaries count (overrides derivation)"
     echo ""
-    echo "Sizing options (both modes):"
-    echo "  --compute-secondary N    Force compute/cuda_compute secondaries count"
-    echo "                           CPU default: derived from weights; GPU default: 2*NUM_GPUS-1"
+    echo "Sizing options:"
+    echo "  --verify-secondary N     Force verify secondaries count"
+    echo "  --compute-secondary N    Force compute secondaries count"
+    echo ""
+    echo "GPU-only sizing options:"
+    echo "  --harness LIST           Comma-separated harness selection: compute, verify"
+    echo "                           (default: compute,verify; use to run only one)"
     echo ""
     echo "Other options:"
     echo "  --corpus-dir DIR         Initial corpus directory (default: $SCRIPT_DIR/corpus)"
     echo "  --sync-dir DIR           AFL sync/output directory (default: $SCRIPT_DIR/sync_dir)"
+    echo "  --aux-dir DIR            Harness aux data directory (sets TFHE_FUZZ_AUX_DIR; default:"
+    echo "                           use the existing env var, or fall back to $SCRIPT_DIR/aux_data)"
     echo "  --duration-seconds N     Campaign duration in seconds (default: $DURATION_SECONDS)"
     echo "  --logs MODE              Per-instance logs: all|masters|none (default: $LOG_MODE)"
     echo "                           'all' costs ~8 G/h of AFL status text at 192 instances"
@@ -87,6 +100,7 @@ while [[ $# -gt 0 ]]; do
         --gpu)               GPU_MODE=1; shift ;;
         --corpus-dir)        CORPUS_DIR="$2"; shift 2 ;;
         --sync-dir)          SYNC_DIR="$2"; shift 2 ;;
+        --aux-dir)           AUX_DIR="$2"; shift 2 ;;
         --duration-seconds)  DURATION_SECONDS="$2"; shift 2 ;;
         --logs)              LOG_MODE="$2"; shift 2 ;;
         --total-cores)       TOTAL_CORES="$2"; shift 2 ;;
@@ -96,10 +110,15 @@ while [[ $# -gt 0 ]]; do
         --deser-secondary)   DESER_SECONDARY="$2"; shift 2 ;;
         --verify-secondary)  VERIFY_SECONDARY="$2"; shift 2 ;;
         --compute-secondary) COMPUTE_SECONDARY="$2"; shift 2 ;;
+        --harness)           GPU_HARNESS_SELECT="$2"; shift 2 ;;
         -h|--help)           usage; exit 0 ;;
         *)                   echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
 done
+
+if [[ -n "$AUX_DIR" ]]; then
+    export TFHE_FUZZ_AUX_DIR="$AUX_DIR"
+fi
 
 TARGET_DIR="$(cargo metadata --format-version=1 --no-deps --manifest-path "$REPO_ROOT/Cargo.toml" \
     | python3 -c 'import sys, json; print(json.load(sys.stdin)["target_directory"])')"
@@ -120,9 +139,20 @@ if [[ "$GPU_MODE" == 1 ]]; then
         echo "ERROR: No GPUs detected (nvidia-smi returned nothing)." >&2
         exit 1
     fi
-    COMPUTE_SECONDARY="${COMPUTE_SECONDARY:-$(( 2 * NUM_GPUS - 1 ))}"
-    HARNESS_NAMES=( cuda_compute )
-    HARNESS_SECONDARY=( "$COMPUTE_SECONDARY" )
+    COMPUTE_SECONDARY="${COMPUTE_SECONDARY:-$(( 5 * NUM_GPUS - 1 ))}"
+    VERIFY_SECONDARY="${VERIFY_SECONDARY:-$(( 5 * NUM_GPUS - 1 ))}"
+    GPU_HARNESS_SELECT="${GPU_HARNESS_SELECT:-compute,verify}"
+    IFS=',' read -ra _selected <<< "$GPU_HARNESS_SELECT"
+    for sel in "${_selected[@]}"; do
+        case "$sel" in
+            compute) HARNESS_NAMES+=(cuda_compute); HARNESS_SECONDARY+=("$COMPUTE_SECONDARY") ;;
+            verify)  HARNESS_NAMES+=(cuda_verify); HARNESS_SECONDARY+=("$VERIFY_SECONDARY") ;;
+            *) echo "ERROR: --harness unknown value '$sel' (valid: compute, verify)" >&2; exit 1 ;;
+        esac
+    done
+    if (( ${#HARNESS_NAMES[@]} == 0 )); then
+        echo "ERROR: --harness selected no harnesses" >&2; exit 1
+    fi
     EXTRA_AFL_FLAGS=(-t 100000)
 else
     [[ -z "$TOTAL_CORES" ]] && TOTAL_CORES="$(nproc)"
