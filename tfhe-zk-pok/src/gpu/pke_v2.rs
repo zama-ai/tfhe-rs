@@ -76,7 +76,7 @@ pub fn verify(
 // ---------------------------------------------------------------------------
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn prove_impl(
+pub(crate) fn prove_impl(
     public: (&PublicParams<Bls12_446>, &PublicCommit<Bls12_446>),
     private_commit: &PrivateCommit<Bls12_446>,
     metadata: &[u8],
@@ -171,7 +171,7 @@ pub(super) fn prove_impl(
         )
         .collect::<Box<[_]>>();
 
-    let v = four_squares(B_squared - e_sqr_norm, sanity_check_mode).map(|v| v as i64);
+    let v = four_squares(B_squared.wrapping_sub(e_sqr_norm), sanity_check_mode).map(|v| v as i64);
 
     let e1_zp = &*e1.iter().copied().map(Zp::from_i64).collect::<Box<[_]>>();
     let e2_zp = &*e2.iter().copied().map(Zp::from_i64).collect::<Box<[_]>>();

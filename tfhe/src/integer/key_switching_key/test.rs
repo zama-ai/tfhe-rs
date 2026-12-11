@@ -189,6 +189,48 @@ fn test_case_cpk_encrypt_cast_compute(
     // High level decryption and test
     let clear = cks_fhe.decrypt_radix::<u64>(&ct1_extracted_and_cast) % modulus;
     assert_eq!(clear, (input_msg * multiplier) % modulus);
+
+    #[cfg(feature = "gpu")]
+    {
+        use crate::core_crypto::gpu::CudaStreams;
+        use crate::integer::ciphertext::CompactCiphertextList;
+        use crate::integer::gpu::ciphertext::compact_list::CudaFlattenedVecCompactCiphertextList;
+        use crate::integer::gpu::ciphertext::CudaUnsignedRadixCiphertext;
+        use crate::integer::gpu::key_switching_key::{
+            CudaKeySwitchingKey, CudaKeySwitchingKeyMaterial,
+        };
+        use crate::integer::gpu::{CudaServerKey, ZKType};
+
+        let streams = CudaStreams::new_multi_gpu();
+        let gpu_sks = CudaServerKey::new(&cks_fhe, &streams);
+        let d_ksk_material = CudaKeySwitchingKeyMaterial::from_key_switching_key(&ksk, &streams);
+        let d_ksk =
+            CudaKeySwitchingKey::from_cuda_key_switching_key_material(&d_ksk_material, &gpu_sks);
+
+        // The GPU expands only packed lists
+        let list = CompactCiphertextList::builder(&pk)
+            .push_with_num_blocks(input_msg, num_block)
+            .build_packed()
+            .unwrap();
+        let d_list = CudaFlattenedVecCompactCiphertextList::from_integer_compact_ciphertext_list(
+            &list, &streams,
+        )
+        .unwrap();
+        let expander = d_list.expand(&d_ksk, ZKType::Casting, &streams).unwrap();
+        let mut d_value: CudaUnsignedRadixCiphertext = expander.get(0, &streams).unwrap().unwrap();
+
+        let value = d_value.to_radix_ciphertext(&streams);
+        assert_eq!(value.blocks.len(), num_block);
+        assert!(value
+            .blocks
+            .iter()
+            .all(|x| x.degree.get() == sks_fhe.message_modulus().0 - 1));
+        assert_eq!(cks_fhe.decrypt_radix::<u64>(&value), input_msg);
+
+        gpu_sks.scalar_mul_assign(&mut d_value, multiplier, &streams);
+        let clear = cks_fhe.decrypt_radix::<u64>(&d_value.to_radix_ciphertext(&streams)) % modulus;
+        assert_eq!(clear, (input_msg * multiplier) % modulus);
+    }
 }
 
 #[test]

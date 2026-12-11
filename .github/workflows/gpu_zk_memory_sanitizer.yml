@@ -51,6 +51,8 @@ jobs:
               - tfhe-zk-pok/**
               - tfhe/src/zk/**
               - tfhe/src/shortint/parameters/**
+              - Makefile
+              - scripts/gpu/check_memory_errors.sh
               - '.github/workflows/gpu_zk_memory_sanitizer.yml'
               - '.github/actions/gpu_setup/action.yml'
               - ci/slab.toml
@@ -64,8 +66,8 @@ jobs:
       github.event.label.name == 'approved' && needs.should-run.outputs.gpu_test == 'true')
     uses: ./.github/workflows/slab_setup.yml
     with:
-      backend: hyperstack
-      profile: gpu-test
+      backend: terraform
+      profile: generic-1or2-h100
       fallback-runner: gpu_ubuntu-22.04
     permissions:
       contents: read
@@ -109,22 +111,31 @@ jobs:
           gcc-version: ${{ matrix.gcc }}
           cloud-provider: ${{ needs.setup-instance.outputs.cloud-provider }}
 
-      - name: Find tools
+      - name: Ensure compute-sanitizer 12.8 is installed
         run: |
-          # Find compute-sanitizer
-          find /usr -executable -name "compute-sanitizer" 2>&1 | grep -v "Permission denied"
-          echo "compute-sanitizer was found, checking if it's in the path..."
-          # Check that compute sanitizer is in the path
+          if command -v compute-sanitizer > /dev/null 2>&1 \
+              && compute-sanitizer --version 2>&1 | grep -q "2025"; then
+            echo "compute-sanitizer 12.8 already installed"
+          else
+            echo "Installing compute-sanitizer 12.8 via apt..."
+            sudo apt-get install -y cuda-sanitizer-12-8
+            echo "/usr/local/cuda-12.8/bin" >> "${GITHUB_PATH}"
+          fi
           which compute-sanitizer
+          compute-sanitizer --version
 
       - name: Install latest stable
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # zizmor: ignore[stale-action-refs] this action doesn't create releases
         with:
           toolchain: stable
 
-      - name: Run zk-cuda-backend memcheck (gtest binaries)
+      - name: Run zk-cuda-backend memcheck (gtest binaries and Rust tests)
         run: |
           make test_zk_cuda_backend_memcheck
+
+      - name: Run tfhe-zk-pok GPU tests under compute-sanitizer
+        run: |
+          make test_zk_pok_gpu_sanitizer
 
   slack-notify:
     name: gpu_zk_memory_sanitizer/slack-notify

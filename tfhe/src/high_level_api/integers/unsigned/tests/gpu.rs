@@ -678,6 +678,7 @@ fn test_safe_deserialize_conformant_compact_fhe_uint32_gpu() {
     let expander = deserialized_a.expand().unwrap();
     for (i, clear) in clears.into_iter().enumerate() {
         let encrypted: FheUint32 = expander.get(i).unwrap().unwrap();
+        assert_eq!(encrypted.current_device(), crate::Device::CudaGpu);
         let decrypted: u32 = encrypted.decrypt(&client_key);
         assert_eq!(decrypted, clear);
     }
