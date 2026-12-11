@@ -40,33 +40,17 @@ export NVM_NODEJS_ORG_MIRROR?=https://nodejs.org/dist
 # it makes it easier to cache data for later retrieval, where home directories are unstable
 # depending on runner configuration
 export NVM_DIR?=$(shell [ "$$CI" = "true" ] && echo "$$PWD/.nvm" || echo "$$HOME/.nvm")
-# Aikido Safe-Chain wraps the package managers (npm, npx, ...) to block malicious packages.
-# The pinned version, its installation script and the script checksum are constants: `override`
-# makes sure they cannot be changed from the environment or the command line, only by editing them
-# here (update the checksum along with the version).
-override SAFE_CHAIN_VERSION:=1.5.6
-override SAFE_CHAIN_INSTALL_SCRIPT_URL:=https://github.com/AikidoSec/safe-chain/releases/download/$(SAFE_CHAIN_VERSION)/install-safe-chain.sh
-override SAFE_CHAIN_INSTALL_SCRIPT_SHA256:=cba28f8ae8bccc8f1e8bab18982cff8dbe2e812a9f04be756618a6c252482673
-SAFE_CHAIN_DIR?=$(HOME)/.safe-chain
-# Safe-Chain has a dedicated setup mode for CI pipelines (executable shims on the PATH instead of
-# aliases in the shell startup files), select it when running in CI
-SAFE_CHAIN_INSTALL_FLAGS:=$(if $(filter true,$(CI)),--ci,)
+# Aikido Safe-Chain installation directory, see scripts/activate_safe_chain.sh
+export SAFE_CHAIN_DIR?=$(HOME)/.safe-chain
 # Shell snippet making sure Aikido Safe-Chain is installed and that its shims wrap the package
-# managers (npm, npx, pip, python...) for the rest of the recipe, sub-makes included. It must come
-# after the setup of the tools to wrap (`nvm use`, venv activation) on purpose: those put the real
-# npm/python first on the PATH, in front of Safe-Chain shims that may already be there.
+# managers (npm, npx, pip, python...) for the rest of the recipe, see scripts/activate_safe_chain.sh
 define activate_safe_chain
-( [ -x "$(SAFE_CHAIN_DIR)"/bin/safe-chain ] || $(MAKE) install_aikido_safe_chain ) && \
-( [ -d "$(SAFE_CHAIN_DIR)"/shims ] || "$(SAFE_CHAIN_DIR)"/bin/safe-chain setup-ci ) && \
-export PATH="$(SAFE_CHAIN_DIR)/shims:$(SAFE_CHAIN_DIR)/bin:$$PATH"
+source "$(CURDIR)/scripts/activate_safe_chain.sh"
 endef
 # Shell snippet starting the recipes that need Node: it activates NODE_VERSION through nvm, then
-# Safe-Chain, see activate_safe_chain
+# Safe-Chain, see scripts/activate_node.sh
 define activate_node
-source "$(NVM_DIR)"/nvm.sh && \
-nvm install $(NODE_VERSION) && \
-nvm use $(NODE_VERSION) && \
-$(activate_safe_chain)
+source "$(CURDIR)/scripts/activate_node.sh" "$(NODE_VERSION)"
 endef
 BACKWARD_COMPAT_DATA_DIR=utils/tfhe-backward-compat-data
 BACKWARD_COMPAT_DATA_GEN_VERSION:=$(TFHE_VERSION)
@@ -299,12 +283,11 @@ install_linelint_ci:
 
 .PHONY: fetch_aikido_safe_chain # Fetch Aikido Safe-Chain installation script for Linux
 fetch_aikido_safe_chain:
-	curl -fsSL -o safe_chain_install.sh "$(SAFE_CHAIN_INSTALL_SCRIPT_URL)"
-	echo "$(SAFE_CHAIN_INSTALL_SCRIPT_SHA256)  safe_chain_install.sh" | sha256sum -c -
+	./scripts/install_safe_chain.sh fetch
 
 .PHONY: install_aikido_safe_chain # Install Aikido Safe-Chain to protect against NPM supply-chain attacks, uses the CI setup mode when CI=true
-install_aikido_safe_chain: fetch_aikido_safe_chain
-	sh safe_chain_install.sh $(SAFE_CHAIN_INSTALL_FLAGS)
+install_aikido_safe_chain:
+	./scripts/install_safe_chain.sh install
 
 .PHONY: install_hpu_sim # Install Hpu simulation binary
 install_hpu_sim: install_rs_check_toolchain
@@ -514,6 +497,10 @@ lint_workflow: check_actionlint_installed
 .PHONY: check_workflows_setup_just # Check that GitHub workflow jobs calling make or just install just first
 check_workflows_setup_just:
 	./scripts/check_workflows_setup_just.sh
+
+.PHONY: check_just_recipes # Check that every make target has a just recipe and that the workflows only call existing recipes
+check_just_recipes:
+	./scripts/check_just_recipes.sh
 
 .PHONY: fmt_workflow # Format GitHub workflows and actions YAML files
 fmt_workflow: check_nvm_installed
@@ -2426,37 +2413,13 @@ bench_hlapi_erc7984_gpu_classical: install_rs_check_toolchain
 	--bench hlapi-erc7984 \
 	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
-# Runs a bench in one process per gpu, each pinned to its own GPU and cores.
+# Runs a bench in one process per gpu, each pinned to its own GPU and cores, see
+# scripts/gpu/run_multi_group_gpu_bench.sh
 # $(1): cargo bench target, $(2): criterion filter
 # $(3): group count to run on gpu 0 instead of one per gpu, to debug without a multi-gpu machine
 define run_multi_group_gpu_bench
-	# This next line must be kept here: the code can not remove this file without a risk of concurrency issues
-	# we don't know which process starts first and which one deletes the files - file deletion may also be not atomic)
-	rm -f /dev/shm/sem.tfhe_bench_*
-	# Single build: each group runs the same binary, criterion outputs split via CARGO_TARGET_DIR
-	NUM_GROUPS=$(if $(3),$(3),$$(nvidia-smi --query-gpu=name --format=csv,noheader | wc -l)); \
-	[ "$$NUM_GROUPS" -ge 2 ] || { echo "Error: this bench runs one process per gpu and needs at least 2 gpus, detected $$NUM_GROUPS (use the single-process gpu target instead)"; exit 1; }; \
-	CARGO_TARGET_DIR=target_p0 RUSTFLAGS="$(RUSTFLAGS)" \
-	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
-	--bench $(1) \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --no-run || exit 1; \
-	BENCH_BIN=$$(CARGO_TARGET_DIR=target_p0 RUSTFLAGS="$(RUSTFLAGS)" \
-	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
-	--bench $(1) \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --no-run --message-format=json 2>/dev/null \
-	| grep -o '"executable":"[^"]*$(subst -,_,$(1))[^"]*"' | cut -d'"' -f4); \
-	[ -x "$$BENCH_BIN" ] || { echo "Error: bench executable not found"; exit 1; }; \
-	BENCH_FILTER="$(2)"; \
-	CORES_PER_GROUP=$$(( $$(nproc) / NUM_GROUPS )); \
-	trap "echo 'User interrupted the benchmark, stopping all workers!'; rm -f /dev/shm/sem.tfhe_bench_*; kill 0" INT TERM; \
-	for i in $$(seq 0 $$((NUM_GROUPS - 1))); do \
-		CORE_LIST="$$((i * CORES_PER_GROUP))-$$(((i + 1) * CORES_PER_GROUP - 1))"; \
-		GPU_ID=$(if $(3),0,$$i); \
-		echo "Starting benchmark group $$i with CUDA_VISIBLE_DEVICES=$$GPU_ID on cores $$CORE_LIST"; \
-		(cd tfhe-benchmark && CUDA_VISIBLE_DEVICES=$$GPU_ID CUDA_DEVICE_MAX_CONNECTIONS=32 CARGO_TARGET_DIR=target_p$$i RAYON_NUM_THREADS=$$CORES_PER_GROUP __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) __TFHE_RS_BENCH_OP_FLAVOR=$(BENCH_OP_FLAVOR) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) __TFHE_RS_BENCH_GPU_PROCESS_COUNT=$$NUM_GROUPS \
-		taskset -c $$CORE_LIST "$$BENCH_BIN" --bench "$$BENCH_FILTER") & \
-	done; \
-	wait
+	RUSTFLAGS="$(RUSTFLAGS)" CARGO_RS_CHECK_TOOLCHAIN=$(CARGO_RS_CHECK_TOOLCHAIN) BENCH_TYPE=$(BENCH_TYPE) BENCH_PARAM_TYPE=$(BENCH_PARAM_TYPE) BENCH_OP_FLAVOR=$(BENCH_OP_FLAVOR) BIT_SIZES_SET=$(BIT_SIZES_SET) \
+	./scripts/gpu/run_multi_group_gpu_bench.sh $(1) "$(2)" $(3)
 endef
 
 .PHONY: bench_hlapi_erc7984_multi_group_gpu # Runs ERC7984 bench in one process per gpu and aggregates results
