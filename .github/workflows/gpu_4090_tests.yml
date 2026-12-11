@@ -42,6 +42,9 @@ jobs:
           fetch-depth: 0 # The release tags tell check_publish_dry_run which crates changed
           token: ${{ env.CHECKOUT_TOKEN }}
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       - name: Install latest stable
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # zizmor: ignore[stale-action-refs] this action doesn't create releases
         with:

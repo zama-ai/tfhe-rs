@@ -35,6 +35,9 @@ jobs:
         with:
           persist-credentials: "false"
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       - name: Build and lint against up-to-date dependencies
         run: |
           make check_floating_deps
