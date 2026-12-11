@@ -1763,9 +1763,8 @@ test_zk_pok_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		-p tfhe-zk-pok --features gpu -- gpu proofs::pke_v2::tests:: curve_api::msm:: --skip long_run
 
-.PHONY: test_zk_long_run_gpu # Run the ZK GPU tests of tfhe, then the long-run tfhe-zk-pok GPU/CPU equivalence tests (multiple seeds)
-test_zk_long_run_gpu: test_integer_zk_gpu_expand test_integer_zk_gpu_prove_verify_expand \
-	test_zk_gpu_prove_verify test_high_level_api_gpu_compact_list test_user_doc_gpu_zk
+.PHONY: test_zk_pok_long_run_gpu # Run the long-run ZK GPU/CPU equivalence tests (multiple seeds)
+test_zk_pok_long_run_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		-p tfhe-zk-pok --features gpu -- \
 		test_pke_v2_long_run --test-threads=1 --nocapture

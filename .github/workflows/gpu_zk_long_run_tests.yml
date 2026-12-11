@@ -116,7 +116,7 @@ jobs:
           if [[ "${IS_PR}" == "true" ]]; then
             make test_zk_pok_short_run_gpu
           else
-            make test_zk_long_run_gpu
+            make test_zk_pok_long_run_gpu
           fi
 
   slack-notify:
