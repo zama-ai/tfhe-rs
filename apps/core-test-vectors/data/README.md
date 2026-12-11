@@ -43,7 +43,7 @@ Ciphertexts with the `_karatsuba` suffix are generated using the Karatsuba polyn
 Since Karatsuba operates purely on integers, it produces deterministic results regardless of the platform or compiler, making it easier to reproduce bit exact results.
 
 ### Encodings
-#### Native encoding 
+#### Native encoding
 Standard ciphertexts use 32 bit or 64 bit ciphertext modulus as this matches the native word size of the cpu.
 For example taking a ciphertext modulus $q = 2^{64}$, a cleartext modulus $t = 2^{4}$, and a corresponding scaling factor $\Delta = 2^{59}$ (as a padding bit is used in the encoding), the cleartext integer value $m = 11$ is encoded as `0b0101100000000000000000000000000000000000000000000000000000000000`.
 

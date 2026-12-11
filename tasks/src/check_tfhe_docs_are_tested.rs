@@ -4,7 +4,7 @@ use std::io::{Error, ErrorKind};
 use std::path::Path;
 use std::process::Command;
 
-const DIR_TO_IGNORE: [&str; 1] = ["apps/test-vectors"];
+const DIR_TO_IGNORE: [&str; 1] = ["apps/core-test-vectors"];
 
 const FILES_TO_IGNORE: [&str; 12] = [
     // TODO: This contains code that could be executed as a trivium docstring

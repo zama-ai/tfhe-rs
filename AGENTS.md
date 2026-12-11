@@ -99,7 +99,7 @@ RUSTFLAGS="-C target-cpu=native" cargo test --profile devo \
 - `--profile devo` is optimized without LTO and compiles much faster than the Makefile default (`release`, fat LTO). `make test_integer CARGO_PROFILE=devo` runs the whole integer suite with this profile.
 - Most shortint/integer tests are generated per parameter set by `create_parameterized_test!`; filter on the function name to run every variant, or on the full generated name for one.
 - `FAST_TESTS` and `NIGHTLY_TESTS` select subsets of tests in the CI test scripts (`scripts/test_filtering.py`). `NIGHTLY_TESTS` has nothing to do with the nightly toolchain.
-- `.lfsconfig` disables automatic Git LFS fetching. Test data is pulled by `make pull_*` targets (`pull_backward_compat_data`, `pull_test_vectors`, …).
+- `.lfsconfig` disables automatic Git LFS fetching. Test data is pulled by `make pull_*` targets (`pull_backward_compat_data`, `pull_core_test_vectors`, …).
 - Investigate each test failure. Do not call a failure "pre-existing" or "unrelated" until you have followed the call chain and found the cause.
 - In a sandboxed environment (a container, a VM), if the cause of a failure seems to lie outside the sandbox (the host machine, a folder shared with it, the network), stop and report the failure to the user with what you observed, instead of investigating further: the user can look there, you cannot.
 - Test the success path, not only the error paths.
