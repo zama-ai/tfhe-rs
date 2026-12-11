@@ -3,10 +3,11 @@
 # Build fuzz harnesses with AFL instrumentation.
 #
 # Usage:
-#   ./build.sh              # build CPU harnesses only
-#   ./build.sh --corpusgen  # also run corpusgen to generate corpus + aux data
-#   ./build.sh --gpu        # build GPU harnesses only (requires CUDA + afl++)
-#   ./build.sh --gpu --corpusgen  # build GPU harnesses + generate GPU corpus
+#   ./build.sh                          # build CPU harnesses only
+#   ./build.sh --corpusgen              # also run corpusgen to generate corpus + aux data
+#   ./build.sh --gpu                    # build GPU harnesses only (requires CUDA + afl++)
+#   ./build.sh --gpu --corpusgen        # build GPU harnesses + generate regular and big GPU
+#                                       # corpora (gpu-corpusgen writes both in one pass)
 #
 set -euo pipefail
 
@@ -20,10 +21,10 @@ usage() {
     echo "Build all fuzz harnesses with AFL instrumentation."
     echo ""
     echo "Options:"
-    echo "  --corpusgen    Also run corpusgen to (re)generate corpus + aux data"
+    echo "  --corpusgen    Also run corpusgen to (re)generate corpus + aux data. With --gpu this"
+    echo "                 regenerates both the regular and big GPU corpora in a single call."
     echo "  --gpu          Build the GPU harnesses (harness-cuda-compute, harness-cuda-verify);"
     echo "                 requires CUDA + afl++"
-    echo "                 Combined with --corpusgen: also runs gpu-corpusgen (CPU-only)"
     echo "  -h, --help     Show this help message"
 }
 
@@ -31,10 +32,10 @@ CORPUSGEN=0
 GPU=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --corpusgen) CORPUSGEN=1; shift ;;
-        --gpu)       GPU=1; shift ;;
-        -h|--help)   usage; exit 0 ;;
-        *)           echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
+        --corpusgen)  CORPUSGEN=1; shift ;;
+        --gpu)        GPU=1; shift ;;
+        -h|--help)    usage; exit 0 ;;
+        *)            echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
 done
 
@@ -46,9 +47,9 @@ TARGET_DIR="$(cargo metadata --format-version=1 --no-deps \
 # ── Step 0: optionally (re)generate corpus + aux data ──────────────────────
 if [[ "$CORPUSGEN" == "1" ]]; then
     if [[ "$GPU" == "1" ]]; then
-        echo "==> Building and running gpu-corpusgen"
+        echo "==> Building and running gpu-corpusgen (writes regular + big corpora)"
         cargo run --release -p corpusgen --bin gpu-corpusgen
-        echo "    GPU corpus and aux_data written"
+        echo "    GPU corpus + aux_data (regular and big) written"
     else
         echo "==> Building and running corpusgen"
         cargo run --release -p corpusgen --bin corpusgen

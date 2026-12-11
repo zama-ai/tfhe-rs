@@ -32,6 +32,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 SYNC_DIR="$SCRIPT_DIR/sync_dir"
 OUT_DIR="$SCRIPT_DIR/stored_corpus"
 CRASHES_OUT="$SCRIPT_DIR/stored_crashes"
+AUX_DIR=""
 JOBS="$(nproc)"
 HARNESSES=(harness-deser harness-verify harness-compute)
 GPU=0
@@ -47,6 +48,8 @@ usage() {
     echo "  --sync-dir DIR     AFL sync/output directory (default: $SCRIPT_DIR/sync_dir)"
     echo "  --out DIR          Stored corpus output (default: $SCRIPT_DIR/stored_corpus)"
     echo "  --crashes-out DIR  Minimized crashes output (default: $SCRIPT_DIR/stored_crashes)"
+    echo "  --aux-dir DIR      Harness/fuzz-stats aux data (sets TFHE_FUZZ_AUX_DIR; default:"
+    echo "                     use existing env var or $SCRIPT_DIR/aux_data)"
     echo "  --jobs N           Parallelism for the cmin passes (default: nproc)"
     echo "  -h, --help         Show this help message"
 }
@@ -57,11 +60,16 @@ while [[ $# -gt 0 ]]; do
         --sync-dir)    SYNC_DIR="$2";    shift 2 ;;
         --out)         OUT_DIR="$2";     shift 2 ;;
         --crashes-out) CRASHES_OUT="$2"; shift 2 ;;
+        --aux-dir)     AUX_DIR="$2";     shift 2 ;;
         --jobs)        JOBS="$2";        shift 2 ;;
         -h|--help)     usage; exit 0 ;;
         *)             echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
 done
+
+if [[ -n "$AUX_DIR" ]]; then
+    export TFHE_FUZZ_AUX_DIR="$AUX_DIR"
+fi
 
 (( GPU )) && HARNESSES=(harness-cuda-compute harness-cuda-verify)
 

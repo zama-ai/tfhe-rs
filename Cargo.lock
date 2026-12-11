@@ -786,6 +786,7 @@ name = "corpusgen"
 version = "0.1.0"
 dependencies = [
  "fuzz-utils",
+ "rand 0.8.6",
  "tfhe",
 ]
 
@@ -1587,7 +1588,6 @@ version = "0.1.0"
 dependencies = [
  "fuzz-utils",
  "tfhe",
- "tfhe-zk-pok",
 ]
 
 [[package]]

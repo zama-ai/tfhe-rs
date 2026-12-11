@@ -248,8 +248,9 @@ fn classify_gpu(input: &[u8], ctx: &GpuFuzzContext) -> Histogram {
     }
     let verify_ok = matches!(verify_outcome, ExecEndCause::ExecSuccess);
 
-    // Compute branch: mirror harness-cuda-compute (no move_to_device; rerand+expand picks placement
-    // from the server key context). Re-deserialize since handle_verify_input consumed its ct_list.
+    // Rerand/expand/compress branch: mirror harness-cuda-compute (no move_to_device; rerand+expand
+    // picks placement from the server key context; no arithmetic on the expanded ciphertexts).
+    // Re-deserialize since handle_verify_input consumed its ct_list.
     let Ok(ct_list) = safe_deserialize_conformant::<ProvenCompactCiphertextList>(
         input,
         INPUT_MAX_SIZE,
@@ -258,12 +259,12 @@ fn classify_gpu(input: &[u8], ctx: &GpuFuzzContext) -> Histogram {
         return hist;
     };
 
-    let compute_result =
+    let pipeline_result =
         match rerand_and_expand_without_verification(&ct_list, &ctx.public_key, input) {
             Ok(exp) => use_list_gpu(&exp),
             Err(cause) => cause,
         };
-    match compute_result {
+    match pipeline_result {
         ExecEndCause::ExpandFailed => hist.expand_failed = 1,
         ExecEndCause::ExpanderGetFailed => hist.expander_get_failed = 1,
         ExecEndCause::UnsupportedType => hist.unsupported_type = 1,

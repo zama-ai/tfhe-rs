@@ -155,6 +155,18 @@ void g1_msm_managed_wrapper(
                    "G1 MSM error: invalid gpu_index=%u (gpu_count=%d)", gpu_index,
                    cuda_get_number_of_gpus());
 
+#ifdef ZK_CUDA_FUZZ_STUBS
+    // Fuzz-harness short-circuit: skip device allocation, host→device copy, Pippenger kernel.
+    // Caller's from_montgomery_normalized will preserve Z=0 and return G1::ZERO upstream.
+    (void)points;
+    (void)scalars;
+    (void)points_in_montgomery;
+    (void)size_tracker_local;
+    g1_projective_point_at_infinity(*result);
+    POP_RANGE();
+    return;
+#endif
+
     cuda_set_device(gpu_index);
 
     // Compute buffer sizes with overflow checking.
@@ -220,6 +232,17 @@ void g2_msm_managed_wrapper(
     PANIC_IF_FALSE(gpu_index < static_cast<uint32_t>(cuda_get_number_of_gpus()),
                    "G2 MSM error: invalid gpu_index=%u (gpu_count=%d)", gpu_index,
                    cuda_get_number_of_gpus());
+
+#ifdef ZK_CUDA_FUZZ_STUBS
+    // See g1_msm_managed_wrapper for rationale.
+    (void)points;
+    (void)scalars;
+    (void)points_in_montgomery;
+    (void)size_tracker_local;
+    g2_projective_point_at_infinity(*result);
+    POP_RANGE();
+    return;
+#endif
 
     cuda_set_device(gpu_index);
 

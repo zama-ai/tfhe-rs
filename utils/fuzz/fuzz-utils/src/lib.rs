@@ -1,6 +1,6 @@
 use std::fmt::Display;
 use std::fs::File;
-use std::ops::{Add, BitAnd, BitOr, BitXor, Mul, Sub};
+use std::ops::{Add, Mul, Sub};
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "gpu")]
@@ -164,6 +164,15 @@ impl AuxDataDir {
         Self(path)
     }
 
+    /// Sibling of [`new`] used by the GPU big-corpus pipeline. `TFHE_FUZZ_AUX_DIR` still wins
+    /// so campaigns can relocate both the small and big aux dirs via the same env var.
+    pub fn new_gpu_big() -> Self {
+        let path = std::env::var("TFHE_FUZZ_AUX_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../aux_data_big"));
+        Self(path)
+    }
+
     pub fn server_key_path(&self) -> PathBuf {
         self.0.join("server_key.bin")
     }
@@ -207,6 +216,11 @@ pub struct CorpusDir(PathBuf);
 impl CorpusDir {
     pub fn new() -> Self {
         Self(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../corpus"))
+    }
+
+    /// Sibling of [`new`] used by the GPU big-corpus pipeline.
+    pub fn new_gpu_big() -> Self {
+        Self(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../corpus_big"))
     }
 
     pub fn input_path(&self) -> PathBuf {
@@ -310,43 +324,6 @@ pub fn use_list(exp: &CompactCiphertextListExpander) -> ExecEndCause {
     ExecEndCause::ExecSuccess
 }
 
-/// Bool-specific driver: FheBool has no Add/Sub/Mul; exercise the bitwise ops instead.
-fn compute_bool(ct: FheBool, builder: &mut CompressedCiphertextListBuilder) {
-    let res = ct.clone().bitxor(ct.clone());
-    let res = res.bitand(ct.clone());
-    let res = res.bitor(ct);
-    builder.push(res);
-}
-
-fn compute_integer<FheType>(ct: FheType, builder: &mut CompressedCiphertextListBuilder)
-where
-    FheType: Tagged
-        + Clone
-        + Add<FheType, Output = FheType>
-        + Sub<FheType, Output = FheType>
-        + Mul<FheType, Output = FheType>
-        + HlCompressible,
-{
-    let res = ct.clone() + ct.clone();
-    let res = res * ct.clone();
-    let res = res - ct;
-    builder.push(res);
-}
-
-/// GPU-only variant of `compute_integer`: single addition instead of add+mul+sub.
-///
-/// Used by the cuda-compute harness for widths >64 bits (U128, U256). On GPU, mul and
-/// sub on those widths dominate the per-exec time at the small synthetic params the
-/// fuzzer emits and push the harness past AFL's timeout; one addition keeps the
-/// arithmetic → compression pipeline exercised without starving the execution rate.
-fn compute_integer_add_only<FheType>(ct: FheType, builder: &mut CompressedCiphertextListBuilder)
-where
-    FheType: Tagged + Clone + Add<FheType, Output = FheType> + HlCompressible,
-{
-    let res = ct.clone() + ct;
-    builder.push(res);
-}
-
 /// Holds one expanded ciphertext of a fhevm backend-ciphertext variant.
 ///
 /// The accepted set is `ALL = H ∪ W` where:
@@ -401,18 +378,30 @@ impl FhevmCt {
         })
     }
 
-    /// Widths >64 bits (U128, U256) perform a single addition instead of add+mul+sub.
-    /// See `compute_integer_add_only` for the rationale.
-    fn compute_and_push_gpu(self, builder: &mut CompressedCiphertextListBuilder) {
+    fn push_to_builder(self, builder: &mut CompressedCiphertextListBuilder) {
         match self {
-            Self::Bool(ct) => compute_bool(ct, builder),
-            Self::U8(ct) => compute_integer(ct, builder),
-            Self::U16(ct) => compute_integer(ct, builder),
-            Self::U32(ct) => compute_integer(ct, builder),
-            Self::U64(ct) => compute_integer(ct, builder),
-            Self::U128(ct) => compute_integer_add_only(ct, builder),
-            Self::U256(ct) => compute_integer_add_only(ct, builder),
+            Self::Bool(ct) => {
+                builder.push(ct);
+            }
+            Self::U8(ct) => {
+                builder.push(ct);
+            }
+            Self::U16(ct) => {
+                builder.push(ct);
+            }
+            Self::U32(ct) => {
+                builder.push(ct);
+            }
+            Self::U64(ct) => {
+                builder.push(ct);
+            }
+            Self::U128(ct) => {
+                builder.push(ct);
+            }
             Self::U160(ct) => {
+                builder.push(ct);
+            }
+            Self::U256(ct) => {
                 builder.push(ct);
             }
             Self::U512(ct) => {
@@ -428,9 +417,15 @@ impl FhevmCt {
     }
 }
 
-/// GPU variant of [`use_list`] restricted to the fhevm host-executor ciphertext types.
+/// GPU-only: walk the expander, push each ciphertext into a `CompressedCiphertextListBuilder`
+/// without performing any arithmetic, then compress. Restricted to the fhevm host-executor
+/// ciphertext types (see [`FhevmCt`]).
 ///
-/// See [`FhevmCt`] for the accepted type set.
+/// Together with [`rerand_and_expand_without_verification`] this gives the
+/// deser → rerand → expand → compress pipeline exercised by the cuda-compute harness. The
+/// arithmetic stage is intentionally omitted: compute coverage is now the compute harness's
+/// `rerand_and_expand` path (the big GPU kernel it drives) plus the compression kernel, not
+/// per-ciphertext add/mul/sub which dominated runtime at the fuzz params.
 pub fn use_list_gpu(exp: &CompactCiphertextListExpander) -> ExecEndCause {
     let mut cts = Vec::with_capacity(exp.len());
     for i in 0..exp.len() {
@@ -445,7 +440,7 @@ pub fn use_list_gpu(exp: &CompactCiphertextListExpander) -> ExecEndCause {
 
     let mut builder = CompressedCiphertextListBuilder::new();
     for ct in cts {
-        ct.compute_and_push_gpu(&mut builder);
+        ct.push_to_builder(&mut builder);
     }
 
     if builder.build().is_err() {

@@ -26,8 +26,8 @@
 #   be improved over time based on campaign reports.
 #
 # GPU sizing model:
-#   cuda_compute: 1 master + (2*NUM_GPUS-1) secondaries.
-#   cuda_verify:  1 master + (2*NUM_GPUS-1) secondaries (mirrors compute).
+#   cuda_compute: 1 master + (5*NUM_GPUS-1) secondaries.
+#   cuda_verify:  1 master + (5*NUM_GPUS-1) secondaries (mirrors compute).
 #   Instances are pinned to GPUs via CUDA_VISIBLE_DEVICES (round-robin).
 #
 set -euo pipefail
@@ -38,6 +38,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 # ── Shared defaults ─────────────────────────────────────────────────────────
 CORPUS_DIR="$SCRIPT_DIR/corpus"
 SYNC_DIR="$SCRIPT_DIR/sync_dir"
+AUX_DIR=""
 # Also set in .github/workflows/fuzzing.yml and .github/workflows/gpu_fuzzing.yml
 DURATION_SECONDS=86400  # 24 hours
 # Which instances keep a per-instance log: all | masters | none.
@@ -86,6 +87,8 @@ usage() {
     echo "Other options:"
     echo "  --corpus-dir DIR         Initial corpus directory (default: $SCRIPT_DIR/corpus)"
     echo "  --sync-dir DIR           AFL sync/output directory (default: $SCRIPT_DIR/sync_dir)"
+    echo "  --aux-dir DIR            Harness aux data directory (sets TFHE_FUZZ_AUX_DIR; default:"
+    echo "                           use the existing env var, or fall back to $SCRIPT_DIR/aux_data)"
     echo "  --duration-seconds N     Campaign duration in seconds (default: $DURATION_SECONDS)"
     echo "  --logs MODE              Per-instance logs: all|masters|none (default: $LOG_MODE)"
     echo "                           'all' costs ~8 G/h of AFL status text at 192 instances"
@@ -97,6 +100,7 @@ while [[ $# -gt 0 ]]; do
         --gpu)               GPU_MODE=1; shift ;;
         --corpus-dir)        CORPUS_DIR="$2"; shift 2 ;;
         --sync-dir)          SYNC_DIR="$2"; shift 2 ;;
+        --aux-dir)           AUX_DIR="$2"; shift 2 ;;
         --duration-seconds)  DURATION_SECONDS="$2"; shift 2 ;;
         --logs)              LOG_MODE="$2"; shift 2 ;;
         --total-cores)       TOTAL_CORES="$2"; shift 2 ;;
@@ -111,6 +115,10 @@ while [[ $# -gt 0 ]]; do
         *)                   echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
 done
+
+if [[ -n "$AUX_DIR" ]]; then
+    export TFHE_FUZZ_AUX_DIR="$AUX_DIR"
+fi
 
 TARGET_DIR="$(cargo metadata --format-version=1 --no-deps --manifest-path "$REPO_ROOT/Cargo.toml" \
     | python3 -c 'import sys, json; print(json.load(sys.stdin)["target_directory"])')"
@@ -131,8 +139,8 @@ if [[ "$GPU_MODE" == 1 ]]; then
         echo "ERROR: No GPUs detected (nvidia-smi returned nothing)." >&2
         exit 1
     fi
-    COMPUTE_SECONDARY="${COMPUTE_SECONDARY:-$(( 2 * NUM_GPUS - 1 ))}"
-    VERIFY_SECONDARY="${VERIFY_SECONDARY:-$(( 2 * NUM_GPUS - 1 ))}"
+    COMPUTE_SECONDARY="${COMPUTE_SECONDARY:-$(( 5 * NUM_GPUS - 1 ))}"
+    VERIFY_SECONDARY="${VERIFY_SECONDARY:-$(( 5 * NUM_GPUS - 1 ))}"
     GPU_HARNESS_SELECT="${GPU_HARNESS_SELECT:-compute,verify}"
     IFS=',' read -ra _selected <<< "$GPU_HARNESS_SELECT"
     for sel in "${_selected[@]}"; do
