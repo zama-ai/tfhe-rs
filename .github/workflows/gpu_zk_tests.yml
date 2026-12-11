@@ -54,21 +54,26 @@ jobs:
               - tfhe/build.rs
               - backends/tfhe-cuda-backend/cuda/src/zk/**
               - backends/tfhe-cuda-backend/cuda/include/zk/**
+              - backends/tfhe-cuda-backend/cuda/src/integer/rerand.cu
+              - backends/tfhe-cuda-backend/cuda/src/integer/rerand.cuh
               - backends/tfhe-cuda-common/**
               - backends/zk-cuda-backend/**
               - tfhe/src/core_crypto/algorithms/lwe_encryption.rs
               - tfhe/src/core_crypto/algorithms/lwe_zero_knowledge_verification.rs
               - tfhe/src/core_crypto/algorithms/test/lwe_encryption.rs
-              - tfhe/src/high_level_api/**
+              - tfhe/src/high_level_api/compact_list.rs
+              - tfhe/src/high_level_api/tests/cpk_re_randomization.rs
+              - tfhe/src/high_level_api/tests/tags_on_entities.rs
               - tfhe/src/integer/ciphertext/**
-              - tfhe/src/integer/gpu/**
+              - tfhe/src/integer/gpu/zk/**
+              - tfhe/src/integer/gpu/ciphertext/**
+              - tfhe/src/integer/gpu/key_switching_key/**
               - tfhe/src/integer/key_switching_key/**
               - tfhe/src/shortint/ciphertext/**
               - tfhe/src/shortint/parameters/**
               - tfhe/src/zk/**
               - tfhe-zk-pok/**
               - tfhe/docs/configuration/gpu-acceleration/zk-pok.md
-              - Makefile
               - '.github/workflows/gpu_zk_tests.yml'
               - '.github/actions/gpu_setup/action.yml'
               - ci/slab.toml
@@ -83,7 +88,7 @@ jobs:
     uses: ./.github/workflows/slab_setup.yml
     with:
       backend: terraform
-      profile: scaleway-small-gpu
+      profile: generic-1or2-h100
       fallback-runner: gpu_ubuntu-22.04
     permissions:
       contents: read
