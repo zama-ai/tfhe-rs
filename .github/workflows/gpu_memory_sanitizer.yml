@@ -99,6 +99,9 @@ jobs:
           persist-credentials: "false"
           token: ${{ env.CHECKOUT_TOKEN }}
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       - name: Setup cloud GPU machine dependencies
         uses: ./.github/actions/gpu_setup
         with:
