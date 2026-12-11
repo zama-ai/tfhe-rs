@@ -44,62 +44,6 @@ use crate::shortint::Ciphertext;
 use crate::this_function_name;
 use rayon::prelude::*;
 
-// TODO: remove once GPU has updated the cpk_ks_ms tests
-// We do not re-use the function in the rerand one since we want to get rid of it
-#[cfg(feature = "gpu")]
-#[allow(clippy::too_many_arguments)]
-#[allow(clippy::type_complexity)]
-pub fn cpk_ks_any_ms<
-    InputCt,
-    KsResult,
-    DriftTechniqueResult,
-    MsResult,
-    KsKeyDs,
-    DriftKey,
-    Resources,
->(
-    input: InputCt,
-    ksk_ds: &KsKeyDs,
-    modulus_switch_configuration: NoiseSimulationModulusSwitchConfig<&DriftKey>,
-    br_input_modulus_log: CiphertextModulusLog,
-    side_resources: &mut Resources,
-) -> (InputCt, KsResult, Option<DriftTechniqueResult>, MsResult)
-where
-    KsKeyDs: AllocateLweKeyswitchResult<Output = KsResult, SideResources = Resources>
-        + LweKeyswitch<InputCt, KsResult, SideResources = Resources>,
-    KsResult: AllocateStandardModSwitchResult<Output = MsResult, SideResources = Resources>
-        + StandardModSwitch<MsResult, SideResources = Resources>
-        + AllocateCenteredBinaryShiftedStandardModSwitchResult<
-            Output = MsResult,
-            SideResources = Resources,
-        > + CenteredBinaryShiftedStandardModSwitch<MsResult, SideResources = Resources>
-        + AllocateMultiBitModSwitchResult<Output = MsResult, SideResources = Resources>
-        + MultiBitModSwitch<MsResult, SideResources = Resources>,
-    DriftKey: AllocateDriftTechniqueStandardModSwitchResult<
-            AfterDriftOutput = DriftTechniqueResult,
-            AfterMsOutput = MsResult,
-            SideResources = Resources,
-        > + DriftTechniqueStandardModSwitch<
-            KsResult,
-            DriftTechniqueResult,
-            MsResult,
-            SideResources = Resources,
-        >,
-{
-    let mut ks_result = ksk_ds.allocate_lwe_keyswitch_result(side_resources);
-    ksk_ds.lwe_keyswitch(&input, &mut ks_result, side_resources);
-
-    // MS
-    let (drift_technique_result, ms_result) = any_ms(
-        &ks_result,
-        modulus_switch_configuration,
-        br_input_modulus_log,
-        side_resources,
-    );
-
-    (input, ks_result, drift_technique_result, ms_result)
-}
-
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::type_complexity)]
 pub fn cpk_rerand_ks_any_ms<
