@@ -36,6 +36,9 @@ jobs:
         with:
           toolchain: stable
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       - name: Run pcc checks
         if: matrix.runner_type == 'ubuntu-latest'
         run: |

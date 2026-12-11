@@ -71,6 +71,9 @@ jobs:
           persist-credentials: "false"
           token: ${{ env.CHECKOUT_TOKEN }}
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       - name: Setup Python
         uses: ./.github/actions/setup_python
 
@@ -139,6 +142,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Setup just
+        uses: ./.github/actions/setup_just
 
       - name: Check fhEVM and TFHE-rs repos
         run: |
