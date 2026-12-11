@@ -72,10 +72,9 @@ use crate::core_crypto::gpu::lwe_compact_ciphertext_list::CudaLweCompactCipherte
 use crate::core_crypto::prelude::LweCiphertext;
 use crate::integer::ClientKey;
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonRecorder, TestKind,
+    Layer, TestJsonRecorder, TestKind, TestedAtomicPattern,
 };
 
-use crate::this_function_name;
 // Runs one sample of the pattern performs blind rotation, re-randomization, scalar multiplication,
 // key switching, and modulus switching in sequence, and the test checks the validity of the
 // decryption+noise results at every intermediate stage for noise-distribution testing.
@@ -504,11 +503,11 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_noise_gpu(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedAtomicPattern::EncryptBrRerandDpKsMs,
         TestKind::Noise,
     );
     let (params, re_rand_parameters, compression_params) = {
@@ -776,11 +775,11 @@ fn noise_check_encrypt_br_rerand_dp_ks_ms_pfail_gpu(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedAtomicPattern::EncryptBrRerandDpKsMs,
         TestKind::Pfail,
     );
     let (params, re_rand_parameters, compression_params) = {
@@ -927,11 +926,11 @@ fn sanity_check_encrypt_br_rerand_dp_ks_ms_pbs_gpu(
     meta_params: MetaParameters,
     filename_suffix: &str,
 ) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedAtomicPattern::EncryptBrRerandDpKsMsPbs,
         TestKind::Sanity,
     );
     let (compute_params, re_rand_parameters, compression_params) = {

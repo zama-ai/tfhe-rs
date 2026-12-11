@@ -19,6 +19,15 @@ on:
         options:
           - "aws::bench (hpc7a.96xlarge)"
           - "aws::bench-hpc8 (hpc8a.96xlarge)"
+      layer:
+        description: "Layer whose noise checks are run"
+        required: true
+        type: choice
+        default: "all"
+        options:
+          - "all"
+          - "shortint"
+          - "high_level_api"
 
 permissions:
   contents: read
@@ -94,10 +103,11 @@ jobs:
         env:
           TFHE_RS_TEST_RECORD_RESULTS: "1"
           TFHE_RS_TEST_MACHINE: ${{ needs.parse-inputs.outputs.hardware_name }}
+          INPUTS_LAYER: ${{ inputs.layer }}
         run: |
           TFHE_RS_TEST_COMMIT_DATE="$(git --no-pager show -s --format=%cd --date=iso8601-strict "${GITHUB_SHA}")"
           export TFHE_RS_TEST_COMMIT_DATE
-          make test_noise_check_recorded
+          make test_noise_check_recorded_cpu NOISE_CHECK_LAYER="${INPUTS_LAYER}"
 
       - name: Upload test results
         if: ${{ always() }}
