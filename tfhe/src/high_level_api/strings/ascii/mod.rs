@@ -6,21 +6,17 @@ mod replace;
 mod strip;
 mod trim;
 
-pub use crate::high_level_api::backward_compatibility::strings::FheAsciiStringVersions;
-use crate::high_level_api::backward_compatibility::strings::SerializableAsciiDeviceVersions;
 use crate::high_level_api::details::MaybeCloned;
 use crate::high_level_api::errors::UninitializedServerKey;
 use crate::high_level_api::global_state;
 use crate::high_level_api::keys::InternalServerKey;
 use crate::high_level_api::re_randomization::ReRandomizationMetadata;
-use crate::named::Named;
 use crate::prelude::{FheDecrypt, FheTryEncrypt, FheTryTrivialEncrypt, Tagged};
 use crate::shortint::ciphertext::NotTrivialCiphertextError;
 use crate::strings::ciphertext::FheString;
 use crate::{ClientKey, Tag};
 pub use no_pattern::{FheStringIsEmpty, FheStringLen};
 use serde::{Deserialize, Serialize};
-use tfhe_versionable::Versionize;
 
 pub enum EncryptableString<'a> {
     NoPadding(&'a str),
@@ -36,9 +32,8 @@ impl EncryptableString<'_> {
     }
 }
 
-#[derive(Serialize, Deserialize, Versionize)]
+#[derive(Serialize, Deserialize)]
 #[serde(from = "SerializableAsciiDevice", into = "SerializableAsciiDevice")]
-#[versionize(convert = "SerializableAsciiDevice")]
 pub(crate) enum AsciiDevice {
     Cpu(FheString),
 }
@@ -50,9 +45,8 @@ impl From<FheString> for AsciiDevice {
 }
 
 /// Serialized form of [`AsciiDevice`], with the data always moved to the CPU
-#[derive(Serialize, Deserialize, Versionize)]
-#[versionize(SerializableAsciiDeviceVersions)]
-pub(crate) struct SerializableAsciiDevice(FheString);
+#[derive(Serialize, Deserialize)]
+struct SerializableAsciiDevice(FheString);
 
 impl From<SerializableAsciiDevice> for AsciiDevice {
     fn from(value: SerializableAsciiDevice) -> Self {
@@ -88,16 +82,11 @@ impl Clone for AsciiDevice {
     }
 }
 
-#[derive(Serialize, Deserialize, Versionize, Clone)]
-#[versionize(FheAsciiStringVersions)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct FheAsciiString {
     pub(crate) inner: AsciiDevice,
     pub(crate) tag: Tag,
     pub(crate) re_randomization_metadata: ReRandomizationMetadata,
-}
-
-impl Named for FheAsciiString {
-    const NAME: &'static str = "high_level_api::FheAsciiString";
 }
 
 impl Tagged for FheAsciiString {
@@ -147,7 +136,6 @@ impl FheAsciiString {
     ///
     /// ```
     /// use tfhe::prelude::*;
-    /// use tfhe::safe_serialization::safe_serialize;
     /// use tfhe::{generate_keys, set_server_key, ConfigBuilder, FheAsciiString, FheStringLen};
     ///
     /// let (client_key, server_key) = generate_keys(ConfigBuilder::default());
@@ -179,10 +167,8 @@ impl FheAsciiString {
     /// }
     /// assert_eq!(string2.decrypt(&client_key), "tfhe-".to_string());
     ///
-    /// let mut buffer1 = vec![];
-    /// safe_serialize(&string1, &mut buffer1, 1 << 30).unwrap();
-    /// let mut buffer2 = vec![];
-    /// safe_serialize(&string2, &mut buffer2, 1 << 30).unwrap();
+    /// let buffer1 = bincode::serialize(&string1).unwrap();
+    /// let buffer2 = bincode::serialize(&string2).unwrap();
     /// // But they have the same 'size'
     /// assert_eq!(buffer1.len(), buffer2.len())
     /// ```

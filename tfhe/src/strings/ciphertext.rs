@@ -6,25 +6,21 @@ use crate::integer::{
     ServerKey as IntegerServerKey,
 };
 use crate::shortint::ciphertext::NotTrivialCiphertextError;
-use crate::strings::backward_compatibility::{FheAsciiCharVersions, FheStringVersions};
 use crate::strings::client_key::EncU16;
 use crate::strings::N;
 use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rayon::slice::ParallelSlice;
 use serde::{Deserialize, Serialize};
 use std::borrow::Borrow;
-use tfhe_versionable::Versionize;
 
 /// Represents a encrypted ASCII character.
-#[derive(Clone, Serialize, Deserialize, Versionize)]
-#[versionize(FheAsciiCharVersions)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct FheAsciiChar {
     pub enc_char: RadixCiphertext,
 }
 
 /// Represents a encrypted string made up of [`FheAsciiChar`]s.
-#[derive(Clone, Serialize, Deserialize, Versionize)]
-#[versionize(FheStringVersions)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct FheString {
     pub enc_string: Vec<FheAsciiChar>,
     pub padded: bool,

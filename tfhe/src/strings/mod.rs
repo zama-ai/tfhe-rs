@@ -2,7 +2,6 @@ pub mod ciphertext;
 pub mod client_key;
 pub mod server_key;
 
-mod backward_compatibility;
 mod char_iter;
 #[cfg(test)]
 mod test_functions;
