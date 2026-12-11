@@ -22,12 +22,12 @@ use crate::shortint::parameters::test_params::{
     TEST_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
 };
 use crate::shortint::parameters::{
-    AtomicPatternParameters, MetaParameters, NoiseSquashingCompressionParameters, Variance,
+    AtomicPatternParameters, CarryModulus, MetaParameters, NoiseSquashingCompressionParameters,
+    Variance,
 };
 use crate::shortint::server_key::tests::noise_distribution::dp_ks_pbs128_packingks::{
     dp_ks_any_ms_standard_pbs128, dp_ks_any_ms_standard_pbs128_packing_ks,
 };
-use crate::shortint::server_key::tests::noise_distribution::should_use_single_key_debug;
 use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulation::{
     NoiseSimulationGenericBootstrapKey, NoiseSimulationGenericBootstrapKey128, NoiseSimulationGlwe,
     NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
@@ -36,8 +36,11 @@ use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
     NormalityCheck, TestJsonRecorder, TestKind,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::{
-    mean_and_variance_check, noise_check, post_squashing_and_packing_noise_check,
-    DecryptionAndNoiseResult, NoiseSample,
+    mean_and_variance_check, noise_check, pfail_check, post_squashing_and_packing_noise_check,
+    DecryptionAndNoiseResult, NoiseSample, PfailAndPrecision, PfailTestMeta, PfailTestResult,
+};
+use crate::shortint::server_key::tests::noise_distribution::{
+    should_run_short_pfail_tests_debug, should_use_single_key_debug,
 };
 use crate::shortint::{PaddingBit, ShortintEncoding};
 use crate::{this_function_name, GpuIndex};
@@ -492,22 +495,33 @@ fn encrypt_dp_ks_standard_pbs128_packing_ks_inner_helper_gpu(
     let bsk_polynomial_size = noise_squashing_key.key.polynomial_size();
     let bsk_glwe_size = noise_squashing_key.key.glwe_size();
 
-    let u128_encoding = ShortintEncoding {
+    // The PBS128 input is encoded with the compute parameters, which share their message and
+    // carry moduli with the noise squashing parameters (enforced at key generation). The input
+    // cleartext space drives the number of boxes of the LUT.
+    let pbs128_input_cleartext_space = params.message_modulus().0 * params.carry_modulus().0;
+
+    // The PBS128 output, and therefore the packing output, is encoded with the moduli of the
+    // noise squashing compression parameters, which only drive the delta of the LUT. The pfail
+    // test inflates the carry modulus of these parameters to fail more frequently while keeping
+    // the input precision untouched.
+    assert_eq!(
+        noise_squashing_compression_params.ciphertext_modulus,
+        noise_squashing_params.ciphertext_modulus(),
+        "Packing output modulus is expected to match the PBS128 output modulus"
+    );
+    let output_encoding = ShortintEncoding {
         ciphertext_modulus: noise_squashing_params.ciphertext_modulus(),
-        message_modulus: noise_squashing_params.message_modulus(),
-        carry_modulus: noise_squashing_params.carry_modulus(),
+        message_modulus: noise_squashing_compression_params.message_modulus,
+        carry_modulus: noise_squashing_compression_params.carry_modulus,
         padding_bit: PaddingBit::Yes,
     };
 
     let id_lut_cpu = generate_programmable_bootstrap_glwe_lut(
         bsk_polynomial_size,
         bsk_glwe_size,
-        u128_encoding
-            .cleartext_space_without_padding()
-            .try_into()
-            .unwrap(),
-        u128_encoding.ciphertext_modulus,
-        u128_encoding.delta(),
+        pbs128_input_cleartext_space.try_into().unwrap(),
+        output_encoding.ciphertext_modulus,
+        output_encoding.delta(),
         |x| x,
     );
     let id_lut_gpu = CudaGlweCiphertextList::from_glwe_ciphertext(&id_lut_cpu, streams);
@@ -632,7 +646,7 @@ fn encrypt_dp_ks_standard_pbs128_packing_ks_inner_helper_gpu(
                                     .key
                                     .post_noise_squashing_lwe_secret_key(),
                                 msg.into(),
-                                &u128_encoding,
+                                &output_encoding,
                             ),
                         )
                     }
@@ -656,7 +670,7 @@ fn encrypt_dp_ks_standard_pbs128_packing_ks_inner_helper_gpu(
             .post_packing_ks_key(),
         lwe_per_glwe,
         msg.into(),
-        &u128_encoding,
+        &output_encoding,
     );
 
     assert_eq!(after_packing.len(), lwe_per_glwe.0);
@@ -747,6 +761,44 @@ fn encrypt_dp_ks_standard_pbs128_packing_ks_noise_helper_gpu(
             })
             .collect(),
     )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn encrypt_dp_ks_standard_pbs128_packing_ks_pfail_helper_gpu(
+    params: AtomicPatternParameters,
+    noise_squashing_params: NoiseSquashingParameters,
+    noise_squashing_compression_params: NoiseSquashingCompressionParameters,
+    single_cks: &crate::integer::ClientKey,
+    single_cuda_sks: &CudaServerKey,
+    single_noise_squashing_private_key: &NoiseSquashingPrivateKey,
+    single_noise_squashing_key: &crate::integer::noise_squashing::NoiseSquashingKey,
+    single_cuda_noise_squashing_key: &CudaNoiseSquashingKey,
+    single_noise_squashing_compression_private_key: &NoiseSquashingCompressionPrivateKey,
+    single_cuda_noise_squashing_compression_key: &CudaNoiseSquashingCompressionKey,
+    msg: u64,
+    scalar_for_multiplication: u64,
+    br_input_modulus_log: CiphertextModulusLog,
+    streams: &CudaStreams,
+) -> Vec<DecryptionAndNoiseResult> {
+    let (_before_packing, after_packing) =
+        encrypt_dp_ks_standard_pbs128_packing_ks_inner_helper_gpu(
+            params,
+            noise_squashing_params,
+            noise_squashing_compression_params,
+            single_cks,
+            single_cuda_sks,
+            single_noise_squashing_private_key,
+            single_noise_squashing_key,
+            single_cuda_noise_squashing_key,
+            single_noise_squashing_compression_private_key,
+            single_cuda_noise_squashing_compression_key,
+            msg,
+            scalar_for_multiplication,
+            br_input_modulus_log,
+            streams,
+        );
+
+    after_packing
 }
 
 fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_noise_gpu(
@@ -966,3 +1018,213 @@ create_gpu_parameterized_stringified_test!(
 //     TEST_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
 //     TEST_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
 // });
+
+fn noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_pfail_gpu(
+    meta_params: MetaParameters,
+    filename_suffix: &str,
+) {
+    let function_name = this_function_name!();
+    let guard = TestJsonGuard::new(&meta_params, filename_suffix, function_name.as_str()).unwrap();
+    let (pfail_test_meta, params, noise_squashing_params, noise_squashing_compression_params) = {
+        let (params, noise_squashing_params, mut noise_squashing_compression_params) = {
+            let meta_noise_squashing_params = meta_params.noise_squashing_parameters.unwrap();
+            (
+                meta_params
+                    .compute_parameters
+                    .with_deterministic_execution(),
+                meta_noise_squashing_params
+                    .parameters
+                    .with_deterministic_execution(),
+                meta_noise_squashing_params.compression_parameters.unwrap(),
+            )
+        };
+
+        let original_message_modulus = noise_squashing_compression_params.message_modulus;
+        let original_carry_modulus = noise_squashing_compression_params.carry_modulus;
+
+        // For now only allow 2_2 parameters, and see later for heuristics to use
+        assert_eq!(original_message_modulus.0, 4);
+        assert_eq!(original_carry_modulus.0, 4);
+        assert_eq!(
+            noise_squashing_params.message_modulus(),
+            original_message_modulus
+        );
+        assert_eq!(
+            noise_squashing_params.carry_modulus(),
+            original_carry_modulus
+        );
+
+        // The measurement point is the output of the packing keyswitch. The 2_2 encoding is not
+        // what drives the noise squashing and packing parameters: they are designed so that the
+        // noise after packing stays below 2^70 under the 2^128 ciphertext modulus with a failure
+        // probability of 2^-128 (see post_squashing_and_packing_noise_check), which is far more
+        // restrictive than what the 2_2 encoding requires.
+        // Exceeding that bound is equivalent to a decryption failure for an encoding with
+        // delta / 2 = 2^70, i.e. delta = 2^71, that is 128 - 71 = 57 bits of precision with
+        // padding, or 56 bits of precision without padding.
+        let ciphertext_modulus_log2: u32 = noise_squashing_compression_params
+            .ciphertext_modulus
+            .into_modulus_log()
+            .0
+            .try_into()
+            .unwrap();
+        let noise_bound_log2 = 70;
+        let noise_bound_pfail = 2.0f64.powi(-128);
+        // Remove the padding bit and the bit that must not be touched by the noise to decrypt
+        // properly
+        let noise_bound_precision = ciphertext_modulus_log2 - noise_bound_log2 - 2;
+
+        assert_eq!(noise_bound_precision, 56);
+
+        let message_modulus_log2 = original_message_modulus.0.ilog2();
+        // Keep the message modulus and inflate the carry modulus to reach the given precision
+        let carry_modulus_for_precision = |precision: u32| {
+            assert!(precision > message_modulus_log2);
+            CarryModulus(1 << (precision - message_modulus_log2))
+        };
+
+        let original_pfail_and_precision = PfailAndPrecision::new(
+            noise_bound_pfail,
+            original_message_modulus,
+            carry_modulus_for_precision(noise_bound_precision),
+        );
+
+        // Use a larger precision for the output encoding of the PBS128 to fail more frequently.
+        // The input precision is untouched: the LUT keeps the box count of the 2_2 input and only
+        // its output delta changes, which does not affect the noise of the blind rotation.
+        // The moduli of the compression parameters are used neither by the key generation
+        // nor by the packing keyswitch, so the computation is the same as in the noise
+        // test.
+        let pfail_precision = 61;
+        let pfail_carry_modulus = carry_modulus_for_precision(pfail_precision);
+
+        let new_expected_pfail_and_precision = original_pfail_and_precision
+            .equivalent_for_msg_and_carry_moduli(original_message_modulus, pfail_carry_modulus);
+
+        noise_squashing_compression_params.carry_modulus = pfail_carry_modulus;
+
+        let pfail_test_meta = if should_run_short_pfail_tests_debug() {
+            let expected_fails = 200;
+            PfailTestMeta::new_with_desired_expected_fails(
+                original_pfail_and_precision,
+                new_expected_pfail_and_precision,
+                expected_fails,
+            )
+        } else {
+            let total_runs = 1_000_000;
+            PfailTestMeta::new_with_total_runs(
+                original_pfail_and_precision,
+                new_expected_pfail_and_precision,
+                total_runs,
+            )
+        };
+
+        (
+            pfail_test_meta,
+            params,
+            noise_squashing_params,
+            noise_squashing_compression_params,
+        )
+    };
+
+    let gpu_index = 0;
+    let streams = CudaStreams::new_single_gpu(GpuIndex::new(gpu_index));
+
+    let cks = crate::integer::ClientKey::new(params);
+    let compressed_server_key = CompressedServerKey::new_radix_compressed_server_key(&cks);
+    let cuda_sks = CudaServerKey::decompress_from_cpu(&compressed_server_key, &streams);
+
+    let noise_squashing_private_key = NoiseSquashingPrivateKey::new(noise_squashing_params);
+    let compressed_noise_squashing_compression_key =
+        cks.new_compressed_noise_squashing_key(&noise_squashing_private_key);
+    let noise_squashing_key = compressed_noise_squashing_compression_key.decompress();
+    let cuda_noise_squashing_key =
+        compressed_noise_squashing_compression_key.decompress_to_cuda(&streams);
+    let noise_squashing_compression_private_key =
+        NoiseSquashingCompressionPrivateKey::new(noise_squashing_compression_params);
+    let noise_squashing_compression_key = noise_squashing_private_key
+        .new_noise_squashing_compression_key(&noise_squashing_compression_private_key);
+    let cuda_noise_squashing_compression_key =
+        CudaNoiseSquashingCompressionKey::from_noise_squashing_compression_key(
+            &noise_squashing_compression_key,
+            &streams,
+        );
+
+    let br_input_modulus_log = noise_squashing_key.key.br_input_modulus_log();
+
+    let max_scalar_mul = cuda_sks.max_noise_level.get();
+
+    let lwe_per_glwe: u32 = cuda_noise_squashing_compression_key
+        .lwe_per_glwe
+        .0
+        .try_into()
+        .unwrap();
+
+    // Each run packs lwe_per_glwe ciphertexts and each of them is a sample
+    let total_samples = pfail_test_meta.total_runs_for_expected_fails();
+    let total_runs = total_samples.div_ceil(lwe_per_glwe);
+    let total_runs: usize = total_runs.try_into().unwrap();
+
+    println!("Actual runs with {lwe_per_glwe} samples per run: {total_runs}");
+
+    // Parallelize the runs over dedicated streams, one per rayon thread. Set
+    // CUDA_DEVICE_MAX_CONNECTIONS=32 (default is 8) so the concurrent streams do not serialize on
+    // the hardware queues.
+    let num_streams = 16;
+    let thread_pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(num_streams)
+        .build()
+        .unwrap();
+    let vec_local_streams = (0..num_streams)
+        .map(|_| CudaStreams::new_single_gpu(GpuIndex::new(gpu_index)))
+        .collect::<Vec<_>>();
+
+    let measured_fails: f64 = thread_pool.install(|| {
+        (0..total_runs as u32)
+            .into_par_iter()
+            .map(|run_idx| {
+                let local_streams = &vec_local_streams[rayon::current_thread_index().unwrap_or(0)];
+                // The last run may produce more samples than needed to reach the total, ignore
+                // the extra ones so that the measured pfail is computed on the exact number of
+                // samples
+                let samples_for_run: usize = (total_samples - run_idx * lwe_per_glwe)
+                    .min(lwe_per_glwe)
+                    .try_into()
+                    .unwrap();
+                let after_packing_decryption_results =
+                    encrypt_dp_ks_standard_pbs128_packing_ks_pfail_helper_gpu(
+                        params,
+                        noise_squashing_params,
+                        noise_squashing_compression_params,
+                        &cks,
+                        &cuda_sks,
+                        &noise_squashing_private_key,
+                        &noise_squashing_key,
+                        &cuda_noise_squashing_key,
+                        &noise_squashing_compression_private_key,
+                        &cuda_noise_squashing_compression_key,
+                        0,
+                        max_scalar_mul,
+                        br_input_modulus_log,
+                        local_streams,
+                    );
+                after_packing_decryption_results
+                    .iter()
+                    .take(samples_for_run)
+                    .map(|x| x.failure_as_f64())
+                    .sum::<f64>()
+            })
+            .sum()
+    });
+
+    let test_result = PfailTestResult { measured_fails };
+
+    pfail_check(&pfail_test_meta, test_result, &guard);
+}
+
+create_gpu_parameterized_stringified_test!(
+    noise_check_encrypt_dp_ks_standard_pbs128_packing_ks_pfail_gpu {
+        TEST_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
+        TEST_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128,
+    }
+);
