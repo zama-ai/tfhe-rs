@@ -1,7 +1,7 @@
 // Replays verification traces on plaintexts and checks them (no GPU needed).
 //
 //   usage: verification_replay [--iterations N] [--seed S] [--threads T]
-//                              [--all] <trace>...
+//                              [--all] [--scalar DIR] <trace>...
 //
 // For every trace: analyses it once (the findings), runs its value program on
 // N inputs (random and edge cases, sampled within the claimed input degrees),
@@ -10,6 +10,10 @@
 // that only follow from an earlier unsound claim are counted, and listed with
 // --all.
 //
+// --scalar DIR also writes the value program of each trace as a scalar
+// program, one instruction per value (see verification/scalar_program.h), to
+// DIR/<trace name without .trace>.scalar.
+//
 // The inputs are split between T OpenMP threads (default: all cores). Input
 // number i only depends on (seed, i), so the report is the same for any T.
 //
@@ -17,6 +21,7 @@
 // 2 wrong results or a trace that cannot be replayed (missing hook, unknown
 // LUT, ...).
 #include "verification/interpreter.h"
+#include "verification/scalar_program.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -151,12 +156,37 @@ struct WrongResult {
   Values in, out, expected;
 };
 
-int replay(const char *path, uint64_t iterations, uint64_t seed,
-           bool show_all) {
+/// Writes the scalar program to DIR/<trace name without .trace>.scalar.
+bool write_scalar(Interpreter const &interpreter, std::string path,
+                  const char *dir) {
+  auto slash = path.find_last_of('/');
+  if (slash != std::string::npos)
+    path = path.substr(slash + 1);
+  std::string const suffix = ".trace";
+  if (path.size() > suffix.size() &&
+      path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0)
+    path.resize(path.size() - suffix.size());
+  std::string out = std::string(dir) + "/" + path + ".scalar";
+
+  FILE *file = std::fopen(out.c_str(), "w");
+  if (!file) {
+    std::fprintf(stderr, "cannot write %s\n", out.c_str());
+    return false;
+  }
+  std::fputs(scalar_program(interpreter).c_str(), file);
+  bool ok = std::fclose(file) == 0;
+  std::printf("  scalar program: %s\n", out.c_str());
+  return ok;
+}
+
+int replay(const char *path, uint64_t iterations, uint64_t seed, bool show_all,
+           const char *scalar_dir) {
   Interpreter interpreter(read_trace(path));
   auto const &op = interpreter.op();
   std::printf("%s  op=%s args=[%s]\n", path, op.label.c_str(),
               join(op.args).c_str());
+  if (scalar_dir && !write_scalar(interpreter, path, scalar_dir))
+    return 2;
 
   auto ref = kReferences.find(op.label);
   Reference reference = ref == kReferences.end() ? nullptr : ref->second;
@@ -284,6 +314,7 @@ int replay(const char *path, uint64_t iterations, uint64_t seed,
 int main(int argc, char **argv) {
   uint64_t iterations = 1000, seed = 7;
   bool show_all = false;
+  const char *scalar_dir = nullptr;
   std::vector<const char *> traces;
   for (int i = 1; i < argc; i++) {
     if (!std::strcmp(argv[i], "--iterations") && i + 1 < argc)
@@ -300,18 +331,21 @@ int main(int argc, char **argv) {
 #endif
     } else if (!std::strcmp(argv[i], "--all"))
       show_all = true;
+    else if (!std::strcmp(argv[i], "--scalar") && i + 1 < argc)
+      scalar_dir = argv[++i];
     else
       traces.push_back(argv[i]);
   }
   if (traces.empty()) {
     std::fprintf(stderr,
                  "usage: %s [--iterations N] [--seed S] [--threads T] [--all] "
-                 "<trace>...\n",
+                 "[--scalar DIR] <trace>...\n",
                  argv[0]);
     return 2;
   }
   int status = 0;
   for (auto const *t : traces)
-    status = std::max(status, replay(t, iterations, seed, show_all));
+    status =
+        std::max(status, replay(t, iterations, seed, show_all, scalar_dir));
   return status;
 }
