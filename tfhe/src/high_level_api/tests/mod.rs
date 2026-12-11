@@ -1,6 +1,6 @@
 pub(crate) mod cpk_re_randomization;
 #[cfg(feature = "gpu")]
-mod gpu;
+pub(in crate::high_level_api) mod gpu;
 #[cfg(feature = "gpu")]
 mod gpu_protocol_long_run;
 #[cfg(feature = "gpu")]

@@ -20,19 +20,51 @@ use crate::{
     FheUint8, GpuIndex, KVStore, SquashedNoiseFheBool, SquashedNoiseFheInt, SquashedNoiseFheUint,
 };
 use rayon::iter::{IntoParallelIterator, ParallelIterator};
-use rayon::ThreadPoolBuilder;
+
+/// A rayon pool whose threads may hold GPU thread locals (server keys, CUDA streams), released
+/// when the pool is dropped, including while unwinding from a panic
+pub(in crate::high_level_api) struct GpuThreadLocalsPool(rayon::ThreadPool);
+
+impl GpuThreadLocalsPool {
+    pub(in crate::high_level_api) fn new(num_threads: usize) -> Self {
+        Self(
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(num_threads)
+                .build()
+                .unwrap(),
+        )
+    }
+}
+
+impl std::ops::Deref for GpuThreadLocalsPool {
+    type Target = rayon::ThreadPool;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl Drop for GpuThreadLocalsPool {
+    fn drop(&mut self) {
+        // Dropping a rayon pool does not wait for its threads to exit: if the process exits
+        // meanwhile, they release their GPU thread locals while the CUDA driver shuts down.
+        // `broadcast` returns once every thread is done.
+        self.0.broadcast(|_| clear_gpu_thread_locals());
+    }
+}
 
 /// Regression test: dropping a rayon pool whose threads holds some thread-local GPU
 /// data (keys, streams, etc) can cause issue if not properly cleaned up.
 ///
-/// This is because rayon does not seem to wait for the thread destruction
-/// which then creates ordering problems with the CUDA driver
+/// This is because rayon does not wait for its threads to exit when the pool is dropped: if the
+/// process exits meanwhile, the threads release their GPU thread locals while the CUDA driver
+/// shuts down.
 ///
 /// The scenario is:
 /// 1. Create a custom rayon thread pool.
 /// 2. On each thread, set a GPU server key (which stores CUDA resources in thread-locals).
 /// 3. decrypt as decrypt init and uses a different set of cuda stream thread locals
-/// 4. Drop the pool
+/// 4. Drop the pool, which first releases the GPU thread locals on every thread of the pool
 #[test]
 fn test_drop_rayon_pool_with_gpu_server_key_thread_locals() {
     let config = ConfigBuilder::default().build();
@@ -45,11 +77,7 @@ fn test_drop_rayon_pool_with_gpu_server_key_thread_locals() {
         .map(|i| compressed_sks.decompress_to_specific_gpu(GpuIndex::new(i as u32)))
         .collect();
 
-    let pool = ThreadPoolBuilder::new()
-        .num_threads(4 * num_gpus)
-        .exit_handler(|_| clear_gpu_thread_locals())
-        .build()
-        .unwrap();
+    let pool = GpuThreadLocalsPool::new(4 * num_gpus);
 
     let results: Vec<u8> = pool.install(|| {
         (0..4 * num_gpus)
@@ -72,9 +100,6 @@ fn test_drop_rayon_pool_with_gpu_server_key_thread_locals() {
         assert_eq!(*val, 42u8);
     }
 
-    // Explicitly drop the pool — this is where the bug manifests:
-    // rayon threads are joined, their thread-locals (holding GPU server keys
-    // referencing CUDA resources) are dropped.
     drop(pool);
 }
 
