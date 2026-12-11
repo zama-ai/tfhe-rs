@@ -42,7 +42,7 @@ jobs:
       - name: Get LFS data sha
         id: hash-lfs-data
         run: |
-          SHA=$(git lfs ls-files -l -I utils/tfhe-backward-compat-data,tests/corrupted_inputs_deserialization | sha256sum | cut -d' ' -f1)
+          SHA=$(git lfs ls-files -l -I utils/tfhe-backward-compat-data,tests/corrupted_inputs_deserialization,apps/consensus-test-vectors/keys | sha256sum | cut -d' ' -f1)
           echo "sha=${SHA}" >> "${GITHUB_OUTPUT}"
 
       - name: Retrieve data from cache
@@ -53,6 +53,7 @@ jobs:
             utils/tfhe-backward-compat-data/**/*.cbor
             utils/tfhe-backward-compat-data/**/*.bcode
             tests/corrupted_inputs_deserialization/**/*.bcode
+            apps/consensus-test-vectors/keys/**/*.bin
           key: ${{ steps.hash-lfs-data.outputs.sha }}
 
       - name: Pull test data
@@ -60,6 +61,7 @@ jobs:
         run: |
           make pull_backward_compat_data
           make pull_corrupted_inputs_data
+          make pull_consensus_test_vectors_keys
 
       # Pull token was stored by action/checkout to be used by lfs, we don't need it anymore
       - name: Remove git credentials
@@ -80,6 +82,10 @@ jobs:
         run: |
           make test_corrupted_inputs_ci
 
+      - name: Run consensus test vectors checks
+        run: |
+          make check_consensus_test_vectors
+
       - name: Store data in cache
         if: steps.retrieve-data-cache.outputs.cache-hit != 'true'
         continue-on-error: true
@@ -89,6 +95,7 @@ jobs:
             utils/tfhe-backward-compat-data/**/*.cbor
             utils/tfhe-backward-compat-data/**/*.bcode
             tests/corrupted_inputs_deserialization/**/*.bcode
+            apps/consensus-test-vectors/keys/**/*.bin
           key: ${{ steps.hash-lfs-data.outputs.sha }}
 
       - name: Slack Notification

@@ -3730,6 +3730,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "tfhe-consensus-test-vectors"
+version = "0.1.0"
+dependencies = [
+ "ron",
+ "serde",
+ "sha3",
+ "tfhe",
+ "tfhe-csprng",
+]
+
+[[package]]
+name = "tfhe-core-test-vectors"
+version = "0.2.0"
+dependencies = [
+ "ciborium",
+ "serde",
+ "tfhe",
+ "tfhe-csprng",
+]
+
+[[package]]
 name = "tfhe-csprng"
 version = "0.11.0"
 dependencies = [
@@ -3872,16 +3893,6 @@ dependencies = [
  "bincode",
  "serde",
  "tfhe-versionable",
-]
-
-[[package]]
-name = "tfhe-test-vectors"
-version = "0.2.0"
-dependencies = [
- "ciborium",
- "serde",
- "tfhe",
- "tfhe-csprng",
 ]
 
 [[package]]

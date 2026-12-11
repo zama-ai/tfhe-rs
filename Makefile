@@ -71,7 +71,8 @@ endef
 BACKWARD_COMPAT_DATA_DIR=utils/tfhe-backward-compat-data
 BACKWARD_COMPAT_DATA_GEN_VERSION:=$(TFHE_VERSION)
 CORRUPTED_INPUTS_TEST=tests/corrupted_inputs_deserialization
-TEST_VECTORS_DIR=apps/test-vectors
+CORE_TEST_VECTORS_DIR=apps/core-test-vectors
+CONSENSUS_TEST_VECTORS_DIR=apps/consensus-test-vectors
 CURRENT_TFHE_VERSION:=$(shell grep '^version[[:space:]]*=' tfhe/Cargo.toml | cut -d '=' -f 2 | xargs)
 WASM_PACK_VERSION="0.15.0"
 WASM_BINDGEN_VERSION:=$(shell cargo tree --target wasm32-unknown-unknown -e all --prefix none | grep "wasm-bindgen v" | head -n 1 | cut -d 'v' -f2)
@@ -867,10 +868,15 @@ update_cargo_lock:
 		( cd $$dir && cargo metadata --format-version 1 > /dev/null ); \
 	done
 
-.PHONY: clippy_test_vectors # Run clippy lints on the test vectors app
-clippy_test_vectors: install_rs_check_toolchain
-	cd apps/test-vectors; RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
-		-p tfhe-test-vectors -- --no-deps -D warnings
+.PHONY: clippy_core_test_vectors # Run clippy lints on the core test vectors app
+clippy_core_test_vectors: install_rs_check_toolchain
+	cd $(CORE_TEST_VECTORS_DIR); RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
+		-p tfhe-core-test-vectors -- --no-deps -D warnings
+
+.PHONY: clippy_consensus_test_vectors # Run clippy lints on the consensus test vectors app
+clippy_consensus_test_vectors: install_rs_check_toolchain
+	cd $(CONSENSUS_TEST_VECTORS_DIR); RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
+		-p tfhe-consensus-test-vectors -- --no-deps -D warnings
 
 # WARNING: This target is not directly run in CI. When adding a subtarget here,
 # MAKE SURE TO ALSO ADD IT TO A PCC BATCH BELOW
@@ -878,7 +884,7 @@ clippy_test_vectors: install_rs_check_toolchain
 clippy_all: clippy_rustdoc clippy clippy_shortint clippy_integer clippy_all_targets \
 clippy_c_api clippy_js_wasm_api clippy_tasks clippy_core clippy_tfhe_csprng clippy_experimental clippy_zk_pok clippy_zk_pok_wasm clippy_trivium clippy_princev2 \
 clippy_versionable clippy_safe_serialize clippy_tfhe_lints clippy_ws_tests clippy_bench clippy_param_dedup \
-clippy_benchmark_spec clippy_benchmark_spec_js clippy_benchmark_parser clippy_data_extractor clippy_test_vectors clippy_backward_compat_data clippy_wasm_par_mq \
+clippy_benchmark_spec clippy_benchmark_spec_js clippy_benchmark_parser clippy_data_extractor clippy_core_test_vectors clippy_consensus_test_vectors clippy_backward_compat_data clippy_wasm_par_mq \
 clippy_fuzz
 
 .PHONY: clippy_fast # Run main clippy targets
@@ -1834,20 +1840,48 @@ test_corrupted_inputs_ci:
 .PHONY: test_corrupted_inputs # Same as test_corrupted_inputs_ci but pulls data first
 test_corrupted_inputs: pull_corrupted_inputs_data test_corrupted_inputs_ci
 
-# Generate the test vectors and update the hash file
-.PHONY: gen_test_vectors
-gen_test_vectors:
-	./scripts/test_vectors.sh generate apps/test-vectors
+# Generate the core test vectors and update the hash file
+.PHONY: gen_core_test_vectors
+gen_core_test_vectors:
+	./scripts/core_test_vectors.sh generate $(CORE_TEST_VECTORS_DIR)
 
-# Generate the test vectors and check that the content matches the hash file
+# Generate the core test vectors and check that the content matches the hash file
 # `comm` is used to compare the checksums, and will also notify of any added file
-.PHONY: check_test_vectors
-check_test_vectors:
+.PHONY: check_core_test_vectors
+check_core_test_vectors:
 	@# Test vectors are not compatible between architectures
 	@if uname -a | grep -q x86; then \
-		./scripts/test_vectors.sh check apps/test-vectors; \
+		./scripts/core_test_vectors.sh check $(CORE_TEST_VECTORS_DIR); \
 	else \
 		echo "Cannot check test vectors on non x86 platform for now."; \
+	fi
+
+# Generate the keys used by the consensus test vectors for the pinned parameters.
+# Only needed when the pinned parameters change, see apps/consensus-test-vectors/README.md
+.PHONY: gen_consensus_test_vectors_keys
+gen_consensus_test_vectors_keys:
+	cd $(CONSENSUS_TEST_VECTORS_DIR) && cargo run --release -- gen-keys
+
+# Generate the consensus test vectors, the keys must have been pulled first
+.PHONY: gen_consensus_test_vectors
+gen_consensus_test_vectors:
+	@# Encrypted values are not compatible between architectures
+	@if ! uname -a | grep -q x86; then \
+		echo "Wrong architecture for consensus test vectors, only x86 is supported"; \
+		exit 1; \
+	fi
+	cd $(CONSENSUS_TEST_VECTORS_DIR) && cargo run --release
+
+# Generate the consensus test vectors and check that they match the committed ones
+.PHONY: check_consensus_test_vectors
+check_consensus_test_vectors:
+	@# Encrypted values are not compatible between architectures
+	@if uname -a | grep -q x86; then \
+		$(MAKE) gen_consensus_test_vectors || exit 1; \
+		git --no-pager diff --no-ext-diff --exit-code -- $(CONSENSUS_TEST_VECTORS_DIR)/data || \
+		( echo "The consensus test vectors changed, see $(CONSENSUS_TEST_VECTORS_DIR)/README.md" && exit 1 ); \
+	else \
+		echo "Cannot check consensus test vectors on non x86 platform for now."; \
 	fi
 
 
@@ -2759,9 +2793,13 @@ pull_corrupted_inputs_data:
 pull_hpu_files:
 	./scripts/pull_lfs_data.sh backends/tfhe-hpu-backend/
 
-.PHONY: pull_test_vectors # Pull the data files needed for backward compatibility tests
-pull_test_vectors:
-	./scripts/pull_lfs_data.sh $(TEST_VECTORS_DIR)
+.PHONY: pull_core_test_vectors # Pull the data files of the core test vectors
+pull_core_test_vectors:
+	./scripts/pull_lfs_data.sh $(CORE_TEST_VECTORS_DIR)
+
+.PHONY: pull_consensus_test_vectors_keys # Pull the keys needed for the consensus test vectors
+pull_consensus_test_vectors_keys:
+	./scripts/pull_lfs_data.sh $(CONSENSUS_TEST_VECTORS_DIR)/keys
 
 #
 # Real use case examples
@@ -2813,8 +2851,9 @@ pcc_batch_2:
 	$(call run_recipe_with_details,clippy)
 	$(call run_recipe_with_details,clippy_all_targets)
 	$(call run_recipe_with_details,check_fmt_js) # This needs to stay there, CI pipeline rely on this recipe to conditionally install Node
-	$(call run_recipe_with_details,clippy_test_vectors)
-	$(call run_recipe_with_details,check_test_vectors)
+	$(call run_recipe_with_details,clippy_core_test_vectors)
+	$(call run_recipe_with_details,clippy_consensus_test_vectors)
+	$(call run_recipe_with_details,check_core_test_vectors)
 	$(call run_recipe_with_details,clippy_wasm_par_mq)
 	$(call run_recipe_with_details,clippy_fuzz)
 	$(call run_recipe_with_details,check_licenses)

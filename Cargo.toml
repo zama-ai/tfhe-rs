@@ -1,7 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
-    "apps/test-vectors",
+    "apps/consensus-test-vectors",
+    "apps/core-test-vectors",
     "backends/tfhe-cuda-common",
     "backends/tfhe-cuda-backend",
     "backends/tfhe-hpu-backend",
