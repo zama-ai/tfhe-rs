@@ -38,6 +38,9 @@ jobs:
           persist-credentials: "true" # Needed to pull lfs data
           token: ${{ env.CHECKOUT_TOKEN }}
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       # Cache key is an aggregated hash of lfs files hashes
       - name: Get LFS data sha
         id: hash-lfs-data

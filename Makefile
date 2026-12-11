@@ -277,6 +277,14 @@ install_zizmor:
 zizmor_version:
 	@echo "$(ZIZMOR_VERSION)"
 
+.PHONY: install_just # Install the pinned version of the just command runner in ~/.local/bin
+install_just:
+	./scripts/install_just.sh
+
+.PHONY: just_version # Return just version that will be installed
+just_version:
+	@./scripts/install_just.sh --version
+
 .PHONY: install_cargo_cross # Install cross for big endian tests
 install_cargo_cross:
 	cargo install --locked --version $(CARGO_CROSS_VERSION) cross
@@ -502,6 +510,10 @@ check_newline_ci: check_linelint_installed_ci
 .PHONY: lint_workflow # Run static linter on GitHub workflows
 lint_workflow: check_actionlint_installed
 	actionlint
+
+.PHONY: check_workflows_setup_just # Check that GitHub workflow jobs calling make or just install just first
+check_workflows_setup_just:
+	./scripts/check_workflows_setup_just.sh
 
 .PHONY: fmt_workflow # Format GitHub workflows and actions YAML files
 fmt_workflow: check_nvm_installed

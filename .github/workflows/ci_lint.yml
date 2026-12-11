@@ -29,6 +29,9 @@ jobs:
       - name: Setup Python
         uses: ./.github/actions/setup_python
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       # Install after python, npm/node already on the GH runner
       - name: Install Safe-Chain
         run: |
@@ -49,6 +52,10 @@ jobs:
       - name: Check workflows format
         run: |
           make check_fmt_workflow
+
+      - name: Check workflows install just
+        run: |
+          make check_workflows_setup_just
 
       - name: Get Zimzor version to use
         id: get_zizmor
