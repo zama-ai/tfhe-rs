@@ -26,7 +26,6 @@ constexpr uint64_t kCarryModulus = 4;
 const plain::Space kSpace{kMessageModulus, kCarryModulus};
 // Small accumulators: 2 coefficients per LUT box.
 constexpr uint32_t kPolynomialSize = 32;
-constexpr uint64_t kLutWords = 2 * kPolynomialSize;
 // Made-up device addresses; only their distinctness matters.
 constexpr uint64_t kBlockBytes = 0x100;
 
@@ -130,8 +129,8 @@ public:
     for (uint64_t i = 0; i < n; i++)
       identity[i] = i;
     r.buffers = {out, in};
-    r.indexes = {identity, identity, std::vector<uint64_t>(n, 0)};
-    r.args = {n, /*num_many_lut=*/1, /*lut_stride=*/0, lut_address, kLutWords};
+    r.indexes = {identity, identity, std::vector<uint64_t>(n, lut_address)};
+    r.args = {n, /*num_many_lut=*/1, /*lut_stride=*/0};
     r.meta_in = claims_of(in);
     r.meta_out = claim(out, degree, noise);
   }

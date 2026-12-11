@@ -115,11 +115,12 @@ enum class Kernel : uint8_t {
 
   // --- Programmable bootstrapping ------------------------------------------
   // Keyswitch + PBS. buffers = {out, in}, indexes = {idx_in, idx_out,
-  // lut_idx}, args = {num_blocks, num_many_lut, lut_stride, lut_base,
-  // lut_size_in_words}. For i < num_blocks and slot s < num_many_lut:
+  // lut_addr}, args = {num_blocks, num_many_lut, lut_stride}. lut_addr[i] is
+  // the device address of the accumulator block i reads, the address of its
+  // LUT_DEF. For i < num_blocks and slot s < num_many_lut:
   //   out[s * num_blocks + idx_out[i]] =
-  //     PBS(LUT at lut_base + lut_idx[i] * lut_size_in_words * 8,
-  //         in[idx_in[i]], extraction offset s * lut_stride)
+  //     PBS(LUT at lut_addr[i], in[idx_in[i]],
+  //         extraction offset s * lut_stride)
   // meta_in holds the claimed metadata of every in[idx_in[i]].
   PROGRAMMABLE_BOOTSTRAP,
   // A LUT accumulator written to the GPU: see LutDef.

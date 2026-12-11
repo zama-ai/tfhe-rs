@@ -627,11 +627,16 @@ private:
 
   // See Kernel::PROGRAMMABLE_BOOTSTRAP for the argument layout.
   void pbs(TraceRecord const &r, Writes &writes) {
+    // Older traces had 5 args and LUT indexes instead of addresses: replaying
+    // them would report every LUT as unknown.
+    if (r.args.size() != 3)
+      format_error("PROGRAMMABLE_BOOTSTRAP args are not {num_blocks, "
+                   "num_many_lut, lut_stride}, re-record the trace",
+                   "#" + std::to_string(r.seq));
     uint64_t num_blocks = r.args.at(0), num_many_lut = r.args.at(1),
-             lut_stride = r.args.at(2), lut_base = r.args.at(3),
-             lut_words = r.args.at(4);
+             lut_stride = r.args.at(2);
     auto const &idx_in = r.indexes.at(0), &idx_out = r.indexes.at(1),
-               &lut_idx = r.indexes.at(2);
+               &lut_addr = r.indexes.at(2);
     auto const &out = r.buffers.at(0), &in = r.buffers.at(1);
 
     // Input claims made since the block was written (op code may set
@@ -656,7 +661,7 @@ private:
             {input.slot, op_.space.p() - 1, findings_.add(std::move(f))});
       }
 
-      uint64_t lut_address = lut_base + lut_idx.at(i) * lut_words * 8;
+      uint64_t lut_address = lut_addr.at(i);
       auto lut = luts_.find(lut_address);
       if (lut == luts_.end() || !lut->second.supported()) {
         report(lut == luts_.end() ? FindingKind::UNKNOWN_LUT
