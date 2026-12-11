@@ -128,8 +128,8 @@ Serialized data from past releases must stay readable. This is the most common s
 
 ## Security rules
 
-- **Deserialized data is untrusted.** Data coming from outside is expected to go through `safe_deserialize_conformant` (size limit plus conformance check against the expected parameters) before use; `safe_deserialize` skips the conformance check. Code that runs on deserialized data before conformance (custom `Deserialize` impls, `Upgrade` impls) and conformance itself must not panic or allocate based on attacker-controlled sizes.
-- Conformant inputs must not make code panic, and must not cost more memory or compute than the expected parameters allow. Every invariant that later code relies on, including sizes and counts that drive cost, must be checked by the type's `is_conformant`. Tests for tampered data assert that conformance rejects it.
+- `SECURITY.md` ("Scope and threat model") is the security policy. Follow it when you write code, review code or judge a security report.
+- Tests for tampered data assert that conformance rejects it.
 - Avoid `unwrap`, `expect` and indexing on values derived from external input; return errors instead.
 - Validate sizes with checked arithmetic before allocations and FFI conversions. Return an error for invalid external data. Use assertions only for internal invariants and caller preconditions.
 - For a fix where external input can cause a panic, an abort or a GPU fault, the commit message, PR text, comments, test names and new panic or error messages describe only the code change, not the effect of the bug. Report the details through the process in `SECURITY.md`. If you are not sure, show the text to the user first.
