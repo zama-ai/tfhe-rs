@@ -285,7 +285,6 @@ public:
       findings_.witness(id, e.witnesses[id]);
   }
 
-private:
   // --- value program ---------------------------------------------------------
 
   // dst = f(a, b, k), values in Z_{2p} of the op space.
@@ -302,6 +301,27 @@ private:
     uint32_t dst, a, b;
     uint64_t k;
   };
+  // The record an op comes from. A many-LUT PBS emits one LUT op per function
+  // on the same input, consecutively: the first one has `many_lut` = number
+  // of functions, the others 0.
+  struct OpSource {
+    uint64_t seq;
+    Kernel kernel;
+    uint32_t many_lut = 0;
+  };
+
+  /// One op per value, in record order; op i writes slot i.
+  std::vector<Op> const &program() const { return program_; }
+  /// sources()[i]: where op i comes from.
+  std::vector<OpSource> const &sources() const { return sources_; }
+  /// Tables of the LUT ops (Op::k), over Z_{2p}.
+  std::vector<std::vector<uint64_t>> const &tables() const { return tables_; }
+  /// end_slots()[k][i]: slot holding block i of the k-th END buffer.
+  std::vector<std::vector<uint32_t>> const &end_slots() const {
+    return end_slots_;
+  }
+
+private:
   // After the program: a value above `threshold` in `slot` witnesses
   // `finding`.
   struct Watch {
@@ -314,6 +334,7 @@ private:
     // One slot per op: the op's index.
     uint32_t dst = (uint32_t)program_.size();
     program_.push_back({code, dst, a, b, k});
+    sources_.push_back({cur_->seq, cur_->kernel});
     return dst;
   }
 
@@ -627,11 +648,16 @@ private:
 
   // See Kernel::PROGRAMMABLE_BOOTSTRAP for the argument layout.
   void pbs(TraceRecord const &r, Writes &writes) {
+    // Older traces had 5 args and LUT indexes instead of addresses: replaying
+    // them would report every LUT as unknown.
+    if (r.args.size() != 3)
+      format_error("PROGRAMMABLE_BOOTSTRAP args are not {num_blocks, "
+                   "num_many_lut, lut_stride}, re-record the trace",
+                   "#" + std::to_string(r.seq));
     uint64_t num_blocks = r.args.at(0), num_many_lut = r.args.at(1),
-             lut_stride = r.args.at(2), lut_base = r.args.at(3),
-             lut_words = r.args.at(4);
+             lut_stride = r.args.at(2);
     auto const &idx_in = r.indexes.at(0), &idx_out = r.indexes.at(1),
-               &lut_idx = r.indexes.at(2);
+               &lut_addr = r.indexes.at(2);
     auto const &out = r.buffers.at(0), &in = r.buffers.at(1);
 
     // Input claims made since the block was written (op code may set
@@ -656,7 +682,7 @@ private:
             {input.slot, op_.space.p() - 1, findings_.add(std::move(f))});
       }
 
-      uint64_t lut_address = lut_base + lut_idx.at(i) * lut_words * 8;
+      uint64_t lut_address = lut_addr.at(i);
       auto lut = luts_.find(lut_address);
       if (lut == luts_.end() || !lut->second.supported()) {
         report(lut == luts_.end() ? FindingKind::UNKNOWN_LUT
@@ -664,6 +690,7 @@ private:
                address);
         continue;
       }
+      size_t first_op = program_.size();
       for (uint64_t slot = 0; slot < num_many_lut; slot++) {
         uint64_t offset = slot * lut_stride;
         writes.push_back({out.at(slot * num_blocks + idx_out.at(i)),
@@ -671,6 +698,8 @@ private:
                            emit(Code::LUT, input.slot, 0,
                                 table_of(lut_address, lut->second, offset))}});
       }
+      if (num_many_lut > 1)
+        sources_.at(first_op).many_lut = (uint32_t)num_many_lut;
     }
   }
 
@@ -680,6 +709,7 @@ private:
 
   // Value program, built by the analysis.
   std::vector<Op> program_;
+  std::vector<OpSource> sources_;
   std::vector<std::vector<uint64_t>> tables_;
   std::vector<Watch> watches_;
   std::vector<std::vector<uint32_t>> end_slots_;
