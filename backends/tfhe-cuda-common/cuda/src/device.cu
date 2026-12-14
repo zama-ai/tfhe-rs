@@ -78,6 +78,14 @@ void cuda_setup_mempool(uint32_t caller_gpu_index) {
     for (uint32_t gpu_index = 0; gpu_index < num_gpus; gpu_index++) {
       check_cuda_error(cudaSetDevice(gpu_index));
 
+      // Some devices (e.g. NVIDIA vGPU profiles) have no memory pool support:
+      // cudaDeviceGetDefaultMemPool and cudaMallocAsync fail on them.
+      int support_mem_pools;
+      check_cuda_error(cudaDeviceGetAttribute(
+          &support_mem_pools, cudaDevAttrMemoryPoolsSupported, gpu_index));
+      if (!support_mem_pools)
+        continue;
+
       size_t total_mem, free_mem;
       check_cuda_error(cudaMemGetInfo(&free_mem, &total_mem));
 
