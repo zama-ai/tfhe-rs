@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-# This script generates or checks the SHA256 for the test vectors in `apps/test-vectors`
+# This script generates or checks the SHA256 for the test vectors in `apps/core-test-vectors`
 
 set -e
 
