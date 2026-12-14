@@ -7,6 +7,7 @@ use crate::core_crypto::prelude::{
     par_expand_lwe_compact_ciphertext_list, ContiguousEntityContainer, LweCiphertext,
     LweCiphertextList,
 };
+use crate::high_level_api::re_randomization::ReRandomizationMetadata;
 use crate::high_level_api::ServerKey as HlServerKey;
 use crate::shortint::atomic_pattern::AtomicPattern;
 use crate::shortint::ciphertext::CompactCiphertextList as ShortintCompactCiphertextList;
@@ -166,9 +167,9 @@ use crate::high_level_api::global_state;
 use crate::high_level_api::nist_submission::CompactPkeCrs;
 use crate::integer::ciphertext::{DataKind, IntegerProvenCompactCiphertextListConformanceParams};
 use crate::keys::InternalServerKeyRef;
-use crate::prelude::ParameterSetConformant;
+use crate::prelude::{CiphertextList, ParameterSetConformant, Tagged};
 use crate::zk::{ZkComputeLoad, ZkPkeV2SupportedHashConfig};
-use crate::CompactCiphertextListExpander;
+use crate::{CompactCiphertextListExpander as HlCompactCiphertextListExpander, HlExpandable};
 use serde::{Deserialize, Serialize};
 use tfhe_versionable::Versionize;
 
@@ -280,14 +281,24 @@ impl ProvenCompactCiphertextList {
 
                 let final_cts = expand_and_keyswitch(shortint_lists_iter, cpu_key)?;
 
+                let proofs: Vec<u8> = cpu_inner
+                    .ct_list
+                    .proved_lists
+                    .iter()
+                    .flat_map(|(_ct_list, proof)| proof.to_le_bytes())
+                    .collect();
+
                 Ok(CompactCiphertextListExpander {
-                    inner: InnerCompactCiphertextListExpander::Cpu(
-                        crate::integer::ciphertext::CompactCiphertextListExpander::new(
-                            final_cts,
-                            cpu_inner.info.clone(),
+                    inner: HlCompactCiphertextListExpander {
+                        inner: InnerCompactCiphertextListExpander::Cpu(
+                            crate::integer::ciphertext::CompactCiphertextListExpander::new(
+                                final_cts,
+                                cpu_inner.info.clone(),
+                            ),
                         ),
-                    ),
-                    tag: self.tag.clone(),
+                        tag: self.tag.clone(),
+                    },
+                    re_randomization_metadata: ReRandomizationMetadata::new(&proofs),
                 })
             }
             #[cfg(feature = "gpu")]
@@ -297,6 +308,50 @@ impl ProvenCompactCiphertextList {
             #[cfg(feature = "hpu")]
             InternalServerKeyRef::Hpu(_) => Err(crate::error!("HPU does not support expand")),
         }
+    }
+}
+
+/// Expander of a NIST [`ProvenCompactCiphertextList`]
+///
+/// The NIST submission requires the auxiliary data of a fresh ciphertext to contain its
+/// zero-knowledge proof: each ciphertext this expander returns holds as re-randomization metadata
+/// the proofs of the list, as little endian bytes, which [`preproc_eval`] derives the
+/// re-randomization seeds from.
+///
+/// [`preproc_eval`]: super::preproc_eval
+pub struct CompactCiphertextListExpander {
+    inner: HlCompactCiphertextListExpander,
+    re_randomization_metadata: ReRandomizationMetadata,
+}
+
+impl CiphertextList for CompactCiphertextListExpander {
+    fn len(&self) -> usize {
+        self.inner.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.inner.is_empty()
+    }
+
+    fn get_kind_of(&self, index: usize) -> Option<crate::FheTypes> {
+        self.inner.get_kind_of(index)
+    }
+
+    fn get<T>(&self, index: usize) -> crate::Result<Option<T>>
+    where
+        T: HlExpandable + Tagged,
+    {
+        let mut expanded = self.inner.get::<T>(index);
+
+        if let Ok(Some(ciphertext)) = &mut expanded {
+            ciphertext.set_re_randomization_metadata(self.re_randomization_metadata.clone());
+        }
+        expanded
+    }
+
+    #[cfg(feature = "gpu")]
+    fn get_decompression_size_on_gpu(&self, index: usize) -> crate::Result<Option<u64>> {
+        self.inner.get_decompression_size_on_gpu(index)
     }
 }
 
@@ -421,7 +476,7 @@ mod tests {
     };
     use crate::high_level_api::nist_submission::prelude::*;
     use crate::high_level_api::nist_submission::{
-        set_server_key, FheInt64, FheUint16, FheUint32, FheUint4,
+        preproc_eval, set_server_key, FheInt64, FheUint16, FheUint32, FheUint4,
     };
 
     #[test]
@@ -580,6 +635,60 @@ mod tests {
         for block in radix.blocks.iter() {
             assert!(shortint_ck.decrypt_message_and_carry(block) <= block.degree.get());
         }
+    }
+
+    /// Each expanded ciphertext holds as re-randomization metadata the proofs of its list, which
+    /// the seeds of its re-randomization depend on
+    #[test]
+    fn test_nist_expanded_ciphertexts_hold_the_proofs_of_their_list() {
+        let config = crate::Config::from(NIST_META_PARAMS_2_2);
+        let ck = crate::ClientKey::generate(config);
+        let sk = crate::ServerKey::new(&ck);
+        let pk = crate::CompactPublicKey::new(&ck);
+        // Intentionally low so that the list needs several proofs
+        let crs = CompactPkeCrs::from_config(config, 32).unwrap();
+        let metadata = *b"nist";
+        set_server_key(sk);
+
+        let proven_list = ProvenCompactCiphertextList::builder(&pk)
+            .push_with_num_bits(3u8, 4)
+            .unwrap()
+            .push(-1i64)
+            .build_with_proof(&crs, &metadata, ZkComputeLoad::Proof)
+            .unwrap();
+
+        let proved_lists = &proven_list.inner.on_cpu().ct_list.proved_lists;
+        assert_eq!(proved_lists.len(), 3);
+        let proofs: Vec<u8> = proved_lists
+            .iter()
+            .flat_map(|(_ct_list, proof)| proof.to_le_bytes())
+            .collect();
+
+        let expanders = [
+            proven_list.verify_and_expand(&crs, &pk, &metadata).unwrap(),
+            proven_list.expand_without_verification().unwrap(),
+        ];
+        for expander in &expanders {
+            let a: FheUint4 = expander.get(0).unwrap().unwrap();
+            let b: FheInt64 = expander.get(1).unwrap().unwrap();
+
+            assert_eq!(a.re_randomization_metadata().data(), proofs);
+            assert_eq!(b.re_randomization_metadata().data(), proofs);
+        }
+
+        let a: FheUint4 = expanders[0].get(0).unwrap().unwrap();
+        let mut a_without_proofs = a.clone();
+        a_without_proofs.re_randomization_metadata_mut().clear();
+
+        let re_randomized_blocks = |mut ct: FheUint4| {
+            preproc_eval(&mut [&mut ct], b"nist", &pk).unwrap();
+            let clear: u8 = ct.decrypt(&ck);
+            assert_eq!(clear, 3);
+            ct.into_raw_parts().0.blocks
+        };
+        let re_randomized_a = re_randomized_blocks(a.clone());
+        assert_eq!(re_randomized_a, re_randomized_blocks(a));
+        assert_ne!(re_randomized_a, re_randomized_blocks(a_without_proofs));
     }
 
     /// The NIST expansion maps each LWE to a block, packed lists must not be conformant

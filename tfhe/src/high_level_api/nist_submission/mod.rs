@@ -13,8 +13,8 @@ pub use crate::core_crypto::prelude::NormalizedHammingWeightBound;
 
 #[cfg(feature = "zk-pok")]
 pub use compact_ciphertext_list::{
-    CompactCiphertextListBuilder, NistCompactable, ProvenCompactCiphertextList,
-    ProvenCompactCiphertextListConformanceParams,
+    CompactCiphertextListBuilder, CompactCiphertextListExpander, NistCompactable,
+    ProvenCompactCiphertextList, ProvenCompactCiphertextListConformanceParams,
 };
 pub use parameters::*;
 pub use re_randomization::{preproc_eval, NistSubmissionReRandomize};
@@ -71,7 +71,7 @@ expand_pub_use_fhe_type!(
 );
 
 // Compact list helpers
-pub use crate::high_level_api::compact_list::{CompactCiphertextListExpander, HlCompactable};
+pub use crate::high_level_api::compact_list::HlCompactable;
 
 // Compressed ciphertext list
 pub use crate::high_level_api::compressed_ciphertext_list::{
