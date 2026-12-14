@@ -8,20 +8,16 @@ mod trim;
 
 pub use crate::high_level_api::backward_compatibility::strings::FheAsciiStringVersions;
 use crate::high_level_api::backward_compatibility::strings::SerializableAsciiDeviceVersions;
-use crate::high_level_api::compressed_ciphertext_list::ToBeCompressed;
 use crate::high_level_api::details::MaybeCloned;
 use crate::high_level_api::errors::UninitializedServerKey;
 use crate::high_level_api::global_state;
 use crate::high_level_api::keys::InternalServerKey;
 use crate::high_level_api::re_randomization::ReRandomizationMetadata;
-use crate::high_level_api::utils::kind_mismatch_error;
-use crate::integer::ciphertext::{Compressible, DataKind, Expandable};
 use crate::named::Named;
 use crate::prelude::{FheDecrypt, FheTryEncrypt, FheTryTrivialEncrypt, Tagged};
 use crate::shortint::ciphertext::NotTrivialCiphertextError;
-use crate::shortint::MessageModulus;
 use crate::strings::ciphertext::FheString;
-use crate::{ClientKey, HlExpandable, Tag};
+use crate::{ClientKey, Tag};
 pub use no_pattern::{FheStringIsEmpty, FheStringLen};
 use serde::{Deserialize, Serialize};
 use tfhe_versionable::Versionize;
@@ -378,71 +374,5 @@ impl FheTryTrivialEncrypt<&String> for FheAsciiString {
 impl FheDecrypt<String> for FheAsciiString {
     fn decrypt(&self, key: &ClientKey) -> String {
         crate::strings::ClientKey::new(&key.key.key).decrypt_ascii(&self.inner.on_cpu())
-    }
-}
-
-impl Expandable for FheAsciiString {
-    fn check_kind(kind: DataKind, message_modulus: MessageModulus) -> crate::Result<()> {
-        if matches!(kind, DataKind::String { .. }) {
-            return Ok(());
-        }
-        Err(kind_mismatch_error("FheAsciiString", kind, message_modulus))
-    }
-
-    fn from_expanded_blocks(
-        blocks: Vec<crate::shortint::Ciphertext>,
-        kind: DataKind,
-    ) -> crate::Result<Self> {
-        FheString::from_expanded_blocks(blocks, kind).map(|cpu_string| {
-            Self::new(
-                cpu_string,
-                Tag::default(),
-                ReRandomizationMetadata::default(),
-            )
-        })
-    }
-}
-
-impl crate::HlCompactable for &crate::ClearString {}
-
-#[cfg(feature = "gpu")]
-impl crate::integer::gpu::ciphertext::compressed_ciphertext_list::CudaExpandable
-    for FheAsciiString
-{
-    fn check_kind(kind: DataKind, message_modulus: MessageModulus) -> crate::Result<()> {
-        let _ = (kind, message_modulus);
-        Err(crate::error!("GPU does not supports strings yet"))
-    }
-
-    fn from_expanded_blocks(
-        blocks: crate::integer::gpu::ciphertext::CudaRadixCiphertext,
-        kind: DataKind,
-    ) -> crate::Result<Self> {
-        let _ = (blocks, kind);
-        Err(crate::error!("GPU does not supports strings yet"))
-    }
-}
-
-impl crate::HlCompressible for FheAsciiString {
-    fn compress_into(self, messages: &mut Vec<(ToBeCompressed, DataKind)>) {
-        match self.inner {
-            AsciiDevice::Cpu(fhe_string) => {
-                let mut blocks = vec![];
-                let data_kind = fhe_string.compress_into(&mut blocks);
-                if let Some(data_kind) = data_kind {
-                    messages.push((ToBeCompressed::Cpu(blocks), data_kind));
-                }
-            }
-        }
-    }
-
-    fn get_re_randomization_metadata(&self) -> ReRandomizationMetadata {
-        self.re_randomization_metadata.clone()
-    }
-}
-
-impl HlExpandable for FheAsciiString {
-    fn set_re_randomization_metadata(&mut self, meta: ReRandomizationMetadata) {
-        self.re_randomization_metadata = meta;
     }
 }

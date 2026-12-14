@@ -12,9 +12,9 @@ use tfhe::safe_serialization::{safe_deserialize, safe_deserialize_conformant};
 use tfhe::zk::CompactPkeCrs;
 use tfhe::{
     set_server_key, CompactCiphertextList, CompactCiphertextListConformanceParams,
-    CompactCiphertextListExpander, CompactPublicKey, FheAsciiString, FheInt16, FheInt32, FheInt64,
-    FheInt8, FheTypes, FheUint16, FheUint32, FheUint64, FheUint8, HlExpandable,
-    ProvenCompactCiphertextList, ServerKey,
+    CompactCiphertextListExpander, CompactPublicKey, FheInt16, FheInt32, FheInt64, FheInt8,
+    FheTypes, FheUint16, FheUint32, FheUint64, FheUint8, HlExpandable, ProvenCompactCiphertextList,
+    ServerKey,
 };
 
 const DATA_DIR: &str = "./corrupted_inputs_deserialization/data";
@@ -99,22 +99,6 @@ where
     let _ = std::hint::black_box(res - ct);
 }
 
-fn test_string(exp: &CompactCiphertextListExpander, i: usize) {
-    let ct = match exp.get::<FheAsciiString>(i) {
-        Ok(Some(ct)) => ct,
-        Ok(None) => {
-            println!("No ct found at idx {i}\n");
-            return;
-        }
-        Err(e) => {
-            println!("Error caught while trying to get ct at idx {i}:\n{e}\n");
-            return;
-        }
-    };
-
-    let _ = std::hint::black_box(ct.len());
-}
-
 /// Try to expand each element and perform some operations, dispatching on the
 /// actual type reported by the expander.
 fn use_list(exp: &CompactCiphertextListExpander) {
@@ -133,7 +117,7 @@ fn use_list(exp: &CompactCiphertextListExpander) {
             FheTypes::Int16 => test_integer::<FheInt16>(exp, i),
             FheTypes::Int32 => test_integer::<FheInt32>(exp, i),
             FheTypes::Int64 => test_integer::<FheInt64>(exp, i),
-            FheTypes::AsciiString => test_string(exp, i),
+            FheTypes::AsciiString => println!("Strings cannot be expanded, ct at idx {i}\n"),
             other => panic!(
                 "unsupported FheTypes variant {other:?} at index {i}, \
                  this test should be updated to handle it"

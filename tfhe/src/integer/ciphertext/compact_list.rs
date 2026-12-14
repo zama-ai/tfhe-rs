@@ -1674,7 +1674,6 @@ mod zk_pok_tests {
 
     /// A proven list that only holds an empty string has no ciphertext. This corner case is not
     /// officially supported, so conformance must reject it
-    #[cfg(feature = "strings")]
     #[test]
     fn test_proven_list_with_empty_string() {
         let pke_params = PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
@@ -1690,11 +1689,13 @@ mod zk_pok_tests {
                 pke_params, &crs,
             );
 
-        let empty_string = crate::strings::ciphertext::ClearString::new(String::new());
-
         for is_packed in [false, true] {
             let mut builder = CompactCiphertextList::builder(&pk);
-            builder.push(&empty_string);
+            // What pushing an empty string produces: a kind without any block
+            builder.info.push(DataKind::String {
+                n_chars: 0,
+                padded: false,
+            });
 
             let proven_ct = if is_packed {
                 builder.build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
