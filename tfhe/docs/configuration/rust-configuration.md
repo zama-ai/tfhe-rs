@@ -54,10 +54,9 @@ rustup show
 
 ### Homomorphic types
 
-This crate provides 4 kinds of data types. Each kind is enabled by activating the corresponding feature in the TOML line and has multiple types:
+This crate provides 2 kinds of data types. Each kind is enabled by activating the corresponding feature in the TOML line and has multiple types:
 
 | Kind      | Features         | Type (s)                    |
 | --------- | ---------------- | --------------------------- |
 | ShortInts | `shortint`       | Short integers              |
 | Integers  | `integer`        | Arbitrary-sized integers    |
-| Strings   | `strings`        | ASCII strings               |

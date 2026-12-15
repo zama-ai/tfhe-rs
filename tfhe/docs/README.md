@@ -40,7 +40,6 @@ Access to additional resources and join the Zama community.
 Explore step-by-step guides that walk you through real-world uses of TFHE-rs.&#x20;
 
 * [Homomorphic parity bit](tutorials/parity-bit.md): Learn how to implement a parity bit calculation over encrypted data
-* [Homomorphic case changing on ASCII string](tutorials/ascii-fhe-string.md): See how to process string data securely by changing cases while keeping the data encrypted.
 * [All tutorials](tutorials/see-all-tutorials.md): A complete list of all available tutorials in one place.
 
 ### References & Explanations

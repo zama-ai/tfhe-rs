@@ -28,7 +28,6 @@
 
 * [Types](fhe-computation/types/README.md)
   * [Integer](fhe-computation/types/integer.md)
-  * [Strings](fhe-computation/types/strings.md)
   * [KVStore](fhe-computation/types/kv-store.md)
 * [Operations](fhe-computation/operations/README.md)
   * [Arithmetic operations](fhe-computation/operations/arithmetic-operations.md)
@@ -38,7 +37,6 @@
   * [Ternary conditional operations](fhe-computation/operations/ternary-conditional-operations.md)
   * [Casting operations](fhe-computation/operations/casting-operations.md)
   * [Boolean operations](fhe-computation/operations/boolean-operations.md)
-  * [String operations](fhe-computation/operations/string-operations.md)
   * [Dot product](fhe-computation/operations/dot-product.md)
 * [Core workflow](fhe-computation/compute/README.md)
   * [Configuration and key generation](fhe-computation/compute/configure-and-generate-keys.md)
@@ -90,7 +88,6 @@
 ## Tutorials
 
 * [Homomorphic parity bit](tutorials/parity-bit.md)
-* [Homomorphic case changing on Ascii string](tutorials/ascii-fhe-string.md)
 * [All tutorials](tutorials/see-all-tutorials.md)
 
 ## References

@@ -16,6 +16,7 @@ tfhe-versionable = { version = "0.8.1", path = "../utils/tfhe-versionable" }
 serde = { workspace = true, features = ["default", "derive"] }
 rayon = { workspace = true, optional = true }
 paste = { workspace = true, optional = true }
+itertools = { workspace = true, optional = true }
 
 [dev-dependencies]
 tfhe = { version = "1.9.0", path = "../tfhe", default-features = false, features = [
@@ -30,6 +31,7 @@ default = ["avx512"]
 avx512 = ["tfhe/avx512"]
 boolean = ["dep:rayon"]
 crt = ["tfhe/integer", "dep:rayon"]
+strings = ["tfhe/integer", "dep:rayon", "dep:itertools"]
 internal-keycache = ["tfhe/internal-keycache", "dep:paste"]
 
 [package.metadata.docs.rs]

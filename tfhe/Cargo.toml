@@ -113,7 +113,6 @@ tfhe-hpu-backend = { version = "0.8.0", path = "../backends/tfhe-hpu-backend", o
 default = ["avx512"]
 shortint = ["dep:sha3", "dep:shake", "dep:blake3"]
 integer = ["shortint", "dep:strum"]
-strings = ["integer"]
 internal-keycache = ["dep:fs2", "dep:sha3"]
 gpu = ["dep:tfhe-cuda-backend", "shortint"]
 gpu-zk = ["gpu", "zk-pok", "tfhe-zk-pok/gpu"]
@@ -177,15 +176,7 @@ software-prng = ["tfhe-csprng/software-prng"]
 
 [package.metadata.docs.rs]
 # TODO: manage builds for docs.rs based on their documentation https://docs.rs/about
-features = [
-    "shortint",
-    "integer",
-    "gpu",
-    "zk-pok",
-    "software-prng",
-    "strings",
-    "hpu",
-]
+features = ["shortint", "integer", "gpu", "zk-pok", "software-prng", "hpu"]
 rustdoc-args = ["--html-in-header", "katex-header.html"]
 
 # Examples used as tools

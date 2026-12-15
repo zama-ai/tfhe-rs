@@ -202,8 +202,6 @@ impl Expandable for FheBool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "strings")]
-    use crate::FheAsciiString;
     use crate::{FheInt8, FheUint8};
     use std::num::NonZeroUsize;
 
@@ -220,8 +218,6 @@ mod tests {
             n_chars: 3,
             padded: false,
         };
-        #[cfg(feature = "strings")]
-        assert!(FheAsciiString::check_kind(string, message_modulus).is_ok());
 
         // Wrong size, as an attacker would send to trigger a big decompression
         let huge = DataKind::Unsigned(NonZeroUsize::new(100_000).unwrap());
@@ -235,8 +231,6 @@ mod tests {
         assert!(FheInt8::check_kind(DataKind::Unsigned(four_blocks), message_modulus).is_err());
         assert!(FheBool::check_kind(DataKind::Unsigned(four_blocks), message_modulus).is_err());
         assert!(FheUint8::check_kind(string, message_modulus).is_err());
-        #[cfg(feature = "strings")]
-        assert!(FheAsciiString::check_kind(DataKind::Boolean, message_modulus).is_err());
 
         // Invalid modulus from untrusted metadata must not panic
         assert!(FheUint8::check_kind(DataKind::Unsigned(four_blocks), MessageModulus(0)).is_err());

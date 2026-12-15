@@ -599,11 +599,11 @@ clippy_rustdoc: install_rs_check_toolchain
 	fi && \
 	CARGO_TERM_QUIET=true CLIPPYFLAGS="-D warnings" RUSTDOCFLAGS="--no-run --test-builder ./scripts/clippy_driver.sh -Z unstable-options" \
 		cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" test --doc \
-		--features=shortint,integer,zk-pok,pbs-stats,strings,experimental,experimental-graph \
+		--features=shortint,integer,zk-pok,pbs-stats,experimental,experimental-graph \
 		-p tfhe -- --nocapture && \
 	CARGO_TERM_QUIET=true CLIPPYFLAGS="-D warnings" RUSTDOCFLAGS="--no-run --test-builder ./scripts/clippy_driver.sh -Z unstable-options" \
 		cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" test --doc \
-		--features=boolean,crt,internal-keycache \
+		--features=boolean,crt,strings,internal-keycache \
 		-p tfhe-experimental -- --nocapture
 
 .PHONY: clippy_rustdoc_gpu # Run clippy lints on doctests enabling the shortint, integer and zk-pok, once with production-only features and once with experimental features
@@ -615,12 +615,12 @@ clippy_rustdoc_gpu: install_rs_check_toolchain
 	printf '\n\nRunning clippy_rustdoc_gpu with production-only features (gpu)\n\n\n' && \
 	CARGO_TERM_QUIET=true CLIPPYFLAGS="-D warnings" RUSTDOCFLAGS="--no-run --test-builder ./scripts/clippy_driver.sh -Z unstable-options" \
 		cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" test --doc \
-		--features=shortint,integer,zk-pok,pbs-stats,strings,experimental,experimental-graph,gpu,gpu-zk \
+		--features=shortint,integer,zk-pok,pbs-stats,experimental,experimental-graph,gpu,gpu-zk \
 		-p tfhe -- --nocapture && \
 	printf '\n\nRunning clippy_rustdoc_gpu with production and experimental features (gpu + gpu-experimental-pbs)\n\n\n' && \
 	CARGO_TERM_QUIET=true CLIPPYFLAGS="-D warnings" RUSTDOCFLAGS="--no-run --test-builder ./scripts/clippy_driver.sh -Z unstable-options" \
 		cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" test --doc \
-		--features=shortint,integer,zk-pok,pbs-stats,strings,experimental,experimental-graph,gpu,gpu-zk,gpu-experimental-pbs \
+		--features=shortint,integer,zk-pok,pbs-stats,experimental,experimental-graph,gpu,gpu-zk,gpu-experimental-pbs \
 		-p tfhe -- --nocapture
 
 .PHONY: clippy_c_api # Run clippy lints enabling the shortint and the C API
@@ -676,15 +676,15 @@ clippy_princev2: install_rs_check_toolchain
 .PHONY: clippy_ws_tests # Run clippy on the workspace level tests
 clippy_ws_tests: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --tests \
-		-p tests --features=shortint,integer,zk-pok,strings -- --no-deps -D warnings
+		-p tests --features=shortint,integer,zk-pok -- --no-deps -D warnings
 
 .PHONY: clippy_all_targets # Run clippy lints on all targets (benches, examples, etc.)
 clippy_all_targets: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
-		--features=shortint,integer,internal-keycache,zk-pok,strings,pbs-stats \
+		--features=shortint,integer,internal-keycache,zk-pok,pbs-stats \
 		-p tfhe -- --no-deps -D warnings
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
-		--features=shortint,integer,internal-keycache,zk-pok,strings,pbs-stats,experimental,experimental-graph \
+		--features=shortint,integer,internal-keycache,zk-pok,pbs-stats,experimental,experimental-graph \
 		-p tfhe -- --no-deps -D warnings
 
 .PHONY: clippy_tfhe_csprng # Run clippy lints on tfhe-csprng
@@ -701,6 +701,9 @@ clippy_experimental: install_rs_check_toolchain
 		-p tfhe-experimental -- --no-deps -D warnings
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
 		--features=crt,internal-keycache \
+		-p tfhe-experimental -- --no-deps -D warnings
+	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
+		--features=strings,internal-keycache \
 		-p tfhe-experimental -- --no-deps -D warnings
 
 .PHONY: clippy_zk_pok # Run clippy lints on tfhe-zk-pok
@@ -967,7 +970,7 @@ build_tfhe_msrv:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo +$(MIN_RUST_VERSION) build --profile dev \
 		--features=hpu,hpu-debug \
 		--features=hpu-v80,integer,noise-asserts \
-		--features=pbs-stats,shortint,strings,zk-pok -p tfhe
+		--features=pbs-stats,shortint,zk-pok -p tfhe
 
 .PHONY: build_c_api # Build the C API for shortint and integer
 build_c_api: install_rs_check_toolchain
@@ -1496,13 +1499,13 @@ test_integer:
 .PHONY: test_graph_api # Run all the tests for the experimental Graph API
 test_graph_api:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=shortint,integer,internal-keycache,zk-pok,strings,experimental-graph -p tfhe \
+		--features=shortint,integer,internal-keycache,zk-pok,experimental-graph -p tfhe \
 		-- high_level_api::graph:: --test-threads=20
 
 .PHONY: test_high_level_api # Run all the tests for high_level_api, including the Graph API
 test_high_level_api: test_graph_api
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=shortint,integer,internal-keycache,zk-pok,strings,experimental -p tfhe \
+		--features=shortint,integer,internal-keycache,zk-pok,experimental -p tfhe \
 		-- high_level_api:: --skip test_noise_check
 
 test_high_level_api_gpu_fast: install_cargo_nextest # Run all the GPU tests for high_level_api except test_uniformity for oprf which is too long
@@ -1664,17 +1667,17 @@ else
 endif
 
 
-.PHONY: test_strings # Run the tests for strings ci
+.PHONY: test_strings # Run the tests of the strings module of tfhe-experimental
 test_strings:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=shortint,integer,strings -p tfhe \
+		--features=strings,internal-keycache -p tfhe-experimental \
 		-- strings::
 
 
 .PHONY: test_user_doc # Run tests from the .md documentation
 test_user_doc:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) --doc \
-		--features=shortint,integer,internal-keycache,pbs-stats,zk-pok,strings \
+		--features=shortint,integer,internal-keycache,pbs-stats,zk-pok \
 		-p tfhe \
 		-- test_user_docs::
 
@@ -1821,7 +1824,7 @@ new_backward_compat_crate:
 .PHONY: test_backward_compatibility_ci
 test_backward_compatibility_ci:
 	TFHE_BACKWARD_COMPAT_DATA_DIR="../$(BACKWARD_COMPAT_DATA_DIR)" RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=shortint,integer,zk-pok,strings -p tests test_backward_compatibility -- --nocapture
+		--features=shortint,integer,zk-pok -p tests test_backward_compatibility -- --nocapture
 
 .PHONY: test_backward_compatibility # Same as test_backward_compatibility_ci but tries to clone the data repo first if needed
 test_backward_compatibility: pull_backward_compat_data test_backward_compatibility_ci
@@ -1829,7 +1832,7 @@ test_backward_compatibility: pull_backward_compat_data test_backward_compatibili
 .PHONY: test_corrupted_inputs_ci
 test_corrupted_inputs_ci:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,zk-pok,strings -p tests test_corrupted_inputs_deserialization -- --nocapture
+		--features=integer,zk-pok -p tests test_corrupted_inputs_deserialization -- --nocapture
 
 .PHONY: test_corrupted_inputs # Same as test_corrupted_inputs_ci but pulls data first
 test_corrupted_inputs: pull_corrupted_inputs_data test_corrupted_inputs_ci
@@ -1857,7 +1860,7 @@ doc: install_rs_check_toolchain
 	DOCS_RS=1 \
 	RUSTDOCFLAGS="--html-in-header katex-header.html" \
 	cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" doc \
-		--features=shortint,integer,strings,gpu,internal-keycache,experimental,zk-pok --no-deps -p tfhe
+		--features=shortint,integer,gpu,internal-keycache,experimental,zk-pok --no-deps -p tfhe
 
 .PHONY: docs # Build rust doc alias for doc
 docs: doc
@@ -1868,7 +1871,7 @@ lint_doc: install_rs_check_toolchain
 	DOCS_RS=1 \
 	RUSTDOCFLAGS="--html-in-header katex-header.html -Dwarnings" \
 	cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" doc \
-		--features=shortint,integer,strings,gpu,internal-keycache,experimental,zk-pok -p tfhe --no-deps
+		--features=shortint,integer,gpu,internal-keycache,experimental,zk-pok -p tfhe --no-deps
 
 .PHONY: lint_docs # Build rust doc with linting enabled alias for lint_doc
 lint_docs: lint_doc
@@ -1877,7 +1880,7 @@ lint_docs: lint_doc
 lint_doc_experimental: install_rs_check_toolchain
 	RUSTDOCFLAGS="-Dwarnings" \
 	cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" doc \
-		--features=boolean,crt,internal-keycache --no-deps -p tfhe-experimental
+		--features=boolean,crt,strings,internal-keycache --no-deps -p tfhe-experimental
 
 .PHONY: lint_doc_zk_pok # Build rust doc for tfhe-zk-pok with linting enabled
 lint_doc_zk_pok: install_rs_check_toolchain

@@ -40,7 +40,9 @@ pub use global_state::clear_gpu_thread_locals;
 pub use global_state::CudaGpuChoice;
 #[cfg(feature = "gpu")]
 pub use global_state::CustomMultiGpuIndexes;
-pub use global_state::{set_server_key, unset_server_key, with_server_key_as_context};
+pub use global_state::{
+    set_server_key, try_with_cpu_server_key, unset_server_key, with_server_key_as_context,
+};
 
 pub use integers::{
     CompressedFheInt, CompressedFheUint, FheInt, FheIntId, FheIntegerType, FheUint, FheUintId,
@@ -85,8 +87,6 @@ pub use crate::integer::transciphering::{
     IntegerStreamCiphertextConformanceParams, IntegerStreamCiphertextListConformanceParams,
 };
 pub use crate::safe_serialization::{DeserializationConfig, SerializationConfig};
-#[cfg(feature = "strings")]
-pub use crate::strings::ciphertext::ClearString;
 
 #[cfg(feature = "zk-pok")]
 pub use compact_list::ProvenCompactCiphertextList;
@@ -107,8 +107,6 @@ pub use re_randomization::{
     PrfReRandomizationContext, ReRandomizationContext, ReRandomizationHashAlgo,
     ReRandomizationMetadata, ReRandomizationMode, ReRandomizationSeedGen, ReRandomizationSupport,
 };
-#[cfg(feature = "strings")]
-pub use strings::ascii::{EncryptableString, FheAsciiString, FheStringIsEmpty, FheStringLen};
 pub use tag::Tag;
 pub use traits::FheId;
 pub use transciphering::{
@@ -135,8 +133,6 @@ pub(crate) mod keys;
 #[cfg(feature = "experimental")]
 pub mod nist_submission;
 mod re_randomization;
-#[cfg(feature = "strings")]
-mod strings;
 mod traits;
 mod transciphering;
 mod utils;

@@ -39,7 +39,6 @@ The following features are not supported:
 
 - Key generation
 - Encryption/decryption
-- Encrypted strings and operations on encrypted strings
 
 ## GPU programming model
 
