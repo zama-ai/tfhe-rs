@@ -15,9 +15,10 @@ use itertools::Itertools;
 use rayon::prelude::*;
 
 use crate::shortint::oprf::{
-    create_random_from_seed_modulus_switched, raw_seeded_msed_to_lwe, RandomBitsRleLeBytes,
+    create_random_from_seed_modulus_switched_single_chunk, raw_seeded_msed_to_lwe,
+    RandomBitsRleLeBytes,
 };
-use crate::shortint::OprfSeed;
+use crate::shortint::{OprfSeed, OprfVersion, VersionedOprfSeed};
 
 use crate::core_crypto::gpu::lwe_bootstrap_key::CudaBootstrapKey;
 use crate::core_crypto::gpu::lwe_compact_ciphertext_list::CudaLweCompactCiphertextList;
@@ -487,6 +488,10 @@ where
         T: CudaIntegerRadixCiphertext,
     {
         assert!(target_sks.message_modulus.0.is_power_of_two());
+        let VersionedOprfSeed {
+            seed: seed_bytes,
+            version,
+        } = seed.into_versioned_bytes();
 
         let message_bits_count = target_sks.message_modulus.0.ilog2() as u64;
 
@@ -498,7 +503,8 @@ where
 
         let _random_bits_rle_bytes = self.generate_multiblocks_oblivious_pseudo_random(
             result.as_mut(),
-            seed,
+            seed_bytes.as_ref(),
+            version,
             num_blocks,
             num_blocks * message_bits_count,
             target_sks,
@@ -559,6 +565,10 @@ where
         T: CudaIntegerRadixCiphertext,
     {
         assert!(target_sks.message_modulus.0.is_power_of_two());
+        let VersionedOprfSeed {
+            seed: seed_bytes,
+            version,
+        } = seed.into_versioned_bytes();
         let message_bits_count = target_sks.message_modulus.0.ilog2() as u64;
         let num_active_blocks = random_bits_count.div_ceil(message_bits_count);
 
@@ -574,7 +584,8 @@ where
 
         let _random_bits_rle_bytes = self.generate_multiblocks_oblivious_pseudo_random(
             result.as_mut(),
-            seed,
+            seed_bytes.as_ref(),
+            version,
             num_active_blocks,
             random_bits_count,
             target_sks,
@@ -641,10 +652,12 @@ where
     /// This function contains the main logic for both bounded and unbounded generation.
     ///
     /// Caller must ensure total_random_bits is non 0 otherwise this function will panic.
+    #[allow(clippy::too_many_arguments)]
     fn generate_multiblocks_oblivious_pseudo_random(
         &self,
         result: &mut CudaRadixCiphertext,
-        seed: impl OprfSeed,
+        seed_bytes: &[u8],
+        version: OprfVersion,
         num_active_blocks: u64,
         total_random_bits: u64,
         target_sks: &CudaServerKey,
@@ -660,11 +673,12 @@ where
         let carry_bits_count = target_sks.carry_modulus.0.ilog2();
         let bits_per_block = message_bits_count + carry_bits_count + 1;
 
-        let (seeded, rle_info) = create_random_from_seed_modulus_switched(
-            seed,
+        let (seeded, rle_info) = create_random_from_seed_modulus_switched_single_chunk(
+            seed_bytes,
+            version,
             in_lwe_size,
             polynomial_size,
-            &[total_random_bits],
+            total_random_bits,
             message_bits_count.into(),
             bits_per_block.into(),
         );
@@ -698,7 +712,7 @@ where
     pub(crate) fn generate_oblivious_pseudo_random_blocks(
         &self,
         num_blocks: u32,
-        block_seed: impl Fn(u32) -> Vec<u8> + Sync,
+        block_seed: impl Fn(u32) -> VersionedOprfSeed<Vec<u8>> + Sync,
         random_bits_per_block: u32,
         target_sks: &CudaServerKey,
         streams: &CudaStreams,
@@ -721,11 +735,13 @@ where
         let h_seeded_lwe_list: Vec<u64> = (0..num_blocks)
             .into_par_iter()
             .flat_map_iter(|block_index| {
-                let (seeded, _rle_info) = create_random_from_seed_modulus_switched(
-                    block_seed(block_index),
+                let VersionedOprfSeed { seed, version } = block_seed(block_index);
+                let (seeded, _rle_info) = create_random_from_seed_modulus_switched_single_chunk(
+                    &seed,
+                    version,
                     in_lwe_size,
                     polynomial_size,
-                    &[u64::from(random_bits_per_block)],
+                    u64::from(random_bits_per_block),
                     u64::from(random_bits_per_block),
                     bits_per_block.into(),
                 );
@@ -796,7 +812,10 @@ where
         prf_re_randomization_context: &PrfReRandomizationContext,
         streams: &CudaStreams,
     ) -> crate::Result<()> {
-        let prf_seed = prf_seed.into_bytes();
+        let VersionedOprfSeed {
+            seed: prf_seed,
+            version,
+        } = prf_seed.into_versioned_bytes();
         let prf_seed = prf_seed.as_ref();
 
         let num_blocks = result.d_blocks.lwe_ciphertext_count().0 as u64;
@@ -804,6 +823,7 @@ where
         let prf_random_bits_rle_bytes = self.generate_multiblocks_oblivious_pseudo_random(
             result,
             prf_seed,
+            version,
             num_blocks,
             total_random_bits,
             target_sks,
@@ -876,7 +896,7 @@ where
                 Ok(())
             },
         )
-        .unwrap()
+        .expect("the PRF dispatch without re-randomization always returns Ok")
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -970,6 +990,11 @@ where
             &RandomBitsRleLeBytes,
         ) -> crate::Result<()>,
     ) -> crate::Result<CudaUnsignedRadixCiphertext> {
+        let VersionedOprfSeed {
+            seed: seed_bytes,
+            version,
+        } = seed.into_versioned_bytes();
+
         assert!(
             target_sks.message_modulus.0.is_power_of_two(),
             "Message modulus must be a power of two"
@@ -1028,14 +1053,14 @@ where
                 .iter_as::<u64>()
                 .collect::<Vec<_>>();
 
-        let seed_bytes = seed.into_bytes();
         let prf_seed: &[u8] = seed_bytes.as_ref();
 
-        let (seeded, rle_info) = create_random_from_seed_modulus_switched(
+        let (seeded, rle_info) = create_random_from_seed_modulus_switched_single_chunk(
             prf_seed,
+            version,
             in_lwe_size,
             polynomial_size,
-            &[num_input_random_bits],
+            num_input_random_bits,
             message_bits_count,
             bits_per_block,
         );

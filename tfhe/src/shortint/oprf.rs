@@ -38,10 +38,46 @@ use tfhe_fft::c64;
 ///
 /// - a [`Seed`] (a wrapper around `u128`), and
 /// - any byte-like reference such as `&[u8]`, `&[u8; N]`, `&Vec<u8>`
+///
+/// A seed also selects the [`OprfVersion`] used to derive the PRF output. All the seed types above
+/// use the latest version, which may change in a future release. Wrap the seed in a
+/// [`VersionedOprfSeed`] to pin the version.
 pub trait OprfSeed {
     type Bytes: AsRef<[u8]>;
 
     fn into_bytes(self) -> Self::Bytes;
+
+    /// The [`OprfVersion`] used to derive the PRF output from this seed.
+    fn version(&self) -> OprfVersion {
+        OprfVersion::LATEST
+    }
+
+    /// Converts the seed into bytes while keeping its [`OprfVersion`].
+    ///
+    /// Prefer this over [`Self::into_bytes`] when the bytes are used to derive a PRF output, as
+    /// the bytes alone would use the latest version.
+    fn into_versioned_bytes(self) -> VersionedOprfSeed<Self::Bytes>
+    where
+        Self: Sized,
+    {
+        let version = self.version();
+        VersionedOprfSeed {
+            seed: self.into_bytes(),
+            version,
+        }
+    }
+
+    /// Same as [`Self::into_versioned_bytes`], with the bytes in an owned [`Vec`].
+    fn into_versioned_vec(self) -> VersionedOprfSeed<Vec<u8>>
+    where
+        Self: Sized,
+    {
+        let version = self.version();
+        VersionedOprfSeed {
+            seed: self.into_vec(),
+            version,
+        }
+    }
 
     fn into_vec(self) -> Vec<u8>
     where
@@ -87,6 +123,74 @@ impl OprfSeed for Vec<u8> {
         Self: Sized,
     {
         self
+    }
+}
+
+/// Selects how the PRF output is derived from the seed and the key.
+///
+/// For a given key and seed, each version always produces the same plaintexts, whatever the
+/// tfhe-rs release. A new variant is added each time a release changes the PRF output; it is
+/// named after that release and remains in use by later releases until the next change.
+///
+/// Seeds that are not wrapped in a [`VersionedOprfSeed`] use the latest version, so their output
+/// changes when a new version is introduced. Applications that need the same output across
+/// tfhe-rs upgrades should always pin a version with [`VersionedOprfSeed`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OprfVersion {
+    /// Output of tfhe-rs 1.6.x.
+    ///
+    /// Only supports generating a single chunk of random bits per call.
+    #[deprecated(
+        since = "1.9.0",
+        note = "only kept to reproduce tfhe-rs 1.6 outputs during migration, use V1_7"
+    )]
+    V1_6,
+    /// Output of tfhe-rs 1.7.0 and later.
+    V1_7,
+}
+
+impl OprfVersion {
+    pub(crate) const LATEST: Self = Self::V1_7;
+}
+
+/// An [`OprfSeed`] that pins the [`OprfVersion`] used to derive the PRF output.
+///
+/// # Example
+///
+/// ```rust
+/// use tfhe::shortint::{OprfVersion, VersionedOprfSeed};
+/// use tfhe_csprng::seeders::Seed;
+///
+/// // DANGER: Using a deterministic seed is insecure and only done here to show API usage.
+/// // The proper way of generating a seed depends on your application.
+/// let seed = VersionedOprfSeed::new(Seed(0), OprfVersion::V1_7);
+/// ```
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct VersionedOprfSeed<S> {
+    pub seed: S,
+    pub version: OprfVersion,
+}
+
+impl<S: OprfSeed> VersionedOprfSeed<S> {
+    pub fn new(seed: S, version: OprfVersion) -> Self {
+        Self { seed, version }
+    }
+}
+
+impl<S: OprfSeed> OprfSeed for VersionedOprfSeed<S> {
+    type Bytes = S::Bytes;
+
+    fn into_bytes(self) -> Self::Bytes {
+        self.seed.into_bytes()
+    }
+
+    fn into_vec(self) -> Vec<u8> {
+        self.seed.into_vec()
+    }
+
+    fn version(&self) -> OprfVersion {
+        self.version
     }
 }
 
@@ -707,6 +811,10 @@ impl<C: Container<Element = c64> + Sync> GenericOprfServerKey<C> {
     /// value in `[0, 2^random_bits_per_block[` except for the last one, which may
     /// hold fewer random bits if `bc` does not divide evenly.
     ///
+    /// # Errors
+    ///
+    /// * Returns `Err` if the [`OprfVersion`] of `seed` does not support `bit_chunks`.
+    ///
     /// # Panics
     ///
     /// * Panics if `self` is not compatible with `target_sks`
@@ -715,9 +823,15 @@ impl<C: Container<Element = c64> + Sync> GenericOprfServerKey<C> {
         seed: impl OprfSeed,
         bit_chunks: &[u64],
         target_sks: &ServerKey,
-    ) -> Vec<Vec<Ciphertext>> {
+    ) -> crate::Result<Vec<Vec<Ciphertext>>> {
+        let VersionedOprfSeed {
+            seed: seed_bytes,
+            version,
+        } = seed.into_versioned_bytes();
+
         self.inner.generate_pseudo_random_bits_chunks(
-            seed,
+            seed_bytes.as_ref(),
+            version,
             bit_chunks,
             target_sks.message_modulus.0.ilog2() as u64,
             target_sks,
@@ -741,6 +855,7 @@ impl<C: Container<Element = c64> + Sync> GenericOprfServerKey<C> {
     ///
     /// * Returns `Err` if the supplied `compact_public_key` / `key_switching_key_material` are
     ///   incompatible with the PRF outputs.
+    /// * Returns `Err` if the [`OprfVersion`] of `prf_seed` does not support `bit_chunks`.
     ///
     /// # Panics
     ///
@@ -754,9 +869,15 @@ impl<C: Container<Element = c64> + Sync> GenericOprfServerKey<C> {
         key_switching_key_material: Option<&KeySwitchingKeyMaterialView>,
         prf_re_randomization_context: &ReRandomizationContext,
     ) -> crate::Result<Vec<Vec<Ciphertext>>> {
+        let VersionedOprfSeed {
+            seed: prf_seed,
+            version,
+        } = prf_seed.into_versioned_bytes();
+
         self.inner
             .generate_pseudo_random_bits_chunks_and_re_randomize(
-                prf_seed,
+                prf_seed.as_ref(),
+                version,
                 bit_chunks,
                 target_sks.message_modulus.0.ilog2() as u64,
                 target_sks,
@@ -780,16 +901,38 @@ impl<C: Container<Element = c64> + Sync> GenericOprfServerKey<C> {
         num_blocks: u64,
         target_sks: &ServerKey,
     ) -> Vec<Ciphertext> {
-        let max_random_bits_per_block = 1;
-        self.inner
-            .generate_pseudo_random_bits_chunks(
-                seed,
-                &[num_blocks],
-                max_random_bits_per_block, // Each ciphertext is a boolean
-                target_sks,
-            )
-            .pop()
-            .unwrap()
+        self.generate_oblivious_pseudo_random_bits_single_chunk(
+            seed, num_blocks, 1, // Each ciphertext is a boolean
+            target_sks,
+        )
+    }
+
+    /// Uniformly generates `bit_count` random bits split over blocks holding
+    /// `max_random_bits_per_block` random bits each, the last one may hold fewer. A single chunk is
+    /// supported by all [`OprfVersion`]s, so this cannot fail.
+    ///
+    /// # Panics
+    ///
+    /// * Panics if `self` is not compatible with `target_sks`
+    pub(crate) fn generate_oblivious_pseudo_random_bits_single_chunk(
+        &self,
+        seed: impl OprfSeed,
+        bit_count: u64,
+        max_random_bits_per_block: u64,
+        target_sks: &ServerKey,
+    ) -> Vec<Ciphertext> {
+        let VersionedOprfSeed {
+            seed: seed_bytes,
+            version,
+        } = seed.into_versioned_bytes();
+
+        self.inner.generate_pseudo_random_bits_single_chunk(
+            seed_bytes.as_ref(),
+            version,
+            bit_count,
+            max_random_bits_per_block,
+            target_sks,
+        )
     }
 }
 
@@ -1021,22 +1164,15 @@ pub const TFHE_PRF_DOMAIN_SEPARATOR: [u8; 8] = *b"TFHE_PRF";
 pub const TFHE_PRF_XOF_SEED_DOMAIN_SEPARATOR: [u8; XofSeed::DOMAIN_SEP_LEN] = *b"PRF_INIT";
 pub const TFHE_PRF_RERAND_DOMAIN_SEPARATOR: [u8; XofSeed::DOMAIN_SEP_LEN] = *b"PRF_RRND";
 
-/// Return the seeded inputs for each output block of the PRF, along with the Run Length Encoding
-/// (RLE) byte representation of the output random bits layout. The RLE output is e.g. used in
-/// [`OprfBootstrappingKey::generate_pseudo_random_bits_chunks_and_re_randomize`] to tie the
-/// re-randomization seed to the same context.
+/// Returns the RLE of the random bits layout requested by `bit_chunks`, see
+/// [`RandomBitsRleLeBytes`] for the encoding.
 ///
-/// `bit_chunks` is the list of per-chunk random bit counts (e.g. `[15, 15]`); each chunk
-/// produces `ceil(bc / random_bits_per_block)` blocks, the last of which may be partial.
-/// `random_bits_per_block` is the per-block bit budget (e.g. `2` for a 2-bit message modulus).
+/// This encoding was introduced in tfhe-rs 1.7.0: [`OprfVersion::V1_7`] hashes it to derive the
+/// PRF inputs, and all versions use it to derive the re-randomization seed. tfhe-rs 1.6 had no
+/// equivalent.
 ///
-/// Returns `(seededs, rle)` where:
-/// - `seededs` is the flat sequence of `(PrfSeededModulusSwitched, num_bits)` pairs representing
-///   the various chunks in the same order as `bit_chunks`, with `num_bits` the random bit count
-///   actually carried by a given block.
-/// - `rle` is the little-endian bytes of `random_bits_per_block` plus the per-chunk  RLE layout, it
-///   is used in the hash to generate the seed for the CSPRNG that produces the PRF input values.
-///   RLE example of `bit_chunk` == &[15, 14, 1] with a `random_bits_per_block` of 2:
+/// RLE example of `bit_chunks` == &[15, 14, 1] with a `random_bits_per_block` of 2 (after the
+/// `bits_per_block` and `random_bits_per_block` prefix):
 ///
 ///   // 15 is 8 blocks, 7 of 2 bits and 1 of 1 bit
 ///   [8u64, 7, 2, 1, 1,
@@ -1044,45 +1180,11 @@ pub const TFHE_PRF_RERAND_DOMAIN_SEPARATOR: [u8; XofSeed::DOMAIN_SEP_LEN] = *b"P
 ///   7, 7, 2,
 ///   // 1 is 1 block, 1 of 1 bit
 ///   1, 1, 1]
-///
-/// `bits_per_block` indicates how many bits are used in a block to encrypt values. For
-/// example with the usual 2_2 parameters, we have 5 bits in a block with the added padding bit.
-/// 2 bits of message + 2 bits of carry + 1 padding bit == 5
-///
-/// # Panics
-///
-/// - if `random_bits_per_block == 0`;
-pub(crate) fn create_random_from_seed_modulus_switched(
-    seed: impl OprfSeed,
-    lwe_size: LweSize,
-    polynomial_size: PolynomialSize,
+fn random_bits_rle(
     bit_chunks: &[u64],
     random_bits_per_block: u64,
     bits_per_block: u64,
-) -> (Vec<(PrfSeededModulusSwitched, u64)>, RandomBitsRleLeBytes) {
-    assert_ne!(
-        random_bits_per_block, 0,
-        "Got random_bits_per_block == 0, this is unsupported"
-    );
-
-    assert!(
-        bits_per_block >= random_bits_per_block,
-        "requesting more random_bits_per_block {random_bits_per_block} \
-        than available bits_per_block {bits_per_block}"
-    );
-
-    // Init the hasher
-    let seed_bytes = seed.into_bytes();
-    let mut hasher = sha3::Sha3_256::default();
-    hasher.update(TFHE_PRF_DOMAIN_SEPARATOR);
-    hasher.update(seed_bytes.as_ref());
-
-    let total_blocks: u64 = bit_chunks
-        .iter()
-        .map(|&bits| bits.div_ceil(random_bits_per_block))
-        .sum();
-    let mut seededs = Vec::with_capacity(total_blocks as usize);
-
+) -> RandomBitsRleLeBytes {
     // 1 u64 to encode the bits_per_block, allows to distinguish similar looking RLE that differ on
     // how many bits can be encrypted in each block
     //
@@ -1117,33 +1219,134 @@ pub(crate) fn create_random_from_seed_modulus_switched(
         if num_full_blocks != 0 {
             bit_count_rle.extend(num_full_blocks.to_le_bytes());
             bit_count_rle.extend(random_bits_per_block.to_le_bytes());
-
-            for _ in 0..num_full_blocks {
-                seededs.push((
-                    PrfSeededModulusSwitched::zero(
-                        lwe_size,
-                        polynomial_size.to_blind_rotation_input_modulus_log(),
-                    ),
-                    random_bits_per_block,
-                ));
-            }
         }
 
         if last_block_bits != 0 {
             bit_count_rle.extend(1u64.to_le_bytes());
             bit_count_rle.extend(last_block_bits.to_le_bytes());
-
-            seededs.push((
-                PrfSeededModulusSwitched::zero(
-                    lwe_size,
-                    polynomial_size.to_blind_rotation_input_modulus_log(),
-                ),
-                last_block_bits,
-            ));
         }
     }
 
-    hasher.update(&bit_count_rle);
+    RandomBitsRleLeBytes(bit_count_rle)
+}
+
+/// Returns the number of random bits of each output block, for all the chunks of `bit_chunks`
+/// laid out consecutively: each chunk has `ceil(bc / random_bits_per_block)` blocks, the last of
+/// which may be partial.
+fn prf_block_bits(bit_chunks: &[u64], random_bits_per_block: u64) -> Vec<u64> {
+    bit_chunks
+        .iter()
+        .flat_map(|&bit_count| {
+            let num_full_blocks = bit_count / random_bits_per_block;
+            let last_block_bits = bit_count % random_bits_per_block;
+
+            core::iter::repeat_n(random_bits_per_block, num_full_blocks as usize)
+                .chain((last_block_bits != 0).then_some(last_block_bits))
+        })
+        .collect()
+}
+
+/// Return the seeded inputs for each output block of the PRF, along with the Run Length Encoding
+/// (RLE) byte representation of the output random bits layout. The RLE output is e.g. used in
+/// [`OprfBootstrappingKey::generate_pseudo_random_bits_chunks_and_re_randomize`] to tie the
+/// re-randomization seed to the same context.
+///
+/// `bit_chunks` is the list of per-chunk random bit counts (e.g. `[15, 15]`); each chunk
+/// produces `ceil(bc / random_bits_per_block)` blocks, the last of which may be partial.
+/// `random_bits_per_block` is the per-block bit budget (e.g. `2` for a 2-bit message modulus).
+///
+/// Returns `(seededs, rle)` where:
+/// - `seededs` is the flat sequence of `(PrfSeededModulusSwitched, num_bits)` pairs representing
+///   the various chunks in the same order as `bit_chunks`, with `num_bits` the random bit count
+///   actually carried by a given block.
+/// - `rle` is the output of [`random_bits_rle`], whatever the `version`.
+///
+/// `bits_per_block` indicates how many bits are used in a block to encrypt values. For
+/// example with the usual 2_2 parameters, we have 5 bits in a block with the added padding bit.
+/// 2 bits of message + 2 bits of carry + 1 padding bit == 5
+///
+/// `version` selects how the PRF inputs are derived from `seed_bytes`.
+///
+/// # Errors
+///
+/// - if `version` does not support the requested `bit_chunks`, see [`OprfVersion`].
+///
+/// # Panics
+///
+/// - if `random_bits_per_block == 0`;
+pub(crate) fn create_random_from_seed_modulus_switched(
+    seed_bytes: &[u8],
+    version: OprfVersion,
+    lwe_size: LweSize,
+    polynomial_size: PolynomialSize,
+    bit_chunks: &[u64],
+    random_bits_per_block: u64,
+    bits_per_block: u64,
+) -> crate::Result<(Vec<(PrfSeededModulusSwitched, u64)>, RandomBitsRleLeBytes)> {
+    assert_ne!(
+        random_bits_per_block, 0,
+        "Got random_bits_per_block == 0, this is unsupported"
+    );
+
+    assert!(
+        bits_per_block >= random_bits_per_block,
+        "requesting more random_bits_per_block {random_bits_per_block} \
+        than available bits_per_block {bits_per_block}"
+    );
+
+    let rle = random_bits_rle(bit_chunks, random_bits_per_block, bits_per_block);
+    let block_bits = prf_block_bits(bit_chunks, random_bits_per_block);
+
+    let prf_inputs = match version {
+        #[allow(deprecated, reason = "OprfVersion::V1_6 is supported until removal")]
+        OprfVersion::V1_6 => {
+            let bit_count = match bit_chunks {
+                [] => 0,
+                [bit_count] => *bit_count,
+                _ => {
+                    return Err(crate::error!(
+                        "OprfVersion::V1_6 only supports a single chunk of random bits, \
+                        got {} chunks",
+                        bit_chunks.len()
+                    ))
+                }
+            };
+
+            create_random_from_seed_modulus_switched_v1_6(
+                seed_bytes,
+                lwe_size,
+                polynomial_size,
+                bit_count,
+                random_bits_per_block,
+            )
+        }
+        OprfVersion::V1_7 => create_random_from_seed_modulus_switched_v1_7(
+            seed_bytes,
+            &rle,
+            lwe_size,
+            polynomial_size,
+            block_bits.len(),
+        ),
+    };
+
+    assert_eq!(prf_inputs.len(), block_bits.len());
+
+    Ok((prf_inputs.into_iter().zip(block_bits).collect(), rle))
+}
+
+/// PRF input derivation of [`OprfVersion::V1_7`]: `num_blocks` inputs generated by a XOF seeded
+/// with the hash of `seed_bytes` and of the random bits layout `rle`.
+fn create_random_from_seed_modulus_switched_v1_7(
+    seed_bytes: &[u8],
+    rle: &RandomBitsRleLeBytes,
+    lwe_size: LweSize,
+    polynomial_size: PolynomialSize,
+    num_blocks: usize,
+) -> Vec<PrfSeededModulusSwitched> {
+    let mut hasher = sha3::Sha3_256::default();
+    hasher.update(TFHE_PRF_DOMAIN_SEPARATOR);
+    hasher.update(seed_bytes);
+    hasher.update(rle.get());
 
     let xof_seed = hasher.finalize();
     let mut xof = RandomGenerator::<DefaultRandomGenerator>::new(XofSeed::new(
@@ -1151,11 +1354,103 @@ pub(crate) fn create_random_from_seed_modulus_switched(
         TFHE_PRF_XOF_SEED_DOMAIN_SEPARATOR,
     ));
 
-    for (seeded, _) in &mut seededs {
-        seeded.fill_mask_with_random(&mut xof);
+    (0..num_blocks)
+        .map(|_| {
+            let mut seeded = PrfSeededModulusSwitched::zero(
+                lwe_size,
+                polynomial_size.to_blind_rotation_input_modulus_log(),
+            );
+            seeded.fill_mask_with_random(&mut xof);
+            seeded
+        })
+        .collect()
+}
+
+/// Same as [`create_random_from_seed_modulus_switched`] for a single chunk of `bit_count` random
+/// bits, which all versions support.
+pub(crate) fn create_random_from_seed_modulus_switched_single_chunk(
+    seed_bytes: &[u8],
+    version: OprfVersion,
+    lwe_size: LweSize,
+    polynomial_size: PolynomialSize,
+    bit_count: u64,
+    random_bits_per_block: u64,
+    bits_per_block: u64,
+) -> (Vec<(PrfSeededModulusSwitched, u64)>, RandomBitsRleLeBytes) {
+    create_random_from_seed_modulus_switched(
+        seed_bytes,
+        version,
+        lwe_size,
+        polynomial_size,
+        &[bit_count],
+        random_bits_per_block,
+        bits_per_block,
+    )
+    .expect("a single chunk is supported by every OprfVersion")
+}
+
+/// PRF input derivation of [`OprfVersion::V1_6`], copied from tfhe-rs 1.6.5
+/// (`tfhe/src/shortint/oprf.rs`). It must stay identical to reproduce the 1.6 outputs.
+///
+/// Takes as input the `bit_count` to be generated (e.g. 21),
+/// the `random_bits_per_blocks` (e.g. 2) and output as many
+/// [PrfSeededModulusSwitched] as needed (ceil(bit_count/random_bits_per_blocks))
+fn create_random_from_seed_modulus_switched_v1_6(
+    seed_bytes: &[u8],
+    lwe_size: LweSize,
+    polynomial_size: PolynomialSize,
+    bit_count: u64,
+    random_bits_per_block: u64,
+) -> Vec<PrfSeededModulusSwitched> {
+    if bit_count == 0 || random_bits_per_block == 0 {
+        return Vec::new();
     }
 
-    (seededs, RandomBitsRleLeBytes(bit_count_rle))
+    let num_blocks = bit_count.div_ceil(random_bits_per_block);
+
+    let mut last_block_bits = bit_count % random_bits_per_block;
+    if last_block_bits == 0 {
+        last_block_bits = random_bits_per_block;
+    }
+
+    let mut hasher = sha3::Sha3_256::default();
+    hasher.update(b"TFHE_PRF");
+    hasher.update(seed_bytes);
+    if last_block_bits == random_bits_per_block {
+        // All blocks contain the same number of random bits
+        hasher.update(num_blocks.to_le_bytes());
+        hasher.update(random_bits_per_block.to_le_bytes());
+    } else {
+        let head_count = num_blocks - 1;
+        if head_count != 0 {
+            hasher.update(head_count.to_le_bytes());
+            hasher.update(random_bits_per_block.to_le_bytes());
+        }
+        hasher.update(1u64.to_le_bytes());
+        hasher.update(last_block_bits.to_le_bytes());
+    }
+
+    let seed = hasher.finalize();
+
+    let mut xof =
+        RandomGenerator::<DefaultRandomGenerator>::new(XofSeed::new(seed.to_vec(), *b"PRF_INIT"));
+
+    (0..num_blocks)
+        .map(|_| {
+            let mut mask = vec![0usize; lwe_size.to_lwe_dimension().0];
+            for mask_element in &mut mask {
+                *mask_element = xof.random_from_distribution_custom_mod::<u32, _>(
+                    Uniform,
+                    CiphertextModulus::new(2 * polynomial_size.0 as u128),
+                ) as usize;
+            }
+            PrfSeededModulusSwitched {
+                mask,
+                body: 0,
+                log_modulus: polynomial_size.to_blind_rotation_input_modulus_log(),
+            }
+        })
+        .collect()
 }
 
 // ============================================================================
@@ -1217,6 +1512,29 @@ fn generate_oprf_lut(
 // ============================================================================
 
 impl<C: Container<Element = c64> + Sync> OprfBootstrappingKey<C> {
+    /// Returns the `(lwe_size, polynomial_size, block_bit_count)` used to derive the PRF inputs,
+    /// with `block_bit_count` the number of bits of a block including the padding bit.
+    fn prf_input_params(
+        &self,
+        max_random_bits_per_block: u64,
+        target_sks: &ServerKey,
+    ) -> (LweSize, PolynomialSize, u64) {
+        let message_bits = target_sks.message_modulus.0.ilog2() as u64;
+        let carry_bits = target_sks.carry_modulus.0.ilog2() as u64;
+        let block_bit_count = 1 + message_bits + carry_bits;
+        assert!(
+            max_random_bits_per_block <= block_bit_count,
+            "The requested max_random_bits_per_block (={max_random_bits_per_block}) \
+            does not fit in a block. A maximum of {block_bit_count} bits can fit in a single block."
+        );
+
+        (
+            self.input_lwe_dimension().to_lwe_size(),
+            self.polynomial_size(),
+            block_bit_count,
+        )
+    }
+
     /// Generates random bits split over multiple blocks, but without performing the explicit
     /// grouping of chunks in [`Vec`]s. This primitive is used to be able to re-randomize
     /// ciphertexts effectively when they are not yet grouped in chunks.
@@ -1229,13 +1547,71 @@ impl<C: Container<Element = c64> + Sync> OprfBootstrappingKey<C> {
     /// Each ciphertext encrypts a value in `[0, 2^max_random_bits_per_block[`
     /// except for the last block of each chunk which may have fewer random bits: `bc=3,
     /// max_random_bits_per_block=2` -> first_block: 2 bits, last block: 1 bit.
+    ///
+    /// # Errors
+    ///
+    /// - if `version` does not support the requested `bit_chunks`, see [`OprfVersion`].
     fn generate_pseudo_random_bits_flat(
         &self,
-        seed: impl OprfSeed,
+        seed_bytes: &[u8],
+        version: OprfVersion,
         bit_chunks: &[u64],
         max_random_bits_per_block: u64,
         target_sks: &ServerKey,
-    ) -> (Vec<Ciphertext>, RandomBitsRleLeBytes) {
+    ) -> crate::Result<(Vec<Ciphertext>, RandomBitsRleLeBytes)> {
+        let (in_lwe_size, polynomial_size, block_bit_count) =
+            self.prf_input_params(max_random_bits_per_block, target_sks);
+
+        let (seeded_cts, random_bits_rle) = create_random_from_seed_modulus_switched(
+            seed_bytes,
+            version,
+            in_lwe_size,
+            polynomial_size,
+            bit_chunks,
+            max_random_bits_per_block,
+            block_bit_count,
+        )?;
+
+        Ok((
+            self.bootstrap_prf_inputs(seeded_cts, block_bit_count, target_sks),
+            random_bits_rle,
+        ))
+    }
+
+    /// Same as [`Self::generate_pseudo_random_bits_flat`] for a single chunk of `bit_count` random
+    /// bits, which all versions support.
+    pub(crate) fn generate_pseudo_random_bits_single_chunk(
+        &self,
+        seed_bytes: &[u8],
+        version: OprfVersion,
+        bit_count: u64,
+        max_random_bits_per_block: u64,
+        target_sks: &ServerKey,
+    ) -> Vec<Ciphertext> {
+        let (in_lwe_size, polynomial_size, block_bit_count) =
+            self.prf_input_params(max_random_bits_per_block, target_sks);
+
+        let (seeded_cts, _random_bits_rle) = create_random_from_seed_modulus_switched_single_chunk(
+            seed_bytes,
+            version,
+            in_lwe_size,
+            polynomial_size,
+            bit_count,
+            max_random_bits_per_block,
+            block_bit_count,
+        );
+
+        self.bootstrap_prf_inputs(seeded_cts, block_bit_count, target_sks)
+    }
+
+    /// Turns the `(prf_input, random_bits_in_block)` pairs into encryptions of random values
+    /// under the key of `target_sks`.
+    fn bootstrap_prf_inputs(
+        &self,
+        seeded_cts: Vec<(PrfSeededModulusSwitched, u64)>,
+        block_bit_count: u64,
+        target_sks: &ServerKey,
+    ) -> Vec<Ciphertext> {
         let ks_key = match &target_sks.atomic_pattern {
             AtomicPatternServerKey::Standard(std) => {
                 self.assert_compatible_with_target_bsk(&std.bootstrapping_key);
@@ -1254,27 +1630,7 @@ impl<C: Container<Element = c64> + Sync> OprfBootstrappingKey<C> {
             }
         };
 
-        let message_bits = target_sks.message_modulus.0.ilog2() as u64;
-        let carry_bits = target_sks.carry_modulus.0.ilog2() as u64;
-        let block_bit_count = 1 + message_bits + carry_bits;
-        assert!(
-            max_random_bits_per_block <= block_bit_count,
-            "The requested max_random_bits_per_block (={max_random_bits_per_block}) \
-            does not fit in a block. A maximum of {block_bit_count} bits can fit in a single block."
-        );
-
         let polynomial_size = self.polynomial_size();
-        let in_lwe_size = self.input_lwe_dimension().to_lwe_size();
-
-        let (seeded_cts, random_bits_rle) = create_random_from_seed_modulus_switched(
-            seed,
-            in_lwe_size,
-            polynomial_size,
-            bit_chunks,
-            max_random_bits_per_block,
-            block_bit_count,
-        );
-
         let ciphertext_modulus = target_sks.ciphertext_modulus;
         let max_bits = seeded_cts.iter().map(|(_, b)| *b).max().unwrap_or(0);
         // 1..=max_bits are positive, filter_map avoids unwrapping on an infallible new call
@@ -1291,7 +1647,7 @@ impl<C: Container<Element = c64> + Sync> OprfBootstrappingKey<C> {
             })
             .collect::<Vec<_>>();
 
-        let flat: Vec<Ciphertext> = seeded_cts
+        seeded_cts
             .into_par_iter()
             .map(|(seeded, num_bits)| {
                 let (LookupTableOwned { mut acc, degree }, post_pbs_constant) =
@@ -1355,9 +1711,7 @@ impl<C: Container<Element = c64> + Sync> OprfBootstrappingKey<C> {
                     target_sks.atomic_pattern.kind(),
                 )
             })
-            .collect();
-
-        (flat, random_bits_rle)
+            .collect()
     }
 
     /// Generates random bits split over multiple blocks, grouped per input chunk.
@@ -1369,32 +1723,35 @@ impl<C: Container<Element = c64> + Sync> OprfBootstrappingKey<C> {
     /// block: 1 bit.
     pub(crate) fn generate_pseudo_random_bits_chunks(
         &self,
-        seed: impl OprfSeed,
+        seed_bytes: &[u8],
+        version: OprfVersion,
         bit_chunks: &[u64],
         max_random_bits_per_block: u64,
         target_sks: &ServerKey,
-    ) -> Vec<Vec<Ciphertext>> {
+    ) -> crate::Result<Vec<Vec<Ciphertext>>> {
         let (flat, _rle_info) = self.generate_pseudo_random_bits_flat(
-            seed,
+            seed_bytes,
+            version,
             bit_chunks,
             max_random_bits_per_block,
             target_sks,
-        );
+        )?;
 
         let mut iter = flat.into_iter();
-        bit_chunks
+        Ok(bit_chunks
             .iter()
             .map(|&bc| {
                 let n = bc.div_ceil(max_random_bits_per_block) as usize;
                 iter.by_ref().take(n).collect()
             })
-            .collect()
+            .collect())
     }
 
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn generate_pseudo_random_bits_chunks_and_re_randomize(
         &self,
-        prf_seed: impl OprfSeed,
+        prf_seed: &[u8],
+        version: OprfVersion,
         bit_chunks: &[u64],
         random_bits_per_block: u64,
         target_sks: &ServerKey,
@@ -1402,15 +1759,13 @@ impl<C: Container<Element = c64> + Sync> OprfBootstrappingKey<C> {
         key_switching_key_material: Option<&KeySwitchingKeyMaterialView>,
         prf_re_randomization_context: &ReRandomizationContext,
     ) -> crate::Result<Vec<Vec<Ciphertext>>> {
-        let prf_seed = prf_seed.into_bytes();
-        let prf_seed = prf_seed.as_ref();
-
         let (mut flat_result, random_bits_rle) = self.generate_pseudo_random_bits_flat(
             prf_seed,
+            version,
             bit_chunks,
             random_bits_per_block,
             target_sks,
-        );
+        )?;
 
         let rerand_seed = ReRandomizationSeed::new_prf_rerand_seed(
             prf_re_randomization_context,
@@ -1444,12 +1799,16 @@ pub mod test_utils {
 
     /// Returns the `(plain_prf_input, random_bits_in_block)` pairs feeding the pbs of the prf for
     /// the provided seed, one per output block, matching the layout requested by `bit_chunks`.
+    ///
+    /// # Errors
+    ///
+    /// * Returns `Err` if the [`OprfVersion`] of `seed` does not support `bit_chunks`.
     pub fn gen_prf_inputs(
         oprf_ck: &OprfPrivateKey,
         seed: impl OprfSeed,
         params: AtomicPatternParameters,
         bit_chunks: &[u64],
-    ) -> Vec<(u64, u64)> {
+    ) -> crate::Result<Vec<(u64, u64)>> {
         match &oprf_ck.0 {
             AtomicPatternOprfPrivateKey::Standard(sk) => {
                 gen_prf_inputs_impl(&sk.as_view(), seed, params, bit_chunks)
@@ -1465,7 +1824,7 @@ pub mod test_utils {
         seed: impl OprfSeed,
         params: AtomicPatternParameters,
         bit_chunks: &[u64],
-    ) -> Vec<(u64, u64)>
+    ) -> crate::Result<Vec<(u64, u64)>>
     where
         Scalar: UnsignedInteger + CastFrom<usize> + CastInto<u64> + CastInto<usize>,
     {
@@ -1478,16 +1837,22 @@ pub mod test_utils {
         let carry_bits: u64 = params.carry_modulus().0.ilog2().into();
         let bits_per_block = message_bits + carry_bits + 1;
 
+        let VersionedOprfSeed {
+            seed: seed_bytes,
+            version,
+        } = seed.into_versioned_bytes();
+
         let (seeded_chunks, _rle_info) = create_random_from_seed_modulus_switched(
-            seed,
+            seed_bytes.as_ref(),
+            version,
             lwe_size,
             params.polynomial_size(),
             bit_chunks,
             message_bits,
             bits_per_block,
-        );
+        )?;
 
-        seeded_chunks
+        Ok(seeded_chunks
             .iter()
             .map(|(seeded, block_bits)| {
                 assert!(seeded.mask.iter().all(|v| *v < input_p as usize));
@@ -1502,7 +1867,7 @@ pub mod test_utils {
                 );
                 (plain_input, *block_bits)
             })
-            .collect()
+            .collect())
     }
 
     /// Returns the cleartexts that [`generate_oblivious_pseudo_random_bits_chunks`] is expected to
@@ -1512,6 +1877,10 @@ pub mod test_utils {
     ///
     /// It can be used to check that a given [`OprfServerKey`] was correctly generated.
     ///
+    /// # Errors
+    ///
+    /// * Returns `Err` if the [`OprfVersion`] of `seed` does not support `bit_chunks`.
+    ///
     /// [`generate_oblivious_pseudo_random_bits_chunks`]:
     /// GenericOprfServerKey::generate_oblivious_pseudo_random_bits_chunks
     pub fn expected_prf_output_cleartexts(
@@ -1519,17 +1888,17 @@ pub mod test_utils {
         seed: impl OprfSeed,
         params: AtomicPatternParameters,
         bit_chunks: &[u64],
-    ) -> Vec<u64> {
+    ) -> crate::Result<Vec<u64>> {
         // includes padding bit
         let output_modulus = 2 * params.message_modulus().0 * params.carry_modulus().0;
         let polynomial_size = params.polynomial_size().0 as u64;
 
-        gen_prf_inputs(oprf_ck, seed, params, bit_chunks)
+        Ok(gen_prf_inputs(oprf_ck, seed, params, bit_chunks)?
             .into_iter()
             .map(|(plain_input, block_bits)| {
                 cleartext_prf(plain_input, block_bits, output_modulus, polynomial_size)
             })
-            .collect()
+            .collect())
     }
 
     /// Takes as input a cleartext (for tests you should decrypt the PRF input to get the cleartext
@@ -1591,6 +1960,17 @@ pub(crate) mod test {
     use rand::SeedableRng;
     use statrs::distribution::ContinuousCDF;
     use std::collections::HashMap;
+
+    /// All the [`OprfVersion`]s, for tests that must cover each of them.
+    #[allow(deprecated, reason = "OprfVersion::V1_6 is tested until removal")]
+    pub(crate) fn all_oprf_versions() -> Vec<OprfVersion> {
+        // Exhaustive on purpose: a new variant fails to compile here until it is added below
+        let _ = |version: OprfVersion| match version {
+            OprfVersion::V1_6 | OprfVersion::V1_7 => (),
+        };
+
+        vec![OprfVersion::V1_6, OprfVersion::V1_7]
+    }
 
     fn square(a: f64) -> f64 {
         a * a
@@ -1654,6 +2034,7 @@ pub(crate) mod test {
 
         let img = oprf_sk
             .generate_oblivious_pseudo_random_bits_chunks(seed, &[random_bits_count], sk)
+            .unwrap()
             .into_iter()
             .next()
             .unwrap()
@@ -1662,7 +2043,7 @@ pub(crate) mod test {
             .unwrap();
 
         let expected_output =
-            expected_prf_output_cleartexts(oprf_ck, seed, params, &[random_bits_count])[0];
+            expected_prf_output_cleartexts(oprf_ck, seed, params, &[random_bits_count]).unwrap()[0];
 
         let output = ck.decrypt_message_and_carry(&img);
 
@@ -1710,12 +2091,16 @@ pub(crate) mod test {
 
         for random_bits_count in [2, 4] {
             test_uniformity(1 << random_bits_count, &|seed| {
-                let img = oprf_sk.inner.generate_pseudo_random_bits_chunks(
-                    Seed(seed as u128),
-                    &[random_bits_count],
-                    random_bits_count,
-                    &sk,
-                );
+                let img = oprf_sk
+                    .inner
+                    .generate_pseudo_random_bits_chunks(
+                        &Seed(seed as u128).into_bytes(),
+                        OprfVersion::V1_7,
+                        &[random_bits_count],
+                        random_bits_count,
+                        &sk,
+                    )
+                    .unwrap();
 
                 assert_eq!(img.len(), 1);
                 assert_eq!(img[0].len(), 1);
@@ -1823,11 +2208,13 @@ pub(crate) mod test {
 
             for _ in 0..50 {
                 let seed_val: u128 = rand::Rng::gen(&mut rng);
-                let blocks = oprf_sk.generate_oblivious_pseudo_random_bits_chunks(
-                    Seed(seed_val),
-                    &[random_bits_count],
-                    &sk,
-                );
+                let blocks = oprf_sk
+                    .generate_oblivious_pseudo_random_bits_chunks(
+                        Seed(seed_val),
+                        &[random_bits_count],
+                        &sk,
+                    )
+                    .unwrap();
 
                 assert_eq!(blocks.len(), 1);
                 let blocks = blocks.into_iter().next().unwrap();
@@ -1852,6 +2239,69 @@ pub(crate) mod test {
     }
 
     #[test]
+    #[allow(deprecated, reason = "OprfVersion::V1_6 is tested until removal")]
+    fn prf_v1_6_derivation_ci_run_filter() {
+        let params = PARAM_MESSAGE_2_CARRY_2_KS_PBS;
+        let lwe_size = params.lwe_dimension.to_lwe_size();
+        let polynomial_size = params.polynomial_size;
+        let message_bits: u64 = params.message_modulus.0.ilog2().into();
+        let bits_per_block: u64 = (params.message_modulus.0 * params.carry_modulus.0 * 2)
+            .ilog2()
+            .into();
+        let seed = Seed(0).into_bytes();
+
+        let derive = |version, bit_chunks: &[u64], random_bits_per_block| {
+            create_random_from_seed_modulus_switched(
+                &seed,
+                version,
+                lwe_size,
+                polynomial_size,
+                bit_chunks,
+                random_bits_per_block,
+                bits_per_block,
+            )
+        };
+
+        for bit_count in [0, 1, 2, 5, 16] {
+            let (v1_6, v1_6_rle) = derive(OprfVersion::V1_6, &[bit_count], message_bits).unwrap();
+            let (v1_7, v1_7_rle) = derive(OprfVersion::V1_7, &[bit_count], message_bits).unwrap();
+
+            // Same layout and re-randomization context, different PRF inputs
+            assert_eq!(v1_6_rle.0, v1_7_rle.0);
+            assert_eq!(
+                v1_6.iter().map(|(_, bits)| *bits).collect::<Vec<_>>(),
+                v1_7.iter().map(|(_, bits)| *bits).collect::<Vec<_>>(),
+            );
+            if bit_count != 0 {
+                assert_ne!(v1_6[0].0.mask, v1_7[0].0.mask);
+            }
+
+            let legacy = create_random_from_seed_modulus_switched_v1_6(
+                &seed,
+                lwe_size,
+                polynomial_size,
+                bit_count,
+                message_bits,
+            );
+            assert_eq!(legacy.len(), v1_6.len());
+            for (legacy, (seeded, _)) in legacy.iter().zip(&v1_6) {
+                assert_eq!(legacy.mask, seeded.mask);
+            }
+        }
+
+        // tfhe-rs 1.6 generated booleans with 1 random bit per block, while 1.7+ requests 1 bit
+        // with message_bits random bits per block: both must produce the same 1.6 PRF input
+        let (bool_v1_6, _) = derive(OprfVersion::V1_6, &[1], message_bits).unwrap();
+        let legacy_bool =
+            create_random_from_seed_modulus_switched_v1_6(&seed, lwe_size, polynomial_size, 1, 1);
+        assert_eq!(bool_v1_6.len(), 1);
+        assert_eq!(bool_v1_6[0].0.mask, legacy_bool[0].mask);
+
+        assert!(derive(OprfVersion::V1_6, &[2, 2], message_bits).is_err());
+        assert!(derive(OprfVersion::V1_7, &[2, 2], message_bits).is_ok());
+    }
+
+    #[test]
     fn prf_rle_encoding_ci_run_filter() {
         let params = PARAM_MESSAGE_2_CARRY_2_KS_PBS;
         let lwe_size = params.lwe_dimension.to_lwe_size();
@@ -1861,29 +2311,35 @@ pub(crate) mod test {
             .into();
 
         let (a, rle_a) = create_random_from_seed_modulus_switched(
-            Seed(0),
+            &Seed(0).into_bytes(),
+            OprfVersion::V1_7,
             lwe_size,
             polynomial_size,
             &[1],
             2,
             bits_per_block,
-        );
+        )
+        .unwrap();
         let (b, rle_b) = create_random_from_seed_modulus_switched(
-            Seed(0),
+            &Seed(0).into_bytes(),
+            OprfVersion::V1_7,
             lwe_size,
             polynomial_size,
             &[1],
             4,
             bits_per_block,
-        );
+        )
+        .unwrap();
         let (c, rle_c) = create_random_from_seed_modulus_switched(
-            Seed(0),
+            &Seed(0).into_bytes(),
+            OprfVersion::V1_7,
             lwe_size,
             polynomial_size,
             &[1],
             2,
             bits_per_block - 1,
-        );
+        )
+        .unwrap();
         // Different bits (2 vs. 4) should produce different RLE even when all blocks encoding are
         // the same
         assert_ne!(rle_a.0, rle_b.0);
@@ -1911,14 +2367,7 @@ pub(crate) mod test {
         .into_iter()
         .enumerate()
         {
-            let (_, rle) = create_random_from_seed_modulus_switched(
-                Seed(0),
-                lwe_size,
-                polynomial_size,
-                &input,
-                random_bits_per_block,
-                bits_per_block,
-            );
+            let rle = random_bits_rle(&input, random_bits_per_block, bits_per_block);
 
             let expected_rle: Vec<_> = expected_rle
                 .into_iter()
@@ -1926,6 +2375,105 @@ pub(crate) mod test {
                 .collect();
             assert_eq!(rle.get(), &expected_rle, "Error at input #{index}");
         }
+    }
+
+    create_parameterized_test!(prf_versions {
+        TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128,
+    });
+
+    /// Checks that the [`OprfVersion`] of a [`VersionedOprfSeed`] reaches the PRF in the plain and
+    /// re-randomized paths: the output matches the cleartext prediction for that version, and
+    /// differs between versions.
+    fn prf_versions<P>(params: P)
+    where
+        P: Into<AtomicPatternParameters>,
+    {
+        use crate::shortint::CompactPrivateKey;
+        use rand::prelude::*;
+
+        let params: AtomicPatternParameters = params.into();
+        let (cks, sks) = gen_keys(params);
+
+        let privk: CompactPrivateKey<&[u64]> = (&cks).try_into().unwrap();
+        let pubk = CompactPublicKey::new(&privk);
+        let oprf_cks = OprfPrivateKey::new(&cks);
+        let oprf_sks = OprfServerKey::new(&oprf_cks, &cks).unwrap();
+
+        let seed_hasher = ReRandomizationSeedHasher::new(
+            ReRandomizationHashAlgo::Shake256,
+            TFHE_PRF_RERAND_DOMAIN_SEPARATOR,
+        );
+        let prf_rerand_context = ReRandomizationContext::new_with_hasher(
+            crate::shortint::public_key::compact::TFHE_PKE_DOMAIN_SEPARATOR,
+            seed_hasher,
+        );
+
+        let prf_seed: [u8; 256 / 8] = core::array::from_fn(|_| rand::thread_rng().gen());
+        println!("prf_seed={prf_seed:?}");
+        // Enough bits for distinct versions to collide with a negligible probability
+        let bit_chunks = [64];
+
+        let decrypt = |chunks: Vec<Vec<Ciphertext>>| -> Vec<u64> {
+            chunks
+                .iter()
+                .flatten()
+                .map(|ct| cks.decrypt_message_and_carry(ct))
+                .collect()
+        };
+
+        let mut outputs = Vec::new();
+        for version in all_oprf_versions() {
+            let seed = VersionedOprfSeed::new(prf_seed.as_slice(), version);
+            let expected =
+                expected_prf_output_cleartexts(&oprf_cks, seed, params, &bit_chunks).unwrap();
+
+            let plain = oprf_sks
+                .generate_oblivious_pseudo_random_bits_chunks(seed, &bit_chunks, &sks)
+                .unwrap();
+            assert_eq!(decrypt(plain), expected, "{version:?}: plain PRF");
+
+            let re_randomized = oprf_sks
+                .generate_oblivious_pseudo_random_bits_chunks_and_re_randomize(
+                    seed,
+                    &bit_chunks,
+                    &sks,
+                    &pubk,
+                    None,
+                    &prf_rerand_context,
+                )
+                .unwrap();
+            assert_eq!(
+                decrypt(re_randomized),
+                expected,
+                "{version:?}: re-randomized PRF"
+            );
+
+            outputs.push(expected);
+        }
+
+        for (i, output) in outputs.iter().enumerate() {
+            assert!(
+                !outputs[i + 1..].contains(output),
+                "two versions produced the same PRF output"
+            );
+        }
+
+        #[allow(deprecated, reason = "OprfVersion::V1_6 is tested until removal")]
+        let v1_6_seed = VersionedOprfSeed::new(prf_seed.as_slice(), OprfVersion::V1_6);
+        assert!(oprf_sks
+            .generate_oblivious_pseudo_random_bits_chunks(v1_6_seed, &[2, 2], &sks)
+            .is_err());
+        assert!(oprf_sks
+            .generate_oblivious_pseudo_random_bits_chunks_and_re_randomize(
+                v1_6_seed,
+                &[2, 2],
+                &sks,
+                &pubk,
+                None,
+                &prf_rerand_context,
+            )
+            .is_err());
     }
 
     create_parameterized_test!(prf_with_re_randomization {
@@ -1962,11 +2510,9 @@ pub(crate) mod test {
         println!("prf_seed={prf_seed:?}");
         println!("bit_chunks={bit_chunks:?}");
 
-        let prf_not_rerand_chunks = oprf_sks.generate_oblivious_pseudo_random_bits_chunks(
-            prf_seed.as_ref(),
-            &bit_chunks,
-            &sks,
-        );
+        let prf_not_rerand_chunks = oprf_sks
+            .generate_oblivious_pseudo_random_bits_chunks(prf_seed.as_ref(), &bit_chunks, &sks)
+            .unwrap();
 
         // The re-randomized outputs are checked against these ones further down
         let decrypted: Vec<_> = prf_not_rerand_chunks
@@ -1977,7 +2523,8 @@ pub(crate) mod test {
 
         assert_eq!(
             decrypted,
-            expected_prf_output_cleartexts(&oprf_cks, prf_seed.as_ref(), params, &bit_chunks),
+            expected_prf_output_cleartexts(&oprf_cks, prf_seed.as_ref(), params, &bit_chunks)
+                .unwrap(),
             "PRF output differs from the expected cleartext PRF"
         );
 

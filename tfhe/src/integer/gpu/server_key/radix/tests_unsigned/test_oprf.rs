@@ -13,7 +13,8 @@ use crate::integer::server_key::radix_parallel::tests_unsigned::test_oprf::{
     OprfReRandTestRunner,
 };
 use crate::integer::{ClientKey, CompactPrivateKey, CompactPublicKey, ServerKey};
-use crate::shortint::oprf::OprfSeed;
+use crate::shortint::oprf::test::all_oprf_versions;
+use crate::shortint::oprf::{OprfSeed, VersionedOprfSeed};
 use crate::shortint::parameters::test_params::TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
 use crate::shortint::parameters::{
     TestParameters, PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
@@ -390,30 +391,61 @@ where
     let cpu_sks = ServerKey::new_radix_server_key(&cks);
     let gpu_sks = CudaServerKey::new(&cks, &streams);
 
-    for num_blocks in [4u64, 38, 39, 64, 134, 135, 260] {
+    for version in all_oprf_versions() {
         for raw_seed in [0u128, 1, 0x0123_4567_89ab_cdef, u128::MAX] {
-            let seed = Seed(raw_seed);
+            let seed = VersionedOprfSeed::new(Seed(raw_seed), version);
 
-            let cpu_ct = cpu_oprf_sks
-                .par_generate_oblivious_pseudo_random_unsigned_integer(seed, num_blocks, &cpu_sks);
-            let gpu_ct = gpu_oprf_sks
-                .par_generate_oblivious_pseudo_random_unsigned_integer(
-                    seed, num_blocks, &gpu_sks, &streams,
-                )
-                .to_radix_ciphertext(&streams);
+            // Custom range splits the seed on its own path on GPU
+            let excluded_upper_bound = NonZeroU64::new(3).unwrap();
+            let cpu_custom_range: u64 = cks.decrypt_radix(
+                &cpu_oprf_sks.par_generate_oblivious_pseudo_random_unsigned_custom_range(
+                    seed,
+                    16,
+                    excluded_upper_bound,
+                    4,
+                    &cpu_sks,
+                ),
+            );
+            let gpu_custom_range: u64 = cks.decrypt_radix(
+                &gpu_oprf_sks
+                    .par_generate_oblivious_pseudo_random_unsigned_custom_range(
+                        seed,
+                        16,
+                        excluded_upper_bound,
+                        4,
+                        &gpu_sks,
+                        &streams,
+                    )
+                    .to_radix_ciphertext(&streams),
+            );
+            assert_eq!(
+                cpu_custom_range, gpu_custom_range,
+                "CPU and GPU custom range PRF differ ({version:?}, seed={raw_seed})",
+            );
 
-            assert_eq!(cpu_ct.blocks.len() as u64, num_blocks);
-            assert_eq!(gpu_ct.blocks.len() as u64, num_blocks);
-
-            for (i, (cpu_block, gpu_block)) in
-                cpu_ct.blocks.iter().zip(gpu_ct.blocks.iter()).enumerate()
-            {
-                assert_eq!(
-                    cks.decrypt_one_block(cpu_block),
-                    cks.decrypt_one_block(gpu_block),
-                    "CPU and GPU PRF differ on block #{i} \
-                     (num_blocks={num_blocks}, seed={raw_seed})",
+            for num_blocks in [4u64, 38, 39, 64, 134, 135, 260] {
+                let cpu_ct = cpu_oprf_sks.par_generate_oblivious_pseudo_random_unsigned_integer(
+                    seed, num_blocks, &cpu_sks,
                 );
+                let gpu_ct = gpu_oprf_sks
+                    .par_generate_oblivious_pseudo_random_unsigned_integer(
+                        seed, num_blocks, &gpu_sks, &streams,
+                    )
+                    .to_radix_ciphertext(&streams);
+
+                assert_eq!(cpu_ct.blocks.len() as u64, num_blocks);
+                assert_eq!(gpu_ct.blocks.len() as u64, num_blocks);
+
+                for (i, (cpu_block, gpu_block)) in
+                    cpu_ct.blocks.iter().zip(gpu_ct.blocks.iter()).enumerate()
+                {
+                    assert_eq!(
+                        cks.decrypt_one_block(cpu_block),
+                        cks.decrypt_one_block(gpu_block),
+                        "CPU and GPU PRF differ on block #{i} \
+                     ({version:?}, num_blocks={num_blocks}, seed={raw_seed})",
+                    );
+                }
             }
         }
     }

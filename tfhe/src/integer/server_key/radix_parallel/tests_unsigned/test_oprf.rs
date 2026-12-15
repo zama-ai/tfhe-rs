@@ -7,6 +7,7 @@ use crate::integer::ciphertext::{
     ReRandomizationKey, ReRandomizationSeedHasher, SignedRadixCiphertext,
 };
 use crate::integer::oprf::{OprfPrivateKey, OprfServerKey};
+use crate::integer::server_key::radix_parallel::bitonic_shuffle::BitonicShuffleKeySize;
 use crate::integer::server_key::radix_parallel::tests_long_run::OpSequenceFunctionExecutor;
 use crate::integer::server_key::radix_parallel::tests_unsigned::CpuOprfExecutor;
 use crate::integer::tests::create_parameterized_test;
@@ -14,7 +15,11 @@ use crate::integer::{
     gen_keys, ClientKey, CompactPrivateKey, CompactPublicKey, RadixClientKey, ServerKey,
 };
 use crate::shortint::engine::ShortintEngine;
-use crate::shortint::oprf::test_utils::{cleartext_prf, gen_prf_inputs};
+use crate::shortint::oprf::test::all_oprf_versions;
+use crate::shortint::oprf::test_utils::{
+    cleartext_prf, expected_prf_output_cleartexts, gen_prf_inputs,
+};
+use crate::shortint::oprf::{OprfVersion, VersionedOprfSeed};
 use crate::shortint::parameters::test_params::{
     TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128,
     TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
@@ -49,10 +54,87 @@ create_parameterized_test!(pseudo_random_integer_and_rerand {
     TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128
 });
 
+create_parameterized_test!(oprf_versions_unsigned {
+    TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128
+});
+
 create_parameterized_test!(oprf_compare_plain_unsigned {
     TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128
 });
+
+/// Checks that the [`OprfVersion`] of a [`VersionedOprfSeed`] reaches the PRF through the integer
+/// API, and that the shuffles return an error for a version that does not support them.
+fn oprf_versions_unsigned<P>(param: P)
+where
+    P: Into<TestParameters>,
+{
+    let (cks, sks) = gen_keys(param);
+    let oprf_cks = OprfPrivateKey::new(&cks);
+    let oprf_sks = OprfServerKey::new(&oprf_cks, &cks).unwrap();
+    let shortint_oprf_cks = oprf_cks.into_raw_parts();
+    let params = cks.parameters();
+    let message_bits: u64 = params.message_modulus().0.ilog2().into();
+    let num_blocks = 32;
+
+    for version in all_oprf_versions() {
+        let seed = VersionedOprfSeed::new(Seed(0), version);
+
+        let ct: RadixCiphertext =
+            oprf_sks.par_generate_oblivious_pseudo_random_unsigned_integer(seed, num_blocks, &sks);
+        let decrypted: Vec<u64> = ct
+            .blocks
+            .iter()
+            .map(|block| cks.key.decrypt_message_and_carry(block))
+            .collect();
+
+        assert_eq!(
+            decrypted,
+            expected_prf_output_cleartexts(
+                &shortint_oprf_cks,
+                seed,
+                params,
+                &[num_blocks * message_bits]
+            )
+            .unwrap(),
+            "{version:?}"
+        );
+    }
+
+    #[allow(deprecated, reason = "OprfVersion::V1_6 is tested until removal")]
+    let v1_6_seed = VersionedOprfSeed::new(Seed(0), OprfVersion::V1_6);
+    let data = vec![cks.encrypt_radix(0u64, 4), cks.encrypt_radix(1u64, 4)];
+    let key_size = BitonicShuffleKeySize::NumBits(8);
+    let is_version_error = |err: crate::Error| err.to_string().contains("OprfVersion::V1_6");
+
+    let err = sks
+        .bitonic_shuffle(&oprf_sks, data.clone(), key_size, v1_6_seed)
+        .unwrap_err();
+    assert!(is_version_error(err));
+
+    let privk: CompactPrivateKey<&[u64]> = (&cks).try_into().unwrap();
+    let rerand_cpk = CompactPublicKey::new(&privk);
+    let rerand_key = ReRandomizationKey::DerivedCPKWithoutKeySwitch { cpk: &rerand_cpk };
+    let prf_rerand_context = PrfReRandomizationContext::new_with_hasher(
+        crate::shortint::public_key::compact::TFHE_PKE_DOMAIN_SEPARATOR,
+        ReRandomizationSeedHasher::new(
+            ReRandomizationHashAlgo::Shake256,
+            crate::shortint::oprf::TFHE_PRF_RERAND_DOMAIN_SEPARATOR,
+        ),
+    );
+
+    let err = sks
+        .re_randomized_keys_bitonic_shuffle(
+            &oprf_sks,
+            data,
+            key_size,
+            v1_6_seed,
+            &rerand_key,
+            &prf_rerand_context,
+        )
+        .unwrap_err();
+    assert!(is_version_error(err));
+}
 
 fn oprf_uniformity_unsigned<P>(param: P)
 where
@@ -382,7 +464,8 @@ pub(crate) fn oprf_compare_plain_test<P, E, T>(
         let img: T = executor.execute((seed, num_blocks));
         assert_eq!(img.blocks().len() as u64, num_blocks);
 
-        let plain_prf_inputs = gen_prf_inputs(&shortint_oprf_ck, seed, params, &[total_bits]);
+        let plain_prf_inputs =
+            gen_prf_inputs(&shortint_oprf_ck, seed, params, &[total_bits]).unwrap();
         assert_eq!(plain_prf_inputs.len(), img.blocks().len());
 
         let mut expected_value = 0u64;
