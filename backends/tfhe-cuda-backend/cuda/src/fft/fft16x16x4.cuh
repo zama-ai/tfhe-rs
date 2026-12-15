@@ -297,26 +297,26 @@ static __device__ __forceinline__ int bitreversal4(int v) {
 
 // W64^c = cos - i*sin as compile-time literals; a __constant__ table measured
 // 6.5% slower at one block per SM on the H100, so the literals are kept.
-// Like tw_1024 and twisting_twiddles, the values are cos and sin of the
-// double-rounded angle 2*pi*c/64 as libm returns them, so cos(pi/4) and
-// sin(pi/4) differ by 1 ulp (..bcd vs ..bcc) rather than being equal. The CPU
-// reference and the golden data share the convention; keep it when editing.
+// Like tw_1024 and twisting_twiddles, the values are the correctly rounded
+// cos and sin of the exact angle 2*pi*c/64 (gen_fft16x16x4_twiddles.py), so
+// cos(pi/4) == sin(pi/4). The CPU reference holds the same literals (COS_C
+// and SIN_C in fft16x16x4_cpu_reference.h); the generator rewrites both.
 static __device__ __forceinline__ double2 fft16x16x4_w64(int c) {
   const double cos_c[16] = {
       0x1.0000000000000p+0, 0x1.fd88da3d12526p-1, 0x1.f6297cff75cb0p-1,
       0x1.e9f4156c62ddap-1, 0x1.d906bcf328d46p-1, 0x1.c38b2f180bdb1p-1,
       0x1.a9b66290ea1a3p-1, 0x1.8bc806b151741p-1, 0x1.6a09e667f3bcdp-1,
-      0x1.44cf325091dd6p-1, 0x1.1c73b39ae68c9p-1, 0x1.e2b5d3806f63ep-2,
-      0x1.87de2a6aea964p-2, 0x1.294062ed59f05p-2, 0x1.8f8b83c69a60dp-3,
-      0x1.917a6bc29b438p-4,
+      0x1.44cf325091dd6p-1, 0x1.1c73b39ae68c8p-1, 0x1.e2b5d3806f63bp-2,
+      0x1.87de2a6aea963p-2, 0x1.294062ed59f06p-2, 0x1.8f8b83c69a60bp-3,
+      0x1.917a6bc29b42cp-4,
   };
   const double sin_c[16] = {
-      0x0.0000000000000p+0, 0x1.917a6bc29b42cp-4, 0x1.8f8b83c69a60ap-3,
-      0x1.294062ed59f05p-2, 0x1.87de2a6aea963p-2, 0x1.e2b5d3806f63bp-2,
-      0x1.1c73b39ae68c8p-1, 0x1.44cf325091dd6p-1, 0x1.6a09e667f3bccp-1,
-      0x1.8bc806b151741p-1, 0x1.a9b66290ea1a3p-1, 0x1.c38b2f180bdb0p-1,
-      0x1.d906bcf328d46p-1, 0x1.e9f4156c62ddbp-1, 0x1.f6297cff75cb0p-1,
-      0x1.fd88da3d12525p-1,
+      0x0.0000000000000p+0, 0x1.917a6bc29b42cp-4, 0x1.8f8b83c69a60bp-3,
+      0x1.294062ed59f06p-2, 0x1.87de2a6aea963p-2, 0x1.e2b5d3806f63bp-2,
+      0x1.1c73b39ae68c8p-1, 0x1.44cf325091dd6p-1, 0x1.6a09e667f3bcdp-1,
+      0x1.8bc806b151741p-1, 0x1.a9b66290ea1a3p-1, 0x1.c38b2f180bdb1p-1,
+      0x1.d906bcf328d46p-1, 0x1.e9f4156c62ddap-1, 0x1.f6297cff75cb0p-1,
+      0x1.fd88da3d12526p-1,
   };
   return make_double2(cos_c[c], -sin_c[c]);
 }
@@ -338,18 +338,18 @@ fft16x16x4_post_twist_constants(double2 *a) {
     a[j] = a[j] * fft16x16x4_w64(bitreversal16(j));
 }
 
-// Loads rows 1..15 of tw_1024 times conj(psi^tid) at the start of `smem`;
-// row 0 (conj(psi^tid)) is read into a register by the caller.
+// Loads rows 1..15 of tw_1024 times conj(psi^tid) at the start of `smem`, from
+// the correctly rounded tw_1024_folded (multiplying the two tables here would
+// add a rounding to the errors of both); row 0 (conj(psi^tid)) is read into a
+// register by the caller.
 static __device__ __forceinline__ void
 fft16x16x4_load_shared_twiddles_folded_128t(double *smem) {
   double2 *smem_tw = reinterpret_cast<double2 *>(smem);
   const int linear_tid = threadIdx.x + (threadIdx.y << 6);
 
 #pragma unroll
-  for (int idx = linear_tid; idx < 15 * 64; idx += 128) {
-    const int lane = idx & 63;
-    smem_tw[idx] = tw_1024[idx >> 6][lane] * conjugate(twisting_twiddles[lane]);
-  }
+  for (int idx = linear_tid; idx < 15 * 64; idx += 128)
+    smem_tw[idx] = tw_1024_folded[idx];
 }
 
 // mul_twiddles_16_cached plus the now non-trivial row 0 on register 0.
