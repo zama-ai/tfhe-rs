@@ -9,6 +9,8 @@ use crate::integer::gpu::transciphering::{CudaIntegerTranscipherer, CudaTranscip
 use crate::integer::gpu::CudaServerKey;
 use crate::integer::keycache::KEY_CACHE;
 use crate::integer::ClientKey;
+use crate::shortint::oprf::test::all_oprf_versions;
+use crate::shortint::oprf::{OprfVersion, VersionedOprfSeed};
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
 use crate::shortint::Ciphertext;
@@ -86,7 +88,8 @@ where
         // to_cpu goes through OneTimePadFheSecretMask::new, which checks the degree and noise of
         // each ciphertext
         let check_same_mask = |gpu_mask: CudaOneTimePadFheSecretMask,
-                               cpu_mask: OneTimePadFheSecretMask| {
+                               cpu_mask: OneTimePadFheSecretMask,
+                               version: OprfVersion| {
             let gpu_mask = gpu_mask.to_cpu(&streams);
             assert_eq!(
                 gpu_mask.layout().bits_per_ct(),
@@ -95,7 +98,7 @@ where
             assert_eq!(
                 decrypted(&gpu_mask),
                 decrypted(&cpu_mask),
-                "{transciphering_params:?}, bits per ct: {}, seed={seed:02x?}",
+                "{transciphering_params:?}, {version:?}, bits per ct: {}, seed={seed:02x?}",
                 cpu_mask.layout().bits_per_ct()
             );
         };
@@ -106,51 +109,56 @@ where
         let full_space =
             KeyStreamLayout::full_space(cuda_sks.message_modulus, cuda_sks.carry_modulus).unwrap();
 
-        for layout in [
-            KeyStreamLayout::single_bit(),
-            message_space,
-            full_space.clone(),
-        ] {
-            let gpu_mask = CudaOneTimePadFheSecretMask::new_random_with_layout(
-                seed.as_slice(),
-                &gpu_key,
-                &cuda_sks,
-                n_bits,
-                layout.clone(),
-                &streams,
-            )
-            .unwrap();
-            let cpu_mask = OneTimePadFheSecretMask::new_random_with_layout(
-                seed.as_slice(),
-                &cpu_key,
-                &sks.key,
-                n_bits,
-                layout,
-            )
-            .unwrap();
-            check_same_mask(gpu_mask, cpu_mask);
-        }
+        for version in all_oprf_versions() {
+            let versioned_seed = VersionedOprfSeed::new(seed.as_slice(), version);
 
-        // Default layout: the message space. With several sizes, the GPU masks share their prefix
-        // as the CPU ones do. The largest mask has enough blocks for the backend to split them
-        // between GPUs with classical parameters, when there are several.
-        for default_layout_bits in [16, 64, 1024] {
-            let gpu_mask = CudaOneTimePadFheSecretMask::new_random(
-                seed.as_slice(),
-                &gpu_key,
-                &cuda_sks,
-                default_layout_bits,
-                &streams,
-            )
-            .unwrap();
-            let cpu_mask = OneTimePadFheSecretMask::new_random(
-                seed.as_slice(),
-                &cpu_key,
-                &sks.key,
-                default_layout_bits,
-            )
-            .unwrap();
-            check_same_mask(gpu_mask, cpu_mask);
+            for layout in [
+                KeyStreamLayout::single_bit(),
+                message_space.clone(),
+                full_space.clone(),
+            ] {
+                let gpu_mask = CudaOneTimePadFheSecretMask::new_random_with_layout(
+                    versioned_seed,
+                    &gpu_key,
+                    &cuda_sks,
+                    n_bits,
+                    layout.clone(),
+                    &streams,
+                )
+                .unwrap();
+                let cpu_mask = OneTimePadFheSecretMask::new_random_with_layout(
+                    versioned_seed,
+                    &cpu_key,
+                    &sks.key,
+                    n_bits,
+                    layout,
+                )
+                .unwrap();
+                check_same_mask(gpu_mask, cpu_mask, version);
+            }
+
+            // Default layout: the message space. With several sizes, the GPU masks share their
+            // prefix as the CPU ones do. The largest mask has enough blocks for the
+            // backend to split them between GPUs with classical parameters, when there
+            // are several.
+            for default_layout_bits in [16, 64, 1024] {
+                let gpu_mask = CudaOneTimePadFheSecretMask::new_random(
+                    versioned_seed,
+                    &gpu_key,
+                    &cuda_sks,
+                    default_layout_bits,
+                    &streams,
+                )
+                .unwrap();
+                let cpu_mask = OneTimePadFheSecretMask::new_random(
+                    versioned_seed,
+                    &cpu_key,
+                    &sks.key,
+                    default_layout_bits,
+                )
+                .unwrap();
+                check_same_mask(gpu_mask, cpu_mask, version);
+            }
         }
 
         // An empty mask, as on CPU

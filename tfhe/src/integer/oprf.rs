@@ -474,6 +474,23 @@ where
         )
     }
 
+    /// Uniformly generates `bit_count` random bits split over blocks holding
+    /// `log2(message_modulus)` random bits each, the last one may hold fewer. A single chunk is
+    /// supported by all [`crate::shortint::OprfVersion`]s, so this cannot fail.
+    pub(crate) fn generate_oblivious_pseudo_random_bits_single_chunk(
+        &self,
+        seed: impl OprfSeed,
+        bit_count: u64,
+        target_sks: &crate::shortint::ServerKey,
+    ) -> Vec<crate::shortint::Ciphertext> {
+        self.key.generate_oblivious_pseudo_random_bits_single_chunk(
+            seed,
+            bit_count,
+            target_sks.message_modulus.0.ilog2() as u64,
+            target_sks,
+        )
+    }
+
     fn par_generate_oblivious_pseudo_random_integer_full_impl<T: IntegerRadixCiphertext>(
         &self,
         seed: impl OprfSeed,
@@ -483,16 +500,11 @@ where
         assert!(target_sks.message_modulus().0.is_power_of_two());
         let message_bits_count = target_sks.message_modulus().0.ilog2() as u64;
 
-        let blocks = self
-            .key
-            .generate_oblivious_pseudo_random_bits_chunks(
-                seed,
-                &[num_blocks * message_bits_count],
-                &target_sks.key,
-            )
-            .into_iter()
-            .next()
-            .expect("Expected a single chunk for the radix being generated, got 0");
+        let blocks = self.generate_oblivious_pseudo_random_bits_single_chunk(
+            seed,
+            num_blocks * message_bits_count,
+            &target_sks.key,
+        );
 
         T::from(blocks)
     }
@@ -558,16 +570,11 @@ where
             );
         }
 
-        let mut blocks = self
-            .key
-            .generate_oblivious_pseudo_random_bits_chunks(
-                seed,
-                &[random_bits_count],
-                &target_sks.key,
-            )
-            .into_iter()
-            .next()
-            .expect("Expected a single chunk for the radix being generated, got 0");
+        let mut blocks = self.generate_oblivious_pseudo_random_bits_single_chunk(
+            seed,
+            random_bits_count,
+            &target_sks.key,
+        );
         if blocks.len() < num_blocks as usize {
             blocks.resize(num_blocks as usize, target_sks.key.create_trivial(0));
         }

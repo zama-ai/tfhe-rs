@@ -18,7 +18,7 @@ use crate::shortint::list_compression::{
 use crate::shortint::noise_squashing::{
     NoiseSquashingKey, NoiseSquashingPrivateKey, NoiseSquashingPrivateKeyView,
 };
-use crate::shortint::oprf::OprfSeed;
+use crate::shortint::oprf::{OprfSeed, VersionedOprfSeed};
 use crate::shortint::parameters::{
     CiphertextConformanceParams, CompressedCiphertextListConformanceParams,
     CompressedSquashedNoiseCiphertextListConformanceParams,
@@ -149,25 +149,21 @@ impl OneTimePadFheSecretMask {
         let bits_per_ct = u64::from(layout.bits_per_ct.get());
         let ct_count =
             Self::ciphertext_count(n_bits, &layout, sks.message_modulus, sks.carry_modulus)?;
-        let seed = seed.into_vec();
+        let seed = seed.into_versioned_vec();
         let oprf_key = transciphering_key.oprf_key();
 
         let secret_mask = (0..ct_count)
             .into_par_iter()
             .map(|ct_index| {
-                let block_seed = Self::block_seed(&seed, ct_index);
                 oprf_key
-                    .inner
-                    .generate_pseudo_random_bits_chunks(
-                        block_seed,
-                        &[bits_per_ct],
+                    .generate_oblivious_pseudo_random_bits_single_chunk(
+                        Self::block_seed(&seed, ct_index),
+                        bits_per_ct,
                         bits_per_ct,
                         sks,
                     )
                     .pop()
-                    .unwrap()
-                    .pop()
-                    .unwrap()
+                    .expect("bits_per_ct random bits are generated in a single ciphertext")
             })
             .collect();
 
@@ -196,9 +192,16 @@ impl OneTimePadFheSecretMask {
     }
 
     /// Seed of a mask ciphertext: seed || ct_index, with the index as a little endian u32
-    /// (RFC030). Shared with the GPU, so that both devices draw the same mask.
-    pub(crate) fn block_seed(seed: &[u8], ct_index: u32) -> Vec<u8> {
-        [seed, &ct_index.to_le_bytes()].concat()
+    /// (RFC030), and the [`OprfVersion`](crate::shortint::OprfVersion) of `seed`. Shared with the
+    /// GPU, so that both devices draw the same mask.
+    pub(crate) fn block_seed(
+        seed: &VersionedOprfSeed<Vec<u8>>,
+        ct_index: u32,
+    ) -> VersionedOprfSeed<Vec<u8>> {
+        VersionedOprfSeed::new(
+            [seed.seed.as_slice(), &ct_index.to_le_bytes()].concat(),
+            seed.version,
+        )
     }
 
     /// Number of input bits this mask can encrypt

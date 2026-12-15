@@ -36,7 +36,35 @@ For powers of 2 specifically there are two methods on `FheUint` and `FheInt` (ba
 
 All the methods above take a seed as input, which can be either a `Seed` (any `u128` value) or a byte slice (e.g. `&[u8]`, `&Vec<u8>`).
 They rely on the use of the usual server key.
-The output is reproducible, i.e., the function is deterministic from the inputs: assuming the same hardware, seed and server key, this function outputs the same random encrypted value.
+The output is reproducible, i.e., the function is deterministic from the inputs: assuming the same hardware, seed, server key and [OPRF version](#oprf-versions), this function outputs the same random encrypted value.
+
+### OPRF versions
+
+A **TFHE-rs** release may change how the random values are derived from the seed, so the same seed and key may produce different plaintexts after an upgrade.
+Each derivation is identified by an `OprfVersion` variant, named after the release that introduced it and used by later releases until the next change:
+- `OprfVersion::V1_6`: tfhe-rs 1.6.x. Deprecated, only kept to reproduce 1.6 outputs during a migration. It only supports generating a single chunk of random bits per call (all the `FheUint`, `FheInt` and `FheBool` methods above qualify, but array shuffling does not).
+- `OprfVersion::V1_9`: tfhe-rs 1.9.0 and later.
+
+A plain seed (`Seed`, `&[u8]`, ...) always uses the latest version, so its output may change in a future release.
+If your application needs the same plaintexts across **TFHE-rs** upgrades, always pin the version by wrapping the seed in a `VersionedOprfSeed`:
+
+```rust
+use tfhe::prelude::FheDecrypt;
+use tfhe::{generate_keys, set_server_key, ConfigBuilder, FheUint8, OprfVersion, Seed, VersionedOprfSeed};
+
+pub fn main() {
+    let config = ConfigBuilder::default().build();
+    let (client_key, server_key) = generate_keys(config);
+
+    set_server_key(server_key);
+
+    // DANGER: Static Seed(0) given as an example only
+    // use proper seeding strategy depending on use case
+    let seed = VersionedOprfSeed::new(Seed(0), OprfVersion::V1_9);
+    let ct_res = FheUint8::generate_oblivious_pseudo_random(seed);
+    let _dec_result: u8 = ct_res.decrypt(&client_key);
+}
+```
 
 ## Usage example
 

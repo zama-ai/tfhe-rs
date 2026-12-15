@@ -1330,23 +1330,15 @@ pub(super) fn exec_dialect_op(
                     RuntimeValue::FheInt(ct)
                 }
                 (ValueKind::FheBool, OprfMode::Full) => {
-                    let ct_vec = oprf.key.generate_oblivious_pseudo_random_bits_chunks(
-                        seed.clone(),
-                        &[1],
-                        &pbs.key,
-                    );
-
-                    // We have to do the double unwrap, we want to keep as little primitives as
-                    // possible for PRF since they also need a
-                    // rerandomized_variant, so we don't have a single
-                    // block primitive for that
-                    let ct = ct_vec
+                    let ct = oprf
+                        .generate_oblivious_pseudo_random_bits_single_chunk(
+                            seed.clone(),
+                            1,
+                            &pbs.key,
+                        )
                         .into_iter()
                         .next()
-                        .expect("A single chunk was expected, got 0")
-                        .into_iter()
-                        .next()
-                        .expect("A single ciphertext was expected, got 0");
+                        .expect("1 random bit is generated in a single ciphertext");
 
                     RuntimeValue::FheBool(BooleanBlock::new_unchecked(ct))
                 }

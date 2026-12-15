@@ -16,7 +16,7 @@ pub use crate::integer::server_key::radix_parallel::bitonic_shuffle::{
 };
 use crate::shortint::ciphertext::NoiseLevel;
 use crate::shortint::oprf::{create_random_from_seed_modulus_switched, raw_seeded_msed_to_lwe};
-use crate::shortint::OprfSeed;
+use crate::shortint::{OprfSeed, VersionedOprfSeed};
 use std::borrow::Borrow;
 
 impl CudaServerKey {
@@ -42,6 +42,11 @@ impl CudaServerKey {
         S: OprfSeed,
         K: Borrow<CudaBootstrappingKey<u64>>,
     {
+        let VersionedOprfSeed {
+            seed: seed_bytes,
+            version,
+        } = seed.into_versioned_bytes();
+
         if self.message_modulus.0 != 4 || self.carry_modulus.0 != 4 {
             return Err(crate::Error::new(
                 "bitonic_shuffle on GPU currently only supports MESSAGE_2_CARRY_2 parameters"
@@ -101,13 +106,14 @@ impl CudaServerKey {
 
         let chunks = vec![key_num_bits; data.len()];
         let seeded = create_random_from_seed_modulus_switched(
-            seed,
+            seed_bytes.as_ref(),
+            version,
             in_lwe_size,
             polynomial_size,
             &chunks,
             message_bits_count,
             bits_per_block,
-        );
+        )?;
         let h_seeded_lwe_list: Vec<u64> = seeded
             .0
             .into_iter()
@@ -168,6 +174,11 @@ impl CudaServerKey {
         S: OprfSeed,
         K: Borrow<CudaBootstrappingKey<u64>>,
     {
+        let VersionedOprfSeed {
+            seed: seed_bytes,
+            version,
+        } = seed.into_versioned_bytes();
+
         if self.message_modulus.0 != 4 || self.carry_modulus.0 != 4 {
             return Err(crate::Error::new(
                 "bitonic_shuffle on GPU currently only supports MESSAGE_2_CARRY_2 parameters"
@@ -227,16 +238,16 @@ impl CudaServerKey {
         let bits_per_block = message_bits_count + self.carry_modulus.0.ilog2() as u64 + 1;
         let key_num_bits = key_num_blocks * message_bits_count;
 
-        let seed_bytes = seed.into_bytes();
         let chunks = vec![key_num_bits; data.len()];
         let (seeded, rle_info) = create_random_from_seed_modulus_switched(
             seed_bytes.as_ref(),
+            version,
             in_lwe_size,
             polynomial_size,
             &chunks,
             message_bits_count,
             bits_per_block,
-        );
+        )?;
         let h_seeded_lwe_list: Vec<u64> = seeded
             .into_iter()
             .flat_map(|(seeded, _bits)| {

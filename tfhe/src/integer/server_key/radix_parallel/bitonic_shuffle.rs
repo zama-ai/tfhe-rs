@@ -233,9 +233,9 @@ impl ServerKey {
         C: Container<Element = c64> + Sync,
     {
         self.bitonic_shuffle_impl(data, key_size, |chunks| {
-            Ok(oprf_key
+            oprf_key
                 .key
-                .generate_oblivious_pseudo_random_bits_chunks(seed, chunks, &self.key))
+                .generate_oblivious_pseudo_random_bits_chunks(seed, chunks, &self.key)
         })
     }
 
