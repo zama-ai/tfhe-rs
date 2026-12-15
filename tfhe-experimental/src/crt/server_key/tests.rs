@@ -1,6 +1,7 @@
-use crate::crt::gen_keys_crt;
+use crate::crt::{CrtClientKey, CrtServerKey};
 use rand::Rng;
 use tfhe::shortint::ciphertext::NoiseLevel;
+use tfhe::shortint::keycache::KEY_CACHE;
 use tfhe::shortint::parameters::v1_6::V1_6_PARAM_MESSAGE_5_CARRY_1_KS_PBS_GAUSSIAN_2M128;
 use tfhe::shortint::parameters::*;
 
@@ -9,6 +10,23 @@ const NB_TESTS: usize = 30;
 
 const PARAM: ClassicPBSParameters = V1_6_PARAM_MESSAGE_5_CARRY_1_KS_PBS_GAUSSIAN_2M128;
 
+fn cached_crt_keys(params: ClassicPBSParameters, basis: Vec<u64>) -> (CrtClientKey, CrtServerKey) {
+    let keys = KEY_CACHE.get_from_param(params);
+    let cks = CrtClientKey::from((keys.client_key().clone(), basis));
+    let sks = CrtServerKey::from_raw_parts(keys.server_key().clone());
+    KEY_CACHE.clear_in_memory_cache_if_requested();
+    (cks, sks)
+}
+
+#[test]
+fn gen_keys_crt_generates_fresh_keys() {
+    let (first, _) =
+        crate::crt::gen_keys_crt(PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128, vec![2, 3]);
+    let (second, _) =
+        crate::crt::gen_keys_crt(PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128, vec![2, 3]);
+    assert!(first != second);
+}
+
 #[test]
 fn integer_unchecked_add_32_bits() {
     // Define CRT basis, and global modulus
@@ -16,7 +34,7 @@ fn integer_unchecked_add_32_bits() {
 
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
-    let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
+    let (cks, sks) = cached_crt_keys(PARAM, basis.to_vec());
     let mut rng = rand::thread_rng();
 
     for _ in 0..NB_TESTS {
@@ -44,7 +62,7 @@ fn integer_unchecked_neg_32_bits() {
 
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
-    let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
+    let (cks, sks) = cached_crt_keys(PARAM, basis.to_vec());
     let mut rng = rand::thread_rng();
 
     for _ in 0..NB_TESTS {
@@ -67,7 +85,7 @@ fn integer_unchecked_sub_32_bits() {
 
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
-    let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
+    let (cks, sks) = cached_crt_keys(PARAM, basis.to_vec());
     let mut rng = rand::thread_rng();
 
     for _ in 0..NB_TESTS {
@@ -95,7 +113,7 @@ fn integer_unchecked_scalar_add_32_bits() {
 
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
-    let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
+    let (cks, sks) = cached_crt_keys(PARAM, basis.to_vec());
     let mut rng = rand::thread_rng();
 
     for _ in 0..NB_TESTS {
@@ -122,7 +140,7 @@ fn integer_unchecked_scalar_sub_32_bits() {
 
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
-    let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
+    let (cks, sks) = cached_crt_keys(PARAM, basis.to_vec());
     let mut rng = rand::thread_rng();
 
     for _ in 0..NB_TESTS {
@@ -149,7 +167,7 @@ fn integer_unchecked_mul_parallelized_32_bits() {
 
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
-    let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
+    let (cks, sks) = cached_crt_keys(PARAM, basis.to_vec());
     let mut rng = rand::thread_rng();
 
     for _ in 0..NB_TESTS {
@@ -178,7 +196,7 @@ fn integer_unchecked_scalar_mul_parallelized_32_bits() {
 
     // Use u128 to avoid overflows as the modulus is slightly larger than 32 bits
     let modulus = basis.iter().copied().map(u128::from).product::<u128>();
-    let (cks, sks) = gen_keys_crt(PARAM, basis.to_vec());
+    let (cks, sks) = cached_crt_keys(PARAM, basis.to_vec());
     let mut rng = rand::thread_rng();
 
     for _ in 0..NB_TESTS {
@@ -207,7 +225,7 @@ fn integer_unchecked_scalar_mul_noise_check_uses_reduced_scalar() {
     // check on 32 itself would wrongly fall back to a PBS.
     let basis = [2u64, 3, 5];
     let modulus: u64 = basis.iter().product();
-    let (cks, sks) = gen_keys_crt(
+    let (cks, sks) = cached_crt_keys(
         PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128,
         basis.to_vec(),
     );

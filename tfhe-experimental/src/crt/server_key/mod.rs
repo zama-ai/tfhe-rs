@@ -10,7 +10,7 @@ mod scalar_mul;
 mod scalar_sub;
 mod sub;
 
-use tfhe::integer::ClientKey;
+use crate::crt::CrtClientKey;
 
 /// A structure containing the server public key for computations on
 /// [`CrtCiphertext`](crate::crt::CrtCiphertext).
@@ -28,21 +28,17 @@ impl CrtServerKey {
     /// # Example
     ///
     /// ```rust
-    /// use tfhe::integer::ClientKey;
     /// use tfhe::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128;
-    /// use tfhe_experimental::crt::CrtServerKey;
+    /// use tfhe_experimental::crt::{CrtClientKey, CrtServerKey};
     ///
     /// // Generate the client key:
-    /// let cks = ClientKey::new(PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128);
+    /// let cks = CrtClientKey::new(PARAM_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128, vec![2, 3]);
     ///
     /// // Generate the server key:
-    /// let sks = CrtServerKey::new(cks);
+    /// let sks = CrtServerKey::new(&cks);
     /// ```
-    pub fn new<C>(cks: C) -> Self
-    where
-        C: AsRef<ClientKey>,
-    {
-        let key = tfhe::shortint::ServerKey::new(cks.as_ref().as_ref());
+    pub fn new(cks: &CrtClientKey) -> Self {
+        let key = tfhe::shortint::ServerKey::new(cks.as_ref());
 
         Self { key }
     }
