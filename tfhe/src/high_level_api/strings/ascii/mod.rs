@@ -6,16 +6,12 @@ mod replace;
 mod strip;
 mod trim;
 
-use crate::high_level_api::errors::UninitializedServerKey;
-use crate::high_level_api::global_state;
-use crate::high_level_api::keys::InternalServerKey;
-use crate::high_level_api::re_randomization::ReRandomizationMetadata;
 use crate::integer::{BooleanBlock, RadixCiphertext};
 use crate::prelude::{FheDecrypt, FheTryEncrypt, FheTryTrivialEncrypt, Tagged};
 use crate::shortint::ciphertext::NotTrivialCiphertextError;
 use crate::strings::ciphertext::FheString;
 use crate::strings::ServerKeyRef;
-use crate::{ClientKey, FheBool, FheUint32, FheUint32Id, Tag};
+use crate::{ClientKey, FheBool, FheUint32, FheUint32Id, ReRandomizationMetadata, Tag};
 pub use no_pattern::{FheStringIsEmpty, FheStringLen};
 use serde::{Deserialize, Serialize};
 
@@ -327,10 +323,10 @@ impl<'a> FheTryEncrypt<EncryptableString<'a>, ClientKey> for FheAsciiString {
             return Err(crate::error!("Input is not an ASCII string"));
         }
 
-        let inner = crate::strings::ClientKey::new(&key.key.key).encrypt_ascii(str, padding);
+        let inner = crate::strings::ClientKey::new(key.as_ref()).encrypt_ascii(str, padding);
         Ok(Self {
             inner: inner.into(),
-            tag: key.tag.clone(),
+            tag: key.tag().clone(),
             re_randomization_metadata: ReRandomizationMetadata::default(),
         })
     }
@@ -362,21 +358,11 @@ impl<'a> FheTryTrivialEncrypt<EncryptableString<'a>> for FheAsciiString {
             return Err(crate::error!("Input is not an ASCII string"));
         }
 
-        global_state::try_with_internal_keys(|keys| match keys {
-            Some(InternalServerKey::Cpu(cpu_key)) => {
-                let inner = cpu_key.string_key().trivial_encrypt_ascii(str, padding);
-                Ok(Self::new(
-                    inner,
-                    cpu_key.tag.clone(),
-                    ReRandomizationMetadata::default(),
-                ))
-            }
-            #[cfg(feature = "gpu")]
-            Some(InternalServerKey::Cuda(_)) => Err(crate::error!("CUDA does not support string")),
-            #[cfg(feature = "hpu")]
-            Some(InternalServerKey::Hpu(_)) => Err(crate::error!("Hpu does not support string")),
-            None => Err(UninitializedServerKey.into()),
+        crate::try_with_cpu_server_key(|cpu_key| {
+            let inner = ServerKeyRef::new(cpu_key.as_ref()).trivial_encrypt_ascii(str, padding);
+            new_string(inner, cpu_key.tag())
         })
+        .map_err(|err| crate::error!("FheAsciiString::try_encrypt_trivial: {err}"))
     }
 }
 
@@ -398,6 +384,6 @@ impl FheTryTrivialEncrypt<&String> for FheAsciiString {
 
 impl FheDecrypt<String> for FheAsciiString {
     fn decrypt(&self, key: &ClientKey) -> String {
-        crate::strings::ClientKey::new(&key.key.key).decrypt_ascii(self.inner.on_cpu())
+        crate::strings::ClientKey::new(key.as_ref()).decrypt_ascii(self.inner.on_cpu())
     }
 }

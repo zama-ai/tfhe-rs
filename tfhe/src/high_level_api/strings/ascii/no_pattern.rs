@@ -4,7 +4,7 @@ use crate::high_level_api::strings::traits::FheStringRepeat;
 use crate::prelude::{FheTrivialEncrypt, Tagged};
 use crate::strings::ciphertext::UIntArg;
 use crate::strings::client_key::EncU16;
-use crate::{FheBool, FheUint16, ReRandomizationMetadata, Tag};
+use crate::{FheBool, FheUint16, FheUint16Id, ReRandomizationMetadata, Tag};
 
 pub enum FheStringLen {
     NoPadding(u16),
@@ -27,11 +27,14 @@ impl From<crate::strings::server_key::FheStringLen> for FheStringLen {
     fn from(value: crate::strings::server_key::FheStringLen) -> Self {
         match value {
             crate::strings::server_key::FheStringLen::NoPadding(v) => Self::NoPadding(v as u16),
-            crate::strings::server_key::FheStringLen::Padding(v) => Self::Padding(FheUint16::new(
-                v,
-                Tag::default(),
-                ReRandomizationMetadata::default(),
-            )),
+            crate::strings::server_key::FheStringLen::Padding(v) => {
+                Self::Padding(FheUint16::from_raw_parts(
+                    v,
+                    FheUint16Id,
+                    Tag::default(),
+                    ReRandomizationMetadata::default(),
+                ))
+            }
         }
     }
 }
@@ -58,7 +61,7 @@ impl From<crate::strings::server_key::FheStringIsEmpty> for FheStringIsEmpty {
         match value {
             crate::strings::server_key::FheStringIsEmpty::NoPadding(v) => Self::NoPadding(v),
             crate::strings::server_key::FheStringIsEmpty::Padding(bool_block) => {
-                Self::Padding(FheBool::new(
+                Self::Padding(FheBool::from_raw_parts(
                     bool_block,
                     Tag::default(),
                     ReRandomizationMetadata::default(),
