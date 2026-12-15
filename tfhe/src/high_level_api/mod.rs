@@ -30,7 +30,7 @@ pub use crate::high_level_api::integers::shuffle::{
     bitonic_shuffle, re_randomized_keys_bitonic_shuffle, BitonicShuffleKeySize,
 };
 pub use crate::integer::server_key::MatchValues;
-pub use crate::shortint::OprfSeed;
+pub use crate::shortint::{OprfSeed, OprfVersion, VersionedOprfSeed};
 use crate::{error, Error, Versionize};
 use backward_compatibility::compressed_ciphertext_list::SquashedNoiseCiphertextStateVersions;
 pub use config::{Config, ConfigBuilder};

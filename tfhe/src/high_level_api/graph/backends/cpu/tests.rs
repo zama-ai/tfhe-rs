@@ -14,6 +14,8 @@ use crate::graph::{
     KvKeyKind, OprfMode, ScalarValue, ValueKind,
 };
 use crate::prelude::*;
+use crate::shortint::oprf::test::all_oprf_versions;
+use crate::shortint::oprf::{OprfVersion, VersionedOprfSeed};
 use crate::{
     generate_keys, set_server_key, ClientKey, ConfigBuilder, FheBool, FheInt32, FheInt8, FheUint32,
     FheUint8, Seed, ServerKey,
@@ -1296,6 +1298,32 @@ fn oprf_fhebool_full() {
     oprf_fhebool_full_case(&ck, &mut be);
 }
 
+/// The circuit must use the version of a `VersionedOprfSeed` input, like the direct HL call.
+#[test]
+fn oprf_uses_seed_version() {
+    let (ck, sk) = setup();
+    set_server_key(sk.clone());
+    let mut be = CpuBackend::new(sk);
+
+    let mut b = ExecutionGraphBuilder::new();
+    let seed = b.input(ValueKind::Seed).unwrap();
+    let r = b.oprf(ValueKind::FheUint(32), seed).unwrap();
+    b.output(r).unwrap();
+    let graph = b.build().unwrap();
+
+    for version in all_oprf_versions() {
+        let seed = VersionedOprfSeed::new(Seed(7), version);
+
+        let mut inputs = CpuInputList::new();
+        inputs.push_seed(seed);
+        let outputs = be.execute(&graph, inputs).unwrap();
+        let from_circuit: u32 = outputs.get::<FheUint32>(0).decrypt(&ck);
+
+        let direct: u32 = FheUint32::generate_oblivious_pseudo_random(seed).decrypt(&ck);
+        assert_eq!(from_circuit, direct, "{version:?}");
+    }
+}
+
 /// Two independent executions with the same seed must yield the same decrypted
 /// value — that's the whole point of OPRF being deterministic.
 #[test]
@@ -2244,7 +2272,10 @@ fn runtime_value_conformance_params() {
         (RuntimeValue::from(true), ValueKind::Bool),
         (RuntimeValue::from(7u32), ValueKind::Uint(32)),
         (RuntimeValue::from(-7i32), ValueKind::Int(32)),
-        (RuntimeValue::Seed(vec![1, 2, 3]), ValueKind::Seed),
+        (
+            RuntimeValue::Seed(VersionedOprfSeed::new(vec![1, 2, 3], OprfVersion::LATEST)),
+            ValueKind::Seed,
+        ),
     ];
     for (value, kind) in &fresh {
         assert!(value.is_conformant(&from_key(*kind)), "{value:?}");
