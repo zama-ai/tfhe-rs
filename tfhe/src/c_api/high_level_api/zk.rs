@@ -184,6 +184,7 @@ pub unsafe extern "C" fn compact_pke_crs_from_config(
     out_result: *mut *mut CompactPkeCrs,
 ) -> c_int {
     crate::c_api::utils::catch_panic(|| {
+        crate::c_api::utils::check_ptr_is_non_null_and_aligned(out_result).unwrap();
         let config = get_ref_checked(config).unwrap();
 
         let crs = crate::core_crypto::entities::CompactPkeCrs::from_config(config.0, max_num_bits)

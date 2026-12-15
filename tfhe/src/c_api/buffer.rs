@@ -8,7 +8,7 @@
 //!
 //! A [`DynamicBufferView`] is also provided to indicate that the struct does not own the data and
 //! is merely used to share data in a read-only way.
-use super::utils::get_mut_checked;
+use super::utils::{check_ptr_is_non_null_and_aligned, get_mut_checked};
 use std::ffi::c_int;
 
 #[repr(C)]
@@ -20,11 +20,21 @@ pub struct DynamicBufferView {
 impl DynamicBufferView {
     /// Returns a view to the memory borrowed by the [`DynamicBufferView`].
     ///
+    /// A zero-length view may have a null pointer.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a nonempty view has a null pointer.
+    ///
     /// # Safety
     ///
-    /// This is safe to call as long as the pointer is valid and the length corresponds to the
-    /// length of the underlying buffer.
+    /// For nonempty views with a non-null pointer, the bytes must form a valid Rust slice
+    /// and remain readable and unmodified for the lifetime of the returned borrow.
     pub unsafe fn as_slice(&self) -> &[u8] {
+        if self.length == 0 {
+            return &[];
+        }
+        check_ptr_is_non_null_and_aligned(self.pointer).unwrap();
         std::slice::from_raw_parts(self.pointer, self.length)
     }
 }
@@ -140,6 +150,27 @@ pub unsafe extern "C" fn destroy_dynamic_buffer(dynamic_buffer: *mut DynamicBuff
 #[cfg(test)]
 mod test {
     use super::*;
+
+    #[test]
+    fn test_dynamic_buffer_view_as_slice() {
+        let bytes = [1, 2, 3];
+        let view = DynamicBufferView::from(bytes.as_slice());
+        assert_eq!(unsafe { view.as_slice() }, bytes);
+
+        let mut view = DynamicBufferView {
+            pointer: std::ptr::null(),
+            length: 0,
+        };
+        assert!(unsafe { view.as_slice() }.is_empty());
+
+        view.length = 1;
+        assert_eq!(
+            crate::c_api::utils::catch_panic(|| {
+                unsafe { view.as_slice() };
+            }),
+            1
+        );
+    }
 
     #[test]
     fn test_dynamic_buffer_vec_u8_custom_destructor() {
