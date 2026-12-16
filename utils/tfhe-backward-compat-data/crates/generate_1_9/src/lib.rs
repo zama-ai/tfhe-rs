@@ -3,6 +3,7 @@ use utils::*;
 
 use std::borrow::Cow;
 use std::fs::create_dir_all;
+use std::num::NonZeroU64;
 use std::path::Path;
 
 use tfhe::core_crypto::commons::generators::DeterministicSeeder;
@@ -13,14 +14,16 @@ use tfhe::transciphering::{OneTimePadPlainSecretMask, OneTimePadPlainState};
 use tfhe::xof_key_set::{CompressedXofKeySet, XofDerivationMode};
 use tfhe::zk::{CompactPkeCrs, ZkComputeLoad};
 use tfhe::{
-    ClientKey, CompactCiphertextList, CompactPublicKey, OneTimePadFheSecretMask,
-    ProvenCompactCiphertextList, Seed, ServerKey, StreamCiphertextList, Tag, set_server_key,
+    ClientKey, CompactCiphertextList, CompactPublicKey, CompressedServerKey, FheBool, FheInt32,
+    FheUint16, FheUint64, OneTimePadFheSecretMask, ProvenCompactCiphertextList, RangeForRandom,
+    Seed, ServerKey, StreamCiphertextList, Tag, set_server_key,
 };
 use tfhe_backward_compat_data::generate::*;
 use tfhe_backward_compat_data::*;
 
 const TRANSCIPHERING_TAG: &[u8] = &[0xC0, 0xFF, 0xEE, 0x00];
 const ONE_TIME_PAD: [u8; 8] = [0xDE, 0xAD, 0xBE, 0xEF, 0xCA, 0xFE, 0xBA, 0xBE];
+const OPRF_SERVER_KEY_FILENAME: &str = "oprf_compressed_server_key";
 
 const HL_COMPRESSED_SQUASHED_NOISE_ONE_TIME_PAD_FHE_SECRET_MASK_TEST:
     HlCompressedSquashedNoiseOneTimePadFheSecretMaskTest =
@@ -107,7 +110,8 @@ impl TfhersVersion for V1_9 {
         let dir = Self::data_dir(base_data_dir).join(HL_MODULE_NAME);
         create_dir_all(&dir).unwrap();
 
-        {
+        // Also used to generate the OPRF test, at the end so that it does not change the other data
+        let (oprf_client_key, oprf_server_key) = {
             let mut client_key = ClientKey::generate(INSECURE_TEST_META_PARAMS.convert());
             client_key.tag_mut().set_data(TRANSCIPHERING_TAG);
             set_server_key(ServerKey::new(&client_key));
@@ -149,7 +153,13 @@ impl TfhersVersion for V1_9 {
                 ))
                 .unwrap();
             store_versioned_test(&list, &dir, &HL_STREAM_CIPHERTEXT_LIST_TEST.test_filename());
-        }
+
+            // Generated last, so that the data above does not change
+            let compressed_server_key = CompressedServerKey::new(&client_key);
+            store_versioned_test(&compressed_server_key, &dir, OPRF_SERVER_KEY_FILENAME);
+
+            (client_key, compressed_server_key)
+        };
 
         // The XOF and seeded compact-list fixtures were generated in a separate run.
         Self::seed_prng(PRNG_SEED);
@@ -304,6 +314,14 @@ impl TfhersVersion for V1_9 {
             );
         }
 
+        let hl_oprf_test = HlOprfTest {
+            test_filename: Cow::Borrowed(OPRF_SERVER_KEY_FILENAME),
+            client_key_filename: HL_COMPRESSED_SQUASHED_NOISE_ONE_TIME_PAD_FHE_SECRET_MASK_TEST
+                .key_filename
+                .clone(),
+            cases: gen_hl_oprf_cases(&oprf_client_key, &oprf_server_key),
+        };
+
         vec![
             TestMetadata::HlCompressedXofKeySet(HL_COMPRESSED_XOF_KEY_SET_TEST),
             TestMetadata::HlSeededCompactCiphertextList(HL_SEEDED_COMPACT_LIST_TEST),
@@ -315,6 +333,53 @@ impl TfhersVersion for V1_9 {
             TestMetadata::HlCompressedOneTimePadFheSecretMask(
                 HL_COMPRESSED_ONE_TIME_PAD_FHE_SECRET_MASK_TEST,
             ),
+            TestMetadata::HlOprf(hl_oprf_test),
         ]
     }
+}
+
+/// Generates the [`HL_OPRF_CASES`] with the given keys.
+///
+/// The OPRF does not draw from the thread local engines, so this does not change the data
+/// generated after it.
+fn gen_hl_oprf_cases(client_key: &ClientKey, server_key: &CompressedServerKey) -> Vec<HlOprfCases> {
+    set_server_key(server_key.decompress());
+
+    hl_oprf_cases(|operation, seed| {
+        let seed = Seed(seed);
+        match *operation {
+            HlOprfOperation::FheUint64 => {
+                let value: u64 =
+                    FheUint64::generate_oblivious_pseudo_random(seed).decrypt(client_key);
+                value.into()
+            }
+            HlOprfOperation::FheInt32 => {
+                let value: i32 =
+                    FheInt32::generate_oblivious_pseudo_random(seed).decrypt(client_key);
+                value.into()
+            }
+            HlOprfOperation::FheUint16Bounded { random_bits_count } => {
+                let value: u16 =
+                    FheUint16::generate_oblivious_pseudo_random_bounded(seed, random_bits_count)
+                        .decrypt(client_key);
+                value.into()
+            }
+            HlOprfOperation::FheUint16CustomRange {
+                excluded_upper_bound,
+            } => {
+                let range = RangeForRandom::new_from_excluded_upper_bound(
+                    NonZeroU64::new(excluded_upper_bound).unwrap(),
+                );
+                let value: u16 =
+                    FheUint16::generate_oblivious_pseudo_random_custom_range(seed, &range, None)
+                        .decrypt(client_key);
+                value.into()
+            }
+            HlOprfOperation::FheBool => {
+                let value: bool =
+                    FheBool::generate_oblivious_pseudo_random(seed).decrypt(client_key);
+                value.into()
+            }
+        }
+    })
 }
