@@ -72,8 +72,7 @@ jobs:
     uses: ./.github/workflows/slab_setup.yml
     with:
       backend: terraform
-      profile: scaleway-small-gpu
-      fallback-runner: gpu_ubuntu-22.04
+      profile: nebius-single-h100
     permissions:
       contents: read
       id-token: write # Needed to join the Slab tailnet via OIDC
