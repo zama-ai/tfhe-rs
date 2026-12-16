@@ -4418,6 +4418,148 @@ pub(crate) fn cuda_backend_get_left_shift_size_on_gpu(
 }
 
 #[allow(clippy::too_many_arguments)]
+/// Shift by an encrypted amount with the TFHE-rs 1.6 overshift behavior: by the amount modulo
+/// next_power_of_two(bit width). `radix_shift` must have as many blocks as `radix_input`.
+///
+/// # Safety
+///
+/// - The data must not be moved or dropped while being used by the CUDA kernel.
+/// - This function assumes exclusive access to the passed data; violating this may lead to
+///   undefined behavior.
+pub(crate) unsafe fn cuda_backend_unchecked_legacy_shift_assign<T: UnsignedInteger>(
+    streams: &CudaStreams,
+    radix_input: &mut CudaRadixCiphertext,
+    radix_shift: &CudaRadixCiphertext,
+    keyswitch_key: &CudaVec<T>,
+    message_modulus: MessageModulus,
+    carry_modulus: CarryModulus,
+    bsk: &impl CudaBootstrapKey,
+    ksk_params: CudaLweKeyswitchKeyParamsFFI,
+    shift_type: ShiftRotateType,
+    is_signed: bool,
+) {
+    let bsk_params = bsk.params_ffi();
+    assert_eq!(
+        streams.gpu_indexes[0],
+        radix_input.d_blocks.0.d_vec.gpu_index(0),
+        "GPU error: first stream is on GPU {}, first input pointer is on GPU {}",
+        streams.gpu_indexes[0].get(),
+        radix_input.d_blocks.0.d_vec.gpu_index(0).get(),
+    );
+    assert_eq!(
+        streams.gpu_indexes[0],
+        radix_shift.d_blocks.0.d_vec.gpu_index(0),
+        "GPU error: first stream is on GPU {}, first shift pointer is on GPU {}",
+        streams.gpu_indexes[0].get(),
+        radix_shift.d_blocks.0.d_vec.gpu_index(0).get(),
+    );
+    assert_eq!(
+        streams.gpu_indexes[0],
+        bsk.gpu_index(0),
+        "GPU error: first stream is on GPU {}, first bsk pointer is on GPU {}",
+        streams.gpu_indexes[0].get(),
+        bsk.gpu_index(0).get(),
+    );
+    assert_eq!(
+        streams.gpu_indexes[0],
+        keyswitch_key.gpu_index(0),
+        "GPU error: first stream is on GPU {}, first ksk pointer is on GPU {}",
+        streams.gpu_indexes[0].get(),
+        keyswitch_key.gpu_index(0).get(),
+    );
+    let num_blocks = radix_input.d_blocks.lwe_ciphertext_count().0;
+    assert_eq!(
+        num_blocks,
+        radix_shift.d_blocks.lwe_ciphertext_count().0,
+        "The legacy shift needs an amount with as many blocks as the value"
+    );
+
+    let mut radix_lwe_left_degrees = radix_input.info.blocks.iter().map(|b| b.degree.0).collect();
+    let mut radix_lwe_left_noise_levels = radix_input
+        .info
+        .blocks
+        .iter()
+        .map(|b| b.noise_level.0)
+        .collect();
+    let mut cuda_ffi_radix_lwe_left = prepare_cuda_radix_ffi(
+        radix_input,
+        &mut radix_lwe_left_degrees,
+        &mut radix_lwe_left_noise_levels,
+    );
+
+    let mut radix_shift_degrees = radix_shift.info.blocks.iter().map(|b| b.degree.0).collect();
+    let mut radix_shift_noise_levels = radix_shift
+        .info
+        .blocks
+        .iter()
+        .map(|b| b.noise_level.0)
+        .collect();
+    let cuda_ffi_radix_shift = prepare_cuda_radix_ffi(
+        radix_shift,
+        &mut radix_shift_degrees,
+        &mut radix_shift_noise_levels,
+    );
+
+    let mut mem_ptr: *mut i8 = std::ptr::null_mut();
+    scratch_cuda_legacy_shift_64_inplace_async(
+        streams.ffi(),
+        std::ptr::addr_of_mut!(mem_ptr),
+        bsk_params,
+        ksk_params,
+        u32::try_from(num_blocks).unwrap(),
+        u32::try_from(message_modulus.0).unwrap(),
+        u32::try_from(carry_modulus.0).unwrap(),
+        shift_type as u32,
+        is_signed,
+        true,
+    );
+    cuda_legacy_shift_64_inplace_async(
+        streams.ffi(),
+        &raw mut cuda_ffi_radix_lwe_left,
+        &raw const cuda_ffi_radix_shift,
+        mem_ptr,
+        bsk.ptrs().as_ptr(),
+        keyswitch_key.ptr.as_ptr(),
+    );
+    cleanup_cuda_legacy_shift_64_inplace(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
+    update_noise_degree(radix_input, &cuda_ffi_radix_lwe_left);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn cuda_backend_get_legacy_shift_size_on_gpu(
+    streams: &CudaStreams,
+    message_modulus: MessageModulus,
+    carry_modulus: CarryModulus,
+    bsk: &impl CudaBootstrapKey,
+    ksk_params: CudaLweKeyswitchKeyParamsFFI,
+    num_blocks: u32,
+    shift_type: ShiftRotateType,
+    is_signed: bool,
+) -> u64 {
+    let bsk_params = bsk.params_ffi();
+
+    let mut mem_ptr: *mut i8 = std::ptr::null_mut();
+    let size_tracker = unsafe {
+        scratch_cuda_legacy_shift_64_inplace_async(
+            streams.ffi(),
+            std::ptr::addr_of_mut!(mem_ptr),
+            bsk_params,
+            ksk_params,
+            num_blocks,
+            u32::try_from(message_modulus.0).unwrap(),
+            u32::try_from(carry_modulus.0).unwrap(),
+            shift_type as u32,
+            is_signed,
+            false,
+        )
+    };
+    unsafe {
+        cleanup_cuda_legacy_shift_64_inplace(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
+    }
+    size_tracker
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn cuda_backend_get_rotate_right_size_on_gpu(
     streams: &CudaStreams,
     message_modulus: MessageModulus,

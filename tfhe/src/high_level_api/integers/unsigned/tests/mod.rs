@@ -3,8 +3,8 @@ use crate::high_level_api::traits::BitSlice;
 use crate::integer::{U256, U512};
 use crate::prelude::*;
 use crate::{
-    ClientKey, FheBool, FheIntegerType, FheUint16, FheUint160, FheUint256, FheUint32, FheUint4,
-    FheUint512, FheUint64, FheUint8, IntegerId, MatchValues,
+    ClientKey, FheBool, FheInt8, FheIntegerType, FheUint16, FheUint160, FheUint256, FheUint32,
+    FheUint4, FheUint512, FheUint64, FheUint8, IntegerId, MatchValues,
 };
 use rand::{thread_rng, Rng};
 use rand_distr::uniform::SampleUniform;
@@ -1242,4 +1242,55 @@ fn test_case_scalar_shift_rotate_big_int_amount_type(cks: &ClientKey) {
         rotate_right_u256(clear, amount, num_bits),
         "rotate right by 2²⁵⁵ + 3 should rotate by (2²⁵⁵ + 3) mod {num_bits}"
     );
+}
+
+fn test_case_legacy_shifts_alongside_saturating_shifts(cks: &ClientKey) {
+    let positive = FheUint8::encrypt(19u8, cks);
+    let negative = FheInt8::encrypt(-19i8, cks);
+    let amount = FheUint16::encrypt(9u16, cks);
+
+    let left: u8 = (&positive << &amount).decrypt(cks);
+    let right: i8 = (&negative >> 9u8).decrypt(cks);
+    assert_eq!((left, right), (0, -1));
+
+    let left: u8 = positive.legacy_left_shift(&amount).decrypt(cks);
+    let right: i8 = negative.legacy_right_shift(9u8).decrypt(cks);
+    assert_eq!((left, right), (38, -10));
+
+    let left: i8 = negative.legacy_left_shift(8u8).decrypt(cks);
+    let right: u8 = positive.legacy_right_shift(amount).decrypt(cks);
+    assert_eq!((left, right), (-19, 9));
+}
+
+fn test_case_legacy_shifts_wrap_at_the_bit_width(cks: &ClientKey) {
+    let positive = FheUint8::encrypt(19u8, cks);
+    let negative = FheInt8::encrypt(-19i8, cks);
+
+    for (amount, expected_left, expected_right) in [(7u8, 128u8, -1i8), (8, 19, -19), (9, 38, -10)]
+    {
+        let encrypted = FheUint8::encrypt(amount, cks);
+        let scalar_left: u8 = positive.legacy_left_shift(amount).decrypt(cks);
+        let encrypted_left: u8 = positive.legacy_left_shift(&encrypted).decrypt(cks);
+        let scalar_right: i8 = negative.legacy_right_shift(amount).decrypt(cks);
+        let encrypted_right: i8 = negative.legacy_right_shift(&encrypted).decrypt(cks);
+        assert_eq!(
+            (scalar_left, encrypted_left),
+            (expected_left, expected_left)
+        );
+        assert_eq!(
+            (scalar_right, encrypted_right),
+            (expected_right, expected_right)
+        );
+    }
+}
+
+fn test_case_legacy_scalar_shift_reduces_the_full_amount(cks: &ClientKey) {
+    let one = FheUint160::encrypt(U256::from(1u64), cks);
+    let amount = (U256::from(1u64) << 255u32) + U256::from(3u64);
+    let shifted: U256 = one.legacy_left_shift(amount).decrypt(cks);
+    assert_eq!(shifted, U256::from(1u64) << 131u32);
+}
+
+fn test_case_legacy_shift_rejects_non_2_2_parameters(cks: &ClientKey) {
+    let _ = FheUint8::encrypt(19u8, cks).legacy_left_shift(1u8);
 }

@@ -362,6 +362,16 @@ pub trait ShrSizeOnGpu<Rhs = Self> {
 }
 
 #[cfg(feature = "gpu")]
+pub trait LegacyLeftShiftSizeOnGpu<Rhs> {
+    fn get_legacy_left_shift_size_on_gpu(&self, amount: Rhs) -> u64;
+}
+
+#[cfg(feature = "gpu")]
+pub trait LegacyRightShiftSizeOnGpu<Rhs> {
+    fn get_legacy_right_shift_size_on_gpu(&self, amount: Rhs) -> u64;
+}
+
+#[cfg(feature = "gpu")]
 pub trait RotateLeftSizeOnGpu<Rhs = Self> {
     fn get_rotate_left_size_on_gpu(&self, other: Rhs) -> u64;
 }
