@@ -1209,13 +1209,13 @@ test_integer_long_run_gpu: install_cargo_nextest
 		--cargo-profile "$(CARGO_PROFILE)" --avx512-support "$(AVX512_SUPPORT)" \
 		--tfhe-package "tfhe" --backend "gpu"
 
-.PHONY: test_integer_multi_bit_long_run_gpu # Run the long run integer tests on the gpu backend running only multibit tests
-test_integer_multi_bit_long_run_gpu: install_cargo_nextest
+.PHONY: test_integer_experimental_long_run_gpu # Run the long run integer tests on the gpu backend with the GPU experimental features (multi-bit PBS + transciphering)
+test_integer_experimental_long_run_gpu: install_cargo_nextest
 	BIG_TESTS_INSTANCE="$(BIG_TESTS_INSTANCE)" \
 	LONG_TESTS=TRUE \
 		./scripts/integer-tests.sh \
 		--cargo-profile "$(CARGO_PROFILE)" --avx512-support "$(AVX512_SUPPORT)" \
-		--tfhe-package "tfhe" --backend "gpu" --multi-bit
+		--tfhe-package "tfhe" --backend "gpu" --experimental
 
 .PHONY: test_integer_short_run_gpu # Run the short long-run integer tests (classical params only) on the gpu backend
 test_integer_short_run_gpu: install_cargo_nextest
@@ -1287,28 +1287,28 @@ test_signed_integer_fake_multi_gpu: install_cargo_nextest
 		--signed-only --tfhe-package "tfhe"
 
 
-.PHONY: test_integer_multi_bit_gpu_ci # Run the tests for integer ci on gpu backend running only multibit tests
-test_integer_multi_bit_gpu_ci: install_cargo_nextest
+.PHONY: test_integer_experimental_gpu_ci # Run the tests for integer ci on gpu backend with the GPU experimental features (multi-bit PBS + transciphering)
+test_integer_experimental_gpu_ci: install_cargo_nextest
 	BIG_TESTS_INSTANCE="$(BIG_TESTS_INSTANCE)" \
 	FAST_TESTS="$(FAST_TESTS)" \
 		./scripts/integer-tests.sh \
-		--cargo-profile "$(CARGO_PROFILE)" --multi-bit --backend "gpu" \
+		--cargo-profile "$(CARGO_PROFILE)" --experimental --backend "gpu" \
 		--tfhe-package "tfhe"
 
-.PHONY: test_unsigned_integer_multi_bit_gpu_ci # Run the tests for unsigned integer ci on gpu backend running only multibit tests
-test_unsigned_integer_multi_bit_gpu_ci: install_cargo_nextest
+.PHONY: test_unsigned_integer_experimental_gpu_ci # Run the tests for unsigned integer ci on gpu backend with the GPU experimental features (multi-bit PBS + transciphering)
+test_unsigned_integer_experimental_gpu_ci: install_cargo_nextest
 	BIG_TESTS_INSTANCE="$(BIG_TESTS_INSTANCE)" \
 	FAST_TESTS="$(FAST_TESTS)" \
 		./scripts/integer-tests.sh \
-		--cargo-profile "$(CARGO_PROFILE)" --multi-bit --backend "gpu" \
+		--cargo-profile "$(CARGO_PROFILE)" --experimental --backend "gpu" \
 		--unsigned-only --tfhe-package "tfhe"
 
-.PHONY: test_signed_integer_multi_bit_gpu_ci # Run the tests for signed integer ci on gpu backend running only multibit tests
-test_signed_integer_multi_bit_gpu_ci: install_cargo_nextest
+.PHONY: test_signed_integer_experimental_gpu_ci # Run the tests for signed integer ci on gpu backend with the GPU experimental features (multi-bit PBS + transciphering)
+test_signed_integer_experimental_gpu_ci: install_cargo_nextest
 	BIG_TESTS_INSTANCE="$(BIG_TESTS_INSTANCE)" \
 	FAST_TESTS="$(FAST_TESTS)" \
 		./scripts/integer-tests.sh \
-		--cargo-profile "$(CARGO_PROFILE)" --multi-bit --backend "gpu" \
+		--cargo-profile "$(CARGO_PROFILE)" --experimental --backend "gpu" \
 		--signed-only --tfhe-package "tfhe"
 
 .PHONY: test_integer_hpu_ci # Run the tests for integer ci on hpu backend

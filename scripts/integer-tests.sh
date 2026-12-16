@@ -7,7 +7,7 @@ function usage() {
     echo
     echo "--help                    Print this message"
     echo "--rust-toolchain          The toolchain to run the tests with default: stable"
-    echo "--multi-bit               Run multi-bit tests only (gpu backend only), default off"
+    echo "--experimental            Run tests requiring the experimental GPU features (multi-bit PBS + transciphering), gpu backend only, default off"
     echo "--unsigned-only           Run only unsigned integer tests, by default both signed and unsigned tests are run"
     echo "--signed-only             Run only signed integer tests, by default both signed and unsigned tests are run"
     echo "--fast-tests              Run integer set but skip a subset of longer tests"
@@ -21,7 +21,7 @@ function usage() {
 }
 
 RUST_TOOLCHAIN=""
-multi_bit_argument=
+experimental_argument=
 sign_argument=
 fast_tests_argument=
 long_tests_argument=
@@ -47,8 +47,8 @@ do
             RUST_TOOLCHAIN="$1"
             ;;
 
-        "--multi-bit" )
-            multi_bit_argument=--multi-bit
+        "--experimental" )
+            experimental_argument=--experimental
             ;;
 
         "--unsigned-only" )
@@ -126,9 +126,11 @@ for tier in ${TIERS//,/ }; do
 done
 
 if [[ "${backend}" == "gpu" && -z "${gpu_feature}" ]]; then
-    if [[ -n "${multi_bit_argument}" ]]; then
-        # gpu-experimental-pbs implies gpu, and is required to compile multi-bit PBS code.
-        gpu_feature="gpu-experimental-pbs"
+    if [[ -n "${experimental_argument}" ]]; then
+        # Both experimental features imply gpu. gpu-experimental-pbs is required to compile
+        # multi-bit PBS code; gpu-experimental-transciphering is required to compile the
+        # AES, Prince, Trivium and Kreyvium primitives.
+        gpu_feature="gpu-experimental-pbs,gpu-experimental-transciphering"
     else
         gpu_feature="gpu"
     fi
@@ -177,7 +179,7 @@ if [[ -n "${DOCTEST_THREADS}" ]]; then
     doctest_threads="${DOCTEST_THREADS}"
 fi
 
-filter_expression=$(/usr/bin/python3 scripts/test_filtering.py --layer integer --backend "${backend}" ${fast_tests_argument:+$fast_tests_argument} ${long_tests_argument:+$long_tests_argument} ${all_but_noise_argument:+$all_but_noise_argument} ${no_big_params_argument_gpu:+$no_big_params_argument_gpu} ${multi_bit_argument:+$multi_bit_argument} ${sign_argument:+$sign_argument} "${tier_arguments[@]}")
+filter_expression=$(/usr/bin/python3 scripts/test_filtering.py --layer integer --backend "${backend}" ${fast_tests_argument:+$fast_tests_argument} ${long_tests_argument:+$long_tests_argument} ${all_but_noise_argument:+$all_but_noise_argument} ${no_big_params_argument_gpu:+$no_big_params_argument_gpu} ${experimental_argument:+--multi-bit} ${sign_argument:+$sign_argument} "${tier_arguments[@]}")
 
 if [[ "${FAST_TESTS}" == "TRUE" ]]; then
     echo "Running 'fast' test set"
@@ -218,7 +220,7 @@ cargo ${RUST_TOOLCHAIN:+"$RUST_TOOLCHAIN"} nextest run \
 
 # Doctests do not depend on the parameter tiers nor on the sign, they run with tier 0
 # in the job running the unsigned tests
-if [[ -z ${multi_bit_argument} && -z ${long_tests_argument} && "${sign_argument}" != --signed-only ]] && [[ -z "${TIERS}" || ",${TIERS}," == *",0,"* ]]; then
+if [[ -z ${experimental_argument} && -z ${long_tests_argument} && "${sign_argument}" != --signed-only ]] && [[ -z "${TIERS}" || ",${TIERS}," == *",0,"* ]]; then
     cargo ${RUST_TOOLCHAIN:+"$RUST_TOOLCHAIN"} test \
         --profile "${cargo_profile}" \
         --package "${tfhe_package}" \

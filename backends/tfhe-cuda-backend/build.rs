@@ -63,6 +63,12 @@ fn main() {
             cmake_config.define("TFHE_CUDA_EXPERIMENTAL_PBS", "OFF");
         }
 
+        if cfg!(feature = "experimental-transciphering") {
+            cmake_config.define("TFHE_CUDA_EXPERIMENTAL_TRANSCIPHERING", "ON");
+        } else {
+            cmake_config.define("TFHE_CUDA_EXPERIMENTAL_TRANSCIPHERING", "OFF");
+        }
+
         if cfg!(feature = "verification-trace") {
             cmake_config.define("VERIFICATION_TRACE", "ON");
         } else {
@@ -145,11 +151,11 @@ fn main() {
             "cuda/include/integer/kv_store/kv_store.h",
             "cuda/include/integer/integer.h",
             "cuda/include/integer/rerand.h",
-            "cuda/include/aes/aes.h",
-            "cuda/include/prince/prince.h",
-            "cuda/include/trivium/trivium.h",
-            "cuda/include/kreyvium/kreyvium.h",
-            "cuda/include/kreyvium/fast_kreyvium.h",
+            "cuda/src_experimental/include/aes/aes.h",
+            "cuda/src_experimental/include/prince/prince.h",
+            "cuda/src_experimental/include/trivium/trivium.h",
+            "cuda/src_experimental/include/kreyvium/kreyvium.h",
+            "cuda/src_experimental/include/kreyvium/fast_kreyvium.h",
             "cuda/include/zk/zk.h",
             "cuda/include/keyswitch/keyswitch.h",
             "cuda/include/keyswitch/ks_enums.h",

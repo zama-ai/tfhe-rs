@@ -143,12 +143,12 @@ jobs:
         run: |
           run_signed() {
             local rc=0
-            CUDA_VISIBLE_DEVICES=${GPU0} make test_signed_integer_multi_bit_gpu_ci || rc=$?
+            CUDA_VISIBLE_DEVICES=${GPU0} make test_signed_integer_experimental_gpu_ci || rc=$?
             echo "${rc}" > /tmp/signed.rc
           }
           run_unsigned() {
             local rc=0
-            CUDA_VISIBLE_DEVICES=${GPU1} make test_unsigned_integer_multi_bit_gpu_ci || rc=$?
+            CUDA_VISIBLE_DEVICES=${GPU1} make test_unsigned_integer_experimental_gpu_ci || rc=$?
             echo "${rc}" > /tmp/unsigned.rc
           }
           run_signed 2>&1 | sed -u 's/^/[signed]   /' &

@@ -1,4 +1,4 @@
-#include "../../include/trivium/trivium.h"
+#include "trivium/trivium.h"
 #include "trivium.cuh"
 
 void cuda_trivium_init_async(CudaStreamsFFI streams,

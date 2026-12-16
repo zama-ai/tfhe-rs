@@ -8,6 +8,25 @@ if(TFHE_CUDA_EXPERIMENTAL_PBS)
   list(APPEND HEADERS ${EXT_PBS_HEADERS})
 endif()
 
+if(TFHE_CUDA_EXPERIMENTAL_TRANSCIPHERING)
+  file(GLOB_RECURSE EXPERIMENTAL_TRANSCIPHERING_SOURCES
+       "../src_experimental/aes/*.cu"
+       "../src_experimental/prince/*.cu"
+       "../src_experimental/trivium/*.cu"
+       "../src_experimental/kreyvium/*.cu")
+  file(GLOB_RECURSE EXT_TRANSCIPHERING_HEADERS
+       "../src_experimental/aes/*.cuh"
+       "../src_experimental/prince/*.cuh"
+       "../src_experimental/trivium/*.cuh"
+       "../src_experimental/kreyvium/*.cuh"
+       "../src_experimental/include/aes/*.h"
+       "../src_experimental/include/prince/*.h"
+       "../src_experimental/include/trivium/*.h"
+       "../src_experimental/include/kreyvium/*.h")
+  list(APPEND SOURCES ${EXPERIMENTAL_TRANSCIPHERING_SOURCES})
+  list(APPEND HEADERS ${EXT_TRANSCIPHERING_HEADERS})
+endif()
+
 add_library(tfhe_cuda_backend STATIC ${SOURCES} ${HEADERS} ../include/integer/kv_store/kv_store.h
                                      ../include/integer/kv_store/kv_store_utilities.h)
 set_target_properties(tfhe_cuda_backend PROPERTIES CUDA_SEPARABLE_COMPILATION ON CUDA_RESOLVE_DEVICE_SYMBOLS ON)
@@ -16,4 +35,7 @@ target_include_directories(tfhe_cuda_backend PRIVATE .)
 if(TFHE_CUDA_EXPERIMENTAL_PBS)
   target_include_directories(tfhe_cuda_backend PRIVATE pbs ../src_experimental ../src_experimental/pbs
                                                        ../src_experimental/include)
+endif()
+if(TFHE_CUDA_EXPERIMENTAL_TRANSCIPHERING)
+  target_include_directories(tfhe_cuda_backend PRIVATE ../src_experimental ../src_experimental/include)
 endif()

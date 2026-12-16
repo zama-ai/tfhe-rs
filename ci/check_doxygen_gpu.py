@@ -6,12 +6,12 @@ Each new struct, member, and function must have a comment block with @brief and
 @param (or @tparam) covering every parameter.
 
 Scoped to:
-  backends/tfhe-cuda-backend/cuda/include/integer/   (*.h)
-  backends/tfhe-cuda-backend/cuda/src/integer/       (*.cuh, *.cu)
-  backends/tfhe-cuda-backend/cuda/include/prince/    (*.h)
-  backends/tfhe-cuda-backend/cuda/src/prince/        (*.cuh, *.cu)
-  backends/tfhe-cuda-backend/cuda/include/aes/       (*.h)
-  backends/tfhe-cuda-backend/cuda/src/aes/           (*.cuh, *.cu)
+  backends/tfhe-cuda-backend/cuda/include/integer/              (*.h)
+  backends/tfhe-cuda-backend/cuda/src/integer/                  (*.cuh, *.cu)
+  backends/tfhe-cuda-backend/cuda/src_experimental/include/prince/  (*.h)
+  backends/tfhe-cuda-backend/cuda/src_experimental/prince/      (*.cuh, *.cu)
+  backends/tfhe-cuda-backend/cuda/src_experimental/include/aes/     (*.h)
+  backends/tfhe-cuda-backend/cuda/src_experimental/aes/         (*.cuh, *.cu)
 """
 
 import os
@@ -26,10 +26,10 @@ from pathlib import Path
 SCOPED_DIRS = [
     "backends/tfhe-cuda-backend/cuda/include/integer",
     "backends/tfhe-cuda-backend/cuda/src/integer",
-    "backends/tfhe-cuda-backend/cuda/include/prince",
-    "backends/tfhe-cuda-backend/cuda/src/prince",
-    "backends/tfhe-cuda-backend/cuda/include/aes",
-    "backends/tfhe-cuda-backend/cuda/src/aes",
+    "backends/tfhe-cuda-backend/cuda/src_experimental/include/prince",
+    "backends/tfhe-cuda-backend/cuda/src_experimental/prince",
+    "backends/tfhe-cuda-backend/cuda/src_experimental/include/aes",
+    "backends/tfhe-cuda-backend/cuda/src_experimental/aes",
 ]
 EXTENSIONS = {".h", ".cuh", ".cu"}
 

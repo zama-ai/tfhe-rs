@@ -1,9 +1,9 @@
 #ifndef PRINCE_CUH
 #define PRINCE_CUH
 
-#include "../../include/prince/prince_utilities.h"
-#include "../integer/integer.cuh"
-#include "../integer/radix_ciphertext.cuh"
+#include "prince/prince_utilities.h"
+#include "integer/integer.cuh"
+#include "integer/radix_ciphertext.cuh"
 
 /* Homomorphic PRINCEv2 [BEK+20].
  *
