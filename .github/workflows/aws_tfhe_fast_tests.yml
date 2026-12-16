@@ -110,6 +110,8 @@ jobs:
               - tfhe/web_wasm_parallel_tests/**
               - '!tfhe/src/c_api/**'
             high_level_api:
+              - Makefile
+              - .github/workflows/aws_tfhe_fast_tests.yml
               - tfhe/src/**
               - '!tfhe/src/c_api/**'
               - '!tfhe/src/c_api/**'
@@ -269,6 +271,10 @@ jobs:
         if: needs.should-run.outputs.high_level_api_test == 'true'
         run: |
           make test_high_level_api
+
+      - name: Run high-level API legacy overshift tests
+        if: needs.should-run.outputs.high_level_api_test == 'true'
+        run: make test_high_level_api_legacy_overshift
 
       - name: Run safe serialization tests
         run: |

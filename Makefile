@@ -1514,6 +1514,14 @@ test_high_level_api: test_graph_api
 		--features=shortint,integer,internal-keycache,zk-pok,strings,experimental -p tfhe \
 		-- high_level_api:: --skip test_noise_check
 
+.PHONY: test_high_level_api_legacy_overshift
+test_high_level_api_legacy_overshift:
+	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
+		--features=legacy-overshift,internal-keycache -p tfhe --lib -- \
+		high_level_api::integers::unsigned::tests::cpu::legacy_overshift_ \
+		high_level_api::integers::unsigned::tests::cpu::test_scalar_shift_rotate_ \
+		high_level_api::integers::signed::tests::cpu::test_scalar_shift_rotate_
+
 test_high_level_api_gpu_fast: install_cargo_nextest # Run all the GPU tests for high_level_api except test_uniformity for oprf which is too long
 	RUSTFLAGS="$(RUSTFLAGS)" cargo nextest run --cargo-profile $(CARGO_PROFILE) \
 		--test-threads=4 --features=integer,internal-keycache,gpu,zk-pok,experimental -p tfhe \
