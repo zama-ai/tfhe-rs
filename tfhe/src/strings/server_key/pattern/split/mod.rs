@@ -229,7 +229,7 @@ impl<T: Borrow<IntegerServerKey> + Sync> ServerKey<T> {
             FheStringLen::NoPadding(val) => sk.create_trivial_radix(val as u32, 16),
         };
 
-        sk.scalar_add_assign_parallelized(&mut max_counter, 1);
+        sk.scalar_add_assign_parallelized(&mut max_counter, 1u8);
 
         SplitInternal {
             split_type,
@@ -466,7 +466,7 @@ impl<T: Borrow<IntegerServerKey> + Sync> FheStringIterator<T> for SplitNInternal
                 // Note that when `enc_n` is zero `n_minus_one` wraps to a very large number and so
                 // `exceeded` will be false. Nonetheless the initial value of `not_exceeded`
                 // was set to false in the n is zero case, so we return None
-                let n_minus_one = sk_integer.scalar_sub_parallelized(enc_n.cipher(), 1);
+                let n_minus_one = sk_integer.scalar_sub_parallelized(enc_n.cipher(), 1u8);
                 let exceeded = sk_integer.scalar_le_parallelized(&n_minus_one, self.counter);
 
                 rayon::join(

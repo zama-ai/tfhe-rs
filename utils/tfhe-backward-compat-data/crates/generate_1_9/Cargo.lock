@@ -1382,6 +1382,7 @@ dependencies = [
  "bytemuck",
  "dyn-stack",
  "itertools 0.15.0",
+ "num-bigint 0.5.1",
  "paste",
  "pulp",
  "rand_core",

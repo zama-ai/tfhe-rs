@@ -161,7 +161,8 @@ impl CudaServerKey {
             let mut tmp = CudaUnsignedRadixCiphertext {
                 ciphertext: ct.into_inner(),
             };
-            let mut overflowed = self.unsigned_overflowing_scalar_add_assign(&mut tmp, 1, streams);
+            let mut overflowed =
+                self.unsigned_overflowing_scalar_add_assign(&mut tmp, 1u8, streams);
             self.unchecked_boolean_bitnot_assign(&mut overflowed, streams);
             let result = T::from(tmp.into_inner());
             (result, overflowed)
