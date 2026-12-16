@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../include/aes/aes_utilities.h"
+#include "aes/aes_utilities.h"
 #include "aes.cuh"
 
 /// @brief Allocates the AES-256 key schedule state and returns its GPU size.

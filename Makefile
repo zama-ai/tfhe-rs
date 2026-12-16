@@ -448,9 +448,9 @@ clippy_gpu: install_rs_check_toolchain
 		--features=shortint,integer,internal-keycache,gpu,gpu-zk,pbs-stats,zk-pok \
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
-	@printf '\n\nRunning clippy_gpu with production and experimental features (gpu + gpu-experimental-pbs)\n\n\n'
+	@printf '\n\nRunning clippy_gpu with production and experimental features (gpu + gpu-experimental-pbs + gpu-experimental-transciphering)\n\n\n'
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
-		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,pbs-stats,zk-pok \
+		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,gpu-experimental-transciphering,pbs-stats,zk-pok \
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
 
@@ -461,9 +461,9 @@ check_gpu: install_rs_check_toolchain
 		--features=shortint,integer,internal-keycache,gpu,gpu-zk,pbs-stats \
 		--all-targets \
 		-p tfhe
-	@printf '\n\nRunning check_gpu with production and experimental features (gpu + gpu-experimental-pbs)\n\n\n'
+	@printf '\n\nRunning check_gpu with production and experimental features (gpu + gpu-experimental-pbs + gpu-experimental-transciphering)\n\n\n'
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" check \
-		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,pbs-stats \
+		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,gpu-experimental-transciphering,pbs-stats \
 		--all-targets \
 		-p tfhe
 
@@ -481,9 +481,9 @@ clippy_gpu_hpu: install_rs_check_toolchain
 		--features=shortint,integer,internal-keycache,gpu,gpu-zk,hpu,pbs-stats,zk-pok \
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
-	@printf '\n\nRunning clippy_gpu_hpu with production and experimental features (gpu + hpu + gpu-experimental-pbs)\n\n\n'
+	@printf '\n\nRunning clippy_gpu_hpu with production and experimental features (gpu + hpu + gpu-experimental-pbs + gpu-experimental-transciphering)\n\n\n'
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
-		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,hpu,pbs-stats,zk-pok \
+		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,gpu-experimental-transciphering,hpu,pbs-stats,zk-pok \
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
 
@@ -617,10 +617,10 @@ clippy_rustdoc_gpu: install_rs_check_toolchain
 		cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" test --doc \
 		--features=shortint,integer,zk-pok,pbs-stats,strings,experimental,experimental-graph,gpu,gpu-zk \
 		-p tfhe -- --nocapture && \
-	printf '\n\nRunning clippy_rustdoc_gpu with production and experimental features (gpu + gpu-experimental-pbs)\n\n\n' && \
+	printf '\n\nRunning clippy_rustdoc_gpu with production and experimental features (gpu + gpu-experimental-pbs + gpu-experimental-transciphering)\n\n\n' && \
 	CARGO_TERM_QUIET=true CLIPPYFLAGS="-D warnings" RUSTDOCFLAGS="--no-run --test-builder ./scripts/clippy_driver.sh -Z unstable-options" \
 		cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" test --doc \
-		--features=shortint,integer,zk-pok,pbs-stats,strings,experimental,experimental-graph,gpu,gpu-zk,gpu-experimental-pbs \
+		--features=shortint,integer,zk-pok,pbs-stats,strings,experimental,experimental-graph,gpu,gpu-zk,gpu-experimental-pbs,gpu-experimental-transciphering \
 		-p tfhe -- --nocapture
 
 .PHONY: clippy_c_api # Run clippy lints enabling the shortint and the C API
@@ -1200,9 +1200,9 @@ test_integer_hl_test_gpu_check_warnings:
 		echo "FAILING BECAUSE CUDA COMPILATION WARNINGS WERE DETECTED: " && \
 		echo "$${WARNINGS}" && exit 1; \
 	fi
-	@printf '\n\nRunning test_integer_hl_test_gpu_check_warnings with production and experimental features (gpu-debug + gpu-experimental-pbs)\n\n\n'
+	@printf '\n\nRunning test_integer_hl_test_gpu_check_warnings with production and experimental features (gpu-debug + gpu-experimental-pbs + gpu-experimental-transciphering)\n\n\n'
 	RUSTFLAGS="$(RUSTFLAGS)" cargo build \
-		--features=integer,internal-keycache,gpu-debug,zk-pok,gpu-experimental-pbs -vv -p tfhe &> /tmp/gpu_compile_output
+		--features=integer,internal-keycache,gpu-debug,zk-pok,gpu-experimental-pbs,gpu-experimental-transciphering -vv -p tfhe &> /tmp/gpu_compile_output
 	WARNINGS=$$(cat /tmp/gpu_compile_output | grep ": warning #" | grep "\[tfhe-cuda-backend" | grep -v "inline qualifier" || true) && \
 	if [[ "$${WARNINGS}" != "" ]]; then \
 		echo "FAILING BECAUSE CUDA COMPILATION WARNINGS WERE DETECTED: " && \
@@ -1218,13 +1218,13 @@ test_integer_long_run_gpu: install_cargo_nextest
 		--cargo-profile "$(CARGO_PROFILE)" --avx512-support "$(AVX512_SUPPORT)" \
 		--tfhe-package "tfhe" --backend "gpu"
 
-.PHONY: test_integer_multi_bit_long_run_gpu # Run the long run integer tests on the gpu backend running only multibit tests
-test_integer_multi_bit_long_run_gpu: install_cargo_nextest
+.PHONY: test_integer_experimental_long_run_gpu # Run the long run integer tests on the gpu backend with the GPU experimental features (multi-bit PBS + transciphering)
+test_integer_experimental_long_run_gpu: install_cargo_nextest
 	BIG_TESTS_INSTANCE="$(BIG_TESTS_INSTANCE)" \
 	LONG_TESTS=TRUE \
 		./scripts/integer-tests.sh \
 		--cargo-profile "$(CARGO_PROFILE)" --avx512-support "$(AVX512_SUPPORT)" \
-		--tfhe-package "tfhe" --backend "gpu" --multi-bit
+		--tfhe-package "tfhe" --backend "gpu" --experimental
 
 .PHONY: test_integer_short_run_gpu # Run the short long-run integer tests (classical params only) on the gpu backend
 test_integer_short_run_gpu: install_cargo_nextest
@@ -1296,28 +1296,28 @@ test_signed_integer_fake_multi_gpu: install_cargo_nextest
 		--signed-only --tfhe-package "tfhe"
 
 
-.PHONY: test_integer_multi_bit_gpu_ci # Run the tests for integer ci on gpu backend running only multibit tests
-test_integer_multi_bit_gpu_ci: install_cargo_nextest
+.PHONY: test_integer_experimental_gpu_ci # Run the tests for integer ci on gpu backend with the GPU experimental features (multi-bit PBS + transciphering)
+test_integer_experimental_gpu_ci: install_cargo_nextest
 	BIG_TESTS_INSTANCE="$(BIG_TESTS_INSTANCE)" \
 	FAST_TESTS="$(FAST_TESTS)" \
 		./scripts/integer-tests.sh \
-		--cargo-profile "$(CARGO_PROFILE)" --multi-bit --backend "gpu" \
+		--cargo-profile "$(CARGO_PROFILE)" --experimental --backend "gpu" \
 		--tfhe-package "tfhe"
 
-.PHONY: test_unsigned_integer_multi_bit_gpu_ci # Run the tests for unsigned integer ci on gpu backend running only multibit tests
-test_unsigned_integer_multi_bit_gpu_ci: install_cargo_nextest
+.PHONY: test_unsigned_integer_experimental_gpu_ci # Run the tests for unsigned integer ci on gpu backend with the GPU experimental features (multi-bit PBS + transciphering)
+test_unsigned_integer_experimental_gpu_ci: install_cargo_nextest
 	BIG_TESTS_INSTANCE="$(BIG_TESTS_INSTANCE)" \
 	FAST_TESTS="$(FAST_TESTS)" \
 		./scripts/integer-tests.sh \
-		--cargo-profile "$(CARGO_PROFILE)" --multi-bit --backend "gpu" \
+		--cargo-profile "$(CARGO_PROFILE)" --experimental --backend "gpu" \
 		--unsigned-only --tfhe-package "tfhe"
 
-.PHONY: test_signed_integer_multi_bit_gpu_ci # Run the tests for signed integer ci on gpu backend running only multibit tests
-test_signed_integer_multi_bit_gpu_ci: install_cargo_nextest
+.PHONY: test_signed_integer_experimental_gpu_ci # Run the tests for signed integer ci on gpu backend with the GPU experimental features (multi-bit PBS + transciphering)
+test_signed_integer_experimental_gpu_ci: install_cargo_nextest
 	BIG_TESTS_INSTANCE="$(BIG_TESTS_INSTANCE)" \
 	FAST_TESTS="$(FAST_TESTS)" \
 		./scripts/integer-tests.sh \
-		--cargo-profile "$(CARGO_PROFILE)" --multi-bit --backend "gpu" \
+		--cargo-profile "$(CARGO_PROFILE)" --experimental --backend "gpu" \
 		--signed-only --tfhe-package "tfhe"
 
 .PHONY: test_integer_hpu_ci # Run the tests for integer ci on hpu backend
@@ -2012,9 +2012,9 @@ check_compile_tests_benches_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --no-run \
 		--features=experimental,shortint,integer,internal-keycache,gpu,zk-pok \
 		-p tfhe
-	@printf '\n\nRunning check_compile_tests_benches_gpu with production and experimental features (gpu + gpu-experimental-pbs)\n\n\n'
+	@printf '\n\nRunning check_compile_tests_benches_gpu with production and experimental features (gpu + gpu-experimental-pbs + gpu-experimental-transciphering)\n\n\n'
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --no-run \
-		--features=experimental,shortint,integer,internal-keycache,gpu,zk-pok,gpu-experimental-pbs \
+		--features=experimental,shortint,integer,internal-keycache,gpu,zk-pok,gpu-experimental-pbs,gpu-experimental-transciphering \
 		-p tfhe
 	@printf '\n\nBuilding the CUDA backend tests and benchmarks with production-only features\n\n\n'
 	mkdir -p "$(TFHECUDA_BUILD)" && \

@@ -1,6 +1,6 @@
 #ifndef TRIVIUM_UTILITIES_H
 #define TRIVIUM_UTILITIES_H
-#include "../integer/integer_utilities.h"
+#include "integer/integer_utilities.h"
 
 constexpr uint32_t TRIVIUM_BATCH_SIZE = 64;
 constexpr uint32_t TRIVIUM_NUM_AND_GATES = 3;

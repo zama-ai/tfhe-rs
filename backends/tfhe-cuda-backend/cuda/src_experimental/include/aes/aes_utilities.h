@@ -1,6 +1,6 @@
 #ifndef AES_UTILITIES
 #define AES_UTILITIES
-#include "../integer/integer_utilities.h"
+#include "integer/integer_utilities.h"
 
 // AES state dimensions
 

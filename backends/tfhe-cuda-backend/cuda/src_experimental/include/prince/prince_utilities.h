@@ -1,7 +1,7 @@
 #ifndef PRINCE_UTILITIES_H
 #define PRINCE_UTILITIES_H
 
-#include "../integer/integer_utilities.h"
+#include "integer/integer_utilities.h"
 #include <array>
 #include <cstdint>
 #include <cstring>

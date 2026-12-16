@@ -1,7 +1,7 @@
 #ifndef KREYVIUM_COMMON_CUH
 #define KREYVIUM_COMMON_CUH
 
-#include "../integer/radix_ciphertext.cuh"
+#include "integer/radix_ciphertext.cuh"
 
 // Creates a view (slice) of specific bits in a register.
 // Used to access specific taps like a[65], k[127], etc.
