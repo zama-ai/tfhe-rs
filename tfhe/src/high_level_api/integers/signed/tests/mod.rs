@@ -715,20 +715,25 @@ fn test_case_scalar_shift_rotate_large_amount(cks: &ClientKey) {
     // Overshifts, while its low 64 bits read as a shift by 3
     let amount = (1u128 << 64) + 3;
 
+    let (expected_left, expected_right) = if cfg!(feature = "legacy-overshift") {
+        // (2^64 + 3) mod 160 = 99. Bit 159 shifts out on the left.
+        (I256::from(5i64) << 99u32, clear >> 99u32)
+    } else {
+        (I256::ZERO, I256::from(-1i64))
+    };
     let shifted_left: I256 = (&a << amount).decrypt(cks);
-    assert_eq!(shifted_left, I256::ZERO);
+    assert_eq!(shifted_left, expected_left);
     let mut b = a.clone();
     b <<= amount;
     let shifted_left: I256 = b.decrypt(cks);
-    assert_eq!(shifted_left, I256::ZERO);
+    assert_eq!(shifted_left, expected_left);
 
-    // An arithmetic overshift saturates to the sign
     let shifted_right: I256 = (&a >> amount).decrypt(cks);
-    assert_eq!(shifted_right, I256::from(-1i64));
+    assert_eq!(shifted_right, expected_right);
     let mut b = a.clone();
     b >>= amount;
     let shifted_right: I256 = b.decrypt(cks);
-    assert_eq!(shifted_right, I256::from(-1i64));
+    assert_eq!(shifted_right, expected_right);
 
     // Its low 64 bits give a rotation by 0
     let amount = 1u128 << 64;
@@ -796,19 +801,17 @@ fn test_case_scalar_shift_rotate_big_int_amount_type(cks: &ClientKey) {
     // Uses the top limb, while the low limb alone reads as a shift by 3
     let amount = (U256::ONE << 255u32) + U256::from(3u64);
 
+    let (expected_left, expected_right) = if cfg!(feature = "legacy-overshift") {
+        // (2^255 + 3) mod 160 = 131. Bit 159 shifts out on the left.
+        (I256::from(5i64) << 131u32, clear >> 131u32)
+    } else {
+        (I256::ZERO, I256::from(-1i64))
+    };
     let shifted_left: I256 = (&a << amount).decrypt(cks);
-    assert_eq!(
-        shifted_left,
-        I256::ZERO,
-        "left shift by 2²⁵⁵ + 3 should clear the value"
-    );
+    assert_eq!(shifted_left, expected_left);
 
     let shifted_right: I256 = (&a >> amount).decrypt(cks);
-    assert_eq!(
-        shifted_right,
-        I256::from(-1i64),
-        "right shift by 2²⁵⁵ + 3 of a negative value should give -1"
-    );
+    assert_eq!(shifted_right, expected_right);
 
     let rotated_left: I256 = (&a).rotate_left(amount).decrypt(cks);
     assert_eq!(

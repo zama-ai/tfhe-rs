@@ -152,6 +152,18 @@ impl ServerKey {
         self.key.pbs_key()
     }
 
+    #[cfg(not(feature = "legacy-overshift"))]
+    pub(in crate::high_level_api) fn shift_key(&self) -> &crate::integer::ServerKey {
+        self.pbs_key()
+    }
+
+    #[cfg(feature = "legacy-overshift")]
+    pub(in crate::high_level_api) fn shift_key(
+        &self,
+    ) -> crate::integer::server_key::LegacyShift<'_> {
+        self.pbs_key().legacy_shift()
+    }
+
     /// Returns the transciphering key, which the ciphers draw their key material from.
     ///
     /// Unlike [`Self::oprf_key`] this does not fall back to another key: transciphering key

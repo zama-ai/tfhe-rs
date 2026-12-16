@@ -1076,7 +1076,7 @@ macro_rules! define_scalar_rotate_shifts {
                     global_state::with_internal_keys(|key| match key {
                         InternalServerKey::Cpu(cpu_key) => {
                             let inner_result = cpu_key
-                                .pbs_key()
+                                .shift_key()
                                 .scalar_left_shift_parallelized(&*lhs.ciphertext.on_cpu(), rhs);
                             RadixCiphertext::Cpu(inner_result)
                         },
@@ -1134,7 +1134,7 @@ macro_rules! define_scalar_rotate_shifts {
                     global_state::with_internal_keys(|key| match key {
                         InternalServerKey::Cpu(cpu_key) => {
                             let inner_result = cpu_key
-                                .pbs_key()
+                                .shift_key()
                                 .scalar_right_shift_parallelized(&*lhs.ciphertext.on_cpu(), rhs);
                             RadixCiphertext::Cpu(inner_result)
                         },
@@ -1306,7 +1306,7 @@ macro_rules! define_scalar_rotate_shifts {
                     global_state::with_internal_keys(|key| match key {
                         InternalServerKey::Cpu(cpu_key) => {
                             cpu_key
-                                .pbs_key()
+                                .shift_key()
                                 .scalar_left_shift_assign_parallelized(lhs.ciphertext.as_cpu_mut(), rhs);
                         },
                         #[cfg(feature = "gpu")]
@@ -1338,7 +1338,7 @@ macro_rules! define_scalar_rotate_shifts {
                     global_state::with_internal_keys(|key| match key {
                         InternalServerKey::Cpu(cpu_key) => {
                             cpu_key
-                                .pbs_key()
+                                .shift_key()
                                 .scalar_right_shift_assign_parallelized(lhs.ciphertext.as_cpu_mut(), rhs);
                         },
                         #[cfg(feature = "gpu")]

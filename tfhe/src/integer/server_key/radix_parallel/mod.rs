@@ -8,6 +8,8 @@ pub(crate) mod cmux;
 mod comparison;
 mod count_consecutive_bits;
 mod div_mod;
+#[cfg(any(test, feature = "legacy-overshift"))]
+pub(super) mod legacy_shift;
 mod modulus_switch_compression;
 mod mul;
 mod neg;

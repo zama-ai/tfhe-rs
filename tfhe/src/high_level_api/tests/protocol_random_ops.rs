@@ -1208,6 +1208,15 @@ fn clear_int_binary(
 ) -> Result<ClearResult, String> {
     use ClearResult::{Bool, Int};
     let zero_divisor = || "zero divisor, the executor only accepts nonzero scalars".to_string();
+    #[cfg(feature = "legacy-overshift")]
+    let b = if matches!(op, OpKind::Shl | OpKind::Shr) {
+        // The protocol exposes shifts only on power-of-two widths, so scalar and encrypted
+        // amounts wrap identically.
+        debug_assert!(ty.bits().is_power_of_two());
+        b & ClearInt::from(ty.bits() - 1)
+    } else {
+        b
+    };
     Ok(match op {
         OpKind::Add => Int(ty, (a + b).masked(ty)),
         OpKind::Sub => Int(ty, (a - b).masked(ty)),
@@ -3966,14 +3975,21 @@ mod harness_tests {
         );
         assert_eq!(int_result(OpKind::Shl, enc.clone()), u128::from(200u8 << 3));
         assert_eq!(int_result(OpKind::Shr, enc.clone()), u128::from(200u8 >> 3));
-        // Overshift yields zero, unlike a rotation of the same amount.
         assert_eq!(
             int_result(OpKind::Shl, vec![Operand::Ct(0), Operand::Scalar(8)]),
-            0
+            if cfg!(feature = "legacy-overshift") {
+                200
+            } else {
+                0
+            }
         );
         assert_eq!(
             int_result(OpKind::Shr, vec![Operand::Ct(0), Operand::Scalar(255)]),
-            0
+            if cfg!(feature = "legacy-overshift") {
+                1
+            } else {
+                0
+            }
         );
         assert_eq!(
             int_result(OpKind::Rotl, enc.clone()),

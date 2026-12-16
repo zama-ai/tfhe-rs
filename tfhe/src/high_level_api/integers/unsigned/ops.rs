@@ -1517,7 +1517,7 @@ generic_integer_impl_shift_rotate!(
                 match key {
                     InternalServerKey::Cpu(cpu_key) => {
                         let ciphertext = cpu_key
-                            .pbs_key()
+                            .shift_key()
                             .left_shift_parallelized(&*lhs.ciphertext.on_cpu(), &rhs.ciphertext.on_cpu());
                         FheUint::new(ciphertext, cpu_key.tag.clone(), ReRandomizationMetadata::default())
                     }
@@ -1576,7 +1576,7 @@ generic_integer_impl_shift_rotate!(
                 match key {
                     InternalServerKey::Cpu(cpu_key) => {
                         let ciphertext = cpu_key
-                            .pbs_key()
+                            .shift_key()
                             .right_shift_parallelized(&*lhs.ciphertext.on_cpu(), &rhs.ciphertext.on_cpu());
                         FheUint::new(ciphertext, cpu_key.tag.clone(), ReRandomizationMetadata::default())
                     }
@@ -2208,7 +2208,7 @@ where
     fn shl_assign(&mut self, rhs: &FheUint<Id2>) {
         global_state::with_internal_keys(|key| match key {
             InternalServerKey::Cpu(cpu_key) => {
-                cpu_key.pbs_key().left_shift_assign_parallelized(
+                cpu_key.shift_key().left_shift_assign_parallelized(
                     self.ciphertext.as_cpu_mut(),
                     &rhs.ciphertext.on_cpu(),
                 );
@@ -2282,7 +2282,7 @@ where
     fn shr_assign(&mut self, rhs: &FheUint<Id2>) {
         global_state::with_internal_keys(|key| match key {
             InternalServerKey::Cpu(cpu_key) => {
-                cpu_key.pbs_key().right_shift_assign_parallelized(
+                cpu_key.shift_key().right_shift_assign_parallelized(
                     self.ciphertext.as_cpu_mut(),
                     &rhs.ciphertext.on_cpu(),
                 );

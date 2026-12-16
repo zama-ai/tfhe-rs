@@ -5,6 +5,8 @@
 pub(crate) mod radix;
 pub(crate) mod radix_parallel;
 pub use radix_parallel::kv_store::{CompressedKVStore, KVStore};
+#[cfg(feature = "legacy-overshift")]
+pub(crate) use radix_parallel::legacy_shift::LegacyShift;
 
 use super::backward_compatibility::server_key::{CompressedServerKeyVersions, ServerKeyVersions};
 use crate::conformance::ParameterSetConformant;

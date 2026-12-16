@@ -710,3 +710,27 @@ fn test_scalar_shift_rotate_big_int_amount_type() {
     let client_key = setup_default_cpu();
     super::test_case_scalar_shift_rotate_big_int_amount_type(&client_key);
 }
+
+#[test]
+fn legacy_overshift_feature_selection() {
+    let cks = setup_cpu(Some(PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128));
+    let mut positive = FheUint8::encrypt(19u8, &cks);
+    let mut negative = FheInt8::encrypt(-19i8, &cks);
+    positive <<= 8u8;
+    negative >>= FheUint8::encrypt(9u8, &cks);
+    let left: u8 = positive.decrypt(&cks);
+    let right: i8 = negative.decrypt(&cks);
+    if cfg!(feature = "legacy-overshift") {
+        assert_eq!((left, right), (19, -10));
+    } else {
+        assert_eq!((left, right), (0, -1));
+    }
+}
+
+#[cfg(feature = "legacy-overshift")]
+#[test]
+#[should_panic(expected = "legacy-overshift requires 2 message bits and 2 carry bits")]
+fn legacy_overshift_rejects_non_2_2_parameters() {
+    let cks = setup_cpu(Some(TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128));
+    let _ = FheUint8::encrypt(19u8, &cks) << 1u8;
+}

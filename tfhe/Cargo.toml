@@ -113,6 +113,8 @@ tfhe-hpu-backend = { version = "0.8.0", path = "../backends/tfhe-hpu-backend", o
 default = ["avx512"]
 shortint = ["dep:sha3", "dep:shake", "dep:blake3"]
 integer = ["shortint", "dep:strum", "dep:num-bigint"]
+# Restore historical CPU high-level integer shift semantics with message/carry moduli 4/4.
+legacy-overshift = ["integer"]
 strings = ["integer"]
 internal-keycache = ["dep:fs2", "dep:sha3"]
 gpu = ["dep:tfhe-cuda-backend", "shortint"]
