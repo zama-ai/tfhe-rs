@@ -10,8 +10,10 @@ Checks performed:
      - Setup/teardown only: scratch_cuda_*_async + cleanup_cuda_*
      - Standalone sync: cuda_* (no _async) called without scratch/cleanup
      Any cuda_*_async call requires matching scratch_*_async and cleanup_*.
-  4. Non-async cuda_ functions in bindings.rs must call
-     cuda_synchronize_stream in their C++ implementation.
+  4. Non-async cuda_ functions in bindings.rs that take a stream must call
+     cuda_synchronize_stream in their C++ implementation. Functions that
+     take no stream (e.g. capability queries) enqueue no GPU work and are
+     not checked.
   5. Rust functions calling _async bindings must either have _async in
      their own name, call .synchronize(), or call a cleanup_ binding.
   6. Rust functions calling cleanup_ bindings must NOT have _async in
@@ -267,13 +269,19 @@ def explain_rust_scan_count_mismatch(
 
 
 def parse_bindings(path):
-    """Extract all function names declared in bindings.rs."""
+    """Extract all function names declared in bindings.rs.
+
+    Also returns the names of the functions that take no stream argument.
+    """
     with open(path) as f:
         content = f.read()
 
     all_fns = set()
-    for m in re.finditer(r"\bpub fn (\w+)\(", content):
+    streamless = set()
+    for m in re.finditer(r"\bpub fn (\w+)\(([^)]*)\)", content):
         all_fns.add(m.group(1))
+        if "stream" not in m.group(2):
+            streamless.add(m.group(1))
 
     scratch = {n for n in all_fns if n.startswith("scratch_cuda_")}
     cleanup = {n for n in all_fns if n.startswith("cleanup_cuda_")}
@@ -285,7 +293,7 @@ def parse_bindings(path):
         and not n.startswith("cleanup_cuda_")
     }
 
-    return all_fns, scratch, cuda, cleanup
+    return all_fns, scratch, cuda, cleanup, streamless
 
 
 def check_1_no_async_cleanup(cleanup_set):
@@ -597,15 +605,19 @@ def has_synchronize_call(body):
     return False
 
 
-def check_4_sync_in_non_async_cpp(cuda_set):
+def check_4_sync_in_non_async_cpp(cuda_set, streamless_set):
     """Check 4: Non-async cuda functions must call cuda_synchronize_stream.
 
     For each cuda_ function in bindings.rs that does NOT have the _async
-    suffix, verify that its C++ implementation calls cuda_synchronize_stream
-    or .synchronize().
+    suffix and takes a stream, verify that its C++ implementation calls
+    cuda_synchronize_stream or .synchronize(). A function that takes no
+    stream enqueues no GPU work, so there is nothing to synchronize.
     """
     violations = []
-    non_async = {c for c in cuda_set if not c.endswith("_async")}
+    non_async = {
+        c for c in cuda_set
+        if not c.endswith("_async") and c not in streamless_set
+    }
 
     if not non_async:
         return violations, 0
@@ -755,7 +767,9 @@ def main():
         return 1
 
     print(f"Parsing {BINDINGS_RS}...")
-    all_bindings, scratch_set, cuda_set, cleanup_set = parse_bindings(BINDINGS_RS)
+    all_bindings, scratch_set, cuda_set, cleanup_set, streamless_set = (
+        parse_bindings(BINDINGS_RS)
+    )
     print(
         f"  {len(scratch_set)} scratch, {len(cuda_set)} cuda, "
         f"{len(cleanup_set)} cleanup, {len(all_bindings)} total"
@@ -831,7 +845,7 @@ def main():
 
     # Check 4
     print("\nCheck 4: Non-async cuda functions call synchronize in C++...")
-    v, n_checked = check_4_sync_in_non_async_cpp(cuda_set)
+    v, n_checked = check_4_sync_in_non_async_cpp(cuda_set, streamless_set)
     all_violations.extend(v)
     print(f"  Scanned {n_checked} non-async cuda functions")
     print(f"  {'PASS' if not v else f'{len(v)} violation(s)'}")

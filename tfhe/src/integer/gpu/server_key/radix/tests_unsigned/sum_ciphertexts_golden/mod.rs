@@ -21,7 +21,7 @@ use crate::shortint::parameters::{PBSParameters, PARAM_MESSAGE_2_CARRY_2_KS_PBS_
 use sum_ciphertexts_golden_data::sum_ciphertexts_golden_v1::{
     CLASSICAL_EXPECTED, GOLDEN_SEED, INPUT_MESSAGES,
 };
-use tfhe_cuda_backend::bindings::cuda_pbs_golden_is_supported_async;
+use tfhe_cuda_backend::bindings::cuda_pbs_golden_is_supported;
 
 // ============================================================================
 // Bit-wise regression ("golden values") test for the GPU `sum_ciphertexts`.
@@ -66,9 +66,9 @@ use tfhe_cuda_backend::bindings::cuda_pbs_golden_is_supported_async;
 // `sum_ciphertexts` is the 64-bit PBS, and each test runs only where its data
 // is validated, skipping on older hardware:
 //   * classical : compute capability 8.x (Ampere) or newer, the same policy as `core_crypto`'s
-//     `pbs_golden` (`cuda_pbs_golden_is_supported_async`);
+//     `pbs_golden` (`cuda_pbs_golden_is_supported`);
 //   * multi-bit : compute capability 9.x (Hopper) or newer only
-//     (`cuda_multi_bit_pbs_golden_is_supported_async`).
+//     (`cuda_multi_bit_pbs_golden_is_supported`).
 // The generator writes both data sets, so it requires Hopper or newer.
 // A GPU that CUDA cannot query is not a skip: it fails the test (see
 // `assert_gpu_0_is_usable`), so a broken runner never reports a silent pass.
@@ -100,7 +100,7 @@ fn assert_gpu_0_is_usable() {
 fn classical_golden_is_supported() -> bool {
     assert_gpu_0_is_usable();
     // Safe: a pure runtime device-capability query with no aliasing concerns.
-    unsafe { cuda_pbs_golden_is_supported_async(0) }
+    unsafe { cuda_pbs_golden_is_supported(0) }
 }
 
 /// Builds the two generators every random value of a golden run is drawn from,
@@ -311,7 +311,7 @@ mod multi_bit {
     use crate::shortint::parameters::PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
     use rand::Rng;
     use std::fmt::Write;
-    use tfhe_cuda_backend::bindings::cuda_multi_bit_pbs_golden_is_supported_async;
+    use tfhe_cuda_backend::bindings::cuda_multi_bit_pbs_golden_is_supported;
 
     /// Number of ciphertexts in the vector given to `sum_ciphertexts`.
     const NUM_INPUTS: usize = 16;
@@ -322,7 +322,7 @@ mod multi_bit {
     fn multi_bit_golden_is_supported() -> bool {
         assert_gpu_0_is_usable();
         // Safe: a pure runtime device-capability query with no aliasing concerns.
-        unsafe { cuda_multi_bit_pbs_golden_is_supported_async(0) }
+        unsafe { cuda_multi_bit_pbs_golden_is_supported(0) }
     }
 
     #[test]

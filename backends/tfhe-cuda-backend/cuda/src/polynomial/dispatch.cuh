@@ -39,7 +39,7 @@ template <uint32_t N> struct AmortizedDegreePolicy128 {
 // Polynomial sizes the 64-bit PBS (classic and multi-bit) is instantiated
 // for: 1024-8192, the sizes parameter sets use with a PBS. TFHE_CUDA_FUZZING
 // adds 32-256 for the small synthetic params used by the GPU fuzz harness.
-// Exposed through the C ABI by cuda_pbs_64_supports_polynomial_size_async.
+// Exposed through the C ABI by cuda_pbs_64_supports_polynomial_size.
 constexpr bool pbs_64_supports_polynomial_size(uint32_t polynomial_size) {
 #ifdef TFHE_CUDA_FUZZING
   if (polynomial_size >= 32 && polynomial_size <= 256)

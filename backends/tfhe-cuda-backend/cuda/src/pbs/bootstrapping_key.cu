@@ -258,7 +258,7 @@ void cuda_backward_fft16x16x4_async(void *stream, uint32_t gpu_index,
       static_cast<const double2 *>(input), static_cast<double2 *>(output));
 }
 
-bool cuda_pbs128_golden_is_supported_async(uint32_t gpu_index) {
+bool cuda_pbs128_golden_is_supported(uint32_t gpu_index) {
   cudaDeviceProp prop{};
   check_cuda_error(cudaGetDeviceProperties(&prop, gpu_index));
   // sm_90 (Hopper) or newer: the only architecture the 128-bit PBS golden
@@ -266,7 +266,7 @@ bool cuda_pbs128_golden_is_supported_async(uint32_t gpu_index) {
   return prop.major >= 9;
 }
 
-bool cuda_pbs_golden_is_supported_async(uint32_t gpu_index) {
+bool cuda_pbs_golden_is_supported(uint32_t gpu_index) {
   cudaDeviceProp prop{};
   check_cuda_error(cudaGetDeviceProperties(&prop, gpu_index));
   // sm_80 (Ampere) or newer: the committed golden data is reproduced bit for
@@ -274,7 +274,7 @@ bool cuda_pbs_golden_is_supported_async(uint32_t gpu_index) {
   return prop.major >= 8;
 }
 
-bool cuda_fft16x16x4_is_supported_async(uint32_t gpu_index) {
+bool cuda_fft16x16x4_is_supported(uint32_t gpu_index) {
   cudaDeviceProp prop{};
   check_cuda_error(cudaGetDeviceProperties(&prop, gpu_index));
   // sm_80 (Ampere) or newer: the transforms run there and reproduce the H100
@@ -284,7 +284,7 @@ bool cuda_fft16x16x4_is_supported_async(uint32_t gpu_index) {
   return prop.major >= 8;
 }
 
-bool cuda_pbs_64_supports_polynomial_size_async(uint32_t polynomial_size) {
+bool cuda_pbs_64_supports_polynomial_size(uint32_t polynomial_size) {
   return pbs_64_supports_polynomial_size(polynomial_size);
 }
 
