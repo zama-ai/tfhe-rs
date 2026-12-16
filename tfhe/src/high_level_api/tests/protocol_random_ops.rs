@@ -55,6 +55,7 @@
 //! against the clear one, so the first node that diverges is named even when later nodes consume
 //! its corrupted result.
 
+use super::legacy_overshift_applies;
 use super::protocol_workflow_common::{
     generate_protocol_keys, install_seeded_engine, node_re_randomization_context, num_transactions,
     random_bytes, re_randomize_operand, requested_transactions, run_duration, run_seed,
@@ -1208,8 +1209,7 @@ fn clear_int_binary(
 ) -> Result<ClearResult, String> {
     use ClearResult::{Bool, Int};
     let zero_divisor = || "zero divisor, the executor only accepts nonzero scalars".to_string();
-    #[cfg(feature = "legacy-overshift")]
-    let b = if matches!(op, OpKind::Shl | OpKind::Shr) {
+    let b = if matches!(op, OpKind::Shl | OpKind::Shr) && legacy_overshift_applies() {
         // The protocol exposes shifts only on power-of-two widths, so scalar and encrypted
         // amounts wrap identically.
         debug_assert!(ty.bits().is_power_of_two());
@@ -3977,19 +3977,11 @@ mod harness_tests {
         assert_eq!(int_result(OpKind::Shr, enc.clone()), u128::from(200u8 >> 3));
         assert_eq!(
             int_result(OpKind::Shl, vec![Operand::Ct(0), Operand::Scalar(8)]),
-            if cfg!(feature = "legacy-overshift") {
-                200
-            } else {
-                0
-            }
+            if legacy_overshift_applies() { 200 } else { 0 }
         );
         assert_eq!(
             int_result(OpKind::Shr, vec![Operand::Ct(0), Operand::Scalar(255)]),
-            if cfg!(feature = "legacy-overshift") {
-                1
-            } else {
-                0
-            }
+            if legacy_overshift_applies() { 1 } else { 0 }
         );
         assert_eq!(
             int_result(OpKind::Rotl, enc.clone()),

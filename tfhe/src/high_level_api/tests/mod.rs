@@ -39,6 +39,14 @@ pub(crate) fn setup_default_cpu() -> ClientKey {
     setup_cpu(Option::<ClassicPBSParameters>::None)
 }
 
+/// Whether shifts follow the `legacy-overshift` semantics. Only the CPU backend implements them,
+/// so they apply unless the server key of another backend is set on this thread.
+pub(in crate::high_level_api) fn legacy_overshift_applies() -> bool {
+    cfg!(feature = "legacy-overshift")
+        && super::global_state::device_of_internal_keys()
+            .is_none_or(|device| device == crate::Device::Cpu)
+}
+
 #[test]
 fn test_server_key_decompression() -> Result<(), Box<dyn std::error::Error>> {
     use crate::set_server_key;

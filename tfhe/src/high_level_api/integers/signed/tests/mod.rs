@@ -1,5 +1,6 @@
 use crate::core_crypto::prelude::SignedInteger;
 use crate::high_level_api::integers::unsigned::tests::{rotate_left_u256, rotate_right_u256};
+use crate::high_level_api::tests::legacy_overshift_applies;
 use crate::integer::{I256, U256};
 use crate::prelude::*;
 use crate::{
@@ -715,7 +716,7 @@ fn test_case_scalar_shift_rotate_large_amount(cks: &ClientKey) {
     // Overshifts, while its low 64 bits read as a shift by 3
     let amount = (1u128 << 64) + 3;
 
-    let (expected_left, expected_right) = if cfg!(feature = "legacy-overshift") {
+    let (expected_left, expected_right) = if legacy_overshift_applies() {
         // (2^64 + 3) mod 160 = 99. Bit 159 shifts out on the left.
         (I256::from(5i64) << 99u32, clear >> 99u32)
     } else {
@@ -801,7 +802,7 @@ fn test_case_scalar_shift_rotate_big_int_amount_type(cks: &ClientKey) {
     // Uses the top limb, while the low limb alone reads as a shift by 3
     let amount = (U256::ONE << 255u32) + U256::from(3u64);
 
-    let (expected_left, expected_right) = if cfg!(feature = "legacy-overshift") {
+    let (expected_left, expected_right) = if legacy_overshift_applies() {
         // (2^255 + 3) mod 160 = 131. Bit 159 shifts out on the left.
         (I256::from(5i64) << 131u32, clear >> 131u32)
     } else {
