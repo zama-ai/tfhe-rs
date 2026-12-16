@@ -710,3 +710,63 @@ fn test_scalar_shift_rotate_big_int_amount_type() {
     let client_key = setup_default_cpu();
     super::test_case_scalar_shift_rotate_big_int_amount_type(&client_key);
 }
+
+#[test]
+fn legacy_shifts_alongside_saturating_shifts() {
+    let cks = setup_cpu(Some(PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128));
+    let positive = FheUint8::encrypt(19u8, &cks);
+    let negative = FheInt8::encrypt(-19i8, &cks);
+    let amount = FheUint16::encrypt(9u16, &cks);
+
+    let left: u8 = (&positive << &amount).decrypt(&cks);
+    let right: i8 = (&negative >> 9u8).decrypt(&cks);
+    assert_eq!((left, right), (0, -1));
+
+    let left: u8 = positive.legacy_left_shift(&amount).decrypt(&cks);
+    let right: i8 = negative.legacy_right_shift(9u8).decrypt(&cks);
+    assert_eq!((left, right), (38, -10));
+
+    let left: i8 = negative.legacy_left_shift(8u8).decrypt(&cks);
+    let right: u8 = positive.legacy_right_shift(amount).decrypt(&cks);
+    assert_eq!((left, right), (-19, 9));
+}
+
+#[test]
+fn legacy_shifts_wrap_at_the_bit_width() {
+    let cks = setup_cpu(Some(PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128));
+    let positive = FheUint8::encrypt(19u8, &cks);
+    let negative = FheInt8::encrypt(-19i8, &cks);
+
+    for (amount, expected_left, expected_right) in [(7u8, 128u8, -1i8), (8, 19, -19), (9, 38, -10)]
+    {
+        let encrypted = FheUint8::encrypt(amount, &cks);
+        let scalar_left: u8 = positive.legacy_left_shift(amount).decrypt(&cks);
+        let encrypted_left: u8 = positive.legacy_left_shift(&encrypted).decrypt(&cks);
+        let scalar_right: i8 = negative.legacy_right_shift(amount).decrypt(&cks);
+        let encrypted_right: i8 = negative.legacy_right_shift(&encrypted).decrypt(&cks);
+        assert_eq!(
+            (scalar_left, encrypted_left),
+            (expected_left, expected_left)
+        );
+        assert_eq!(
+            (scalar_right, encrypted_right),
+            (expected_right, expected_right)
+        );
+    }
+}
+
+#[test]
+fn legacy_scalar_shift_reduces_the_full_amount() {
+    let cks = setup_cpu(Some(PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128));
+    let one = crate::FheUint160::encrypt(U256::from(1u64), &cks);
+    let amount = (U256::from(1u64) << 255u32) + U256::from(3u64);
+    let shifted: U256 = one.legacy_left_shift(amount).decrypt(&cks);
+    assert_eq!(shifted, U256::from(1u64) << 131u32);
+}
+
+#[test]
+#[should_panic(expected = "legacy shift requires 2 message bits and 2 carry bits")]
+fn legacy_shift_rejects_non_2_2_parameters() {
+    let cks = setup_cpu(Some(TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128));
+    let _ = FheUint8::encrypt(19u8, &cks).legacy_left_shift(1u8);
+}

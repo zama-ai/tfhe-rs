@@ -276,3 +276,28 @@ where
         }
     }
 }
+
+#[test]
+fn legacy_overshift_amount_reduction() {
+    use crate::integer::IntegerRadixCiphertext;
+
+    let (cks, sks) = KEY_CACHE.get_from_params(PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128);
+    let legacy = sks.legacy_shift();
+    // Six bits: scalar amounts wrap at six, encrypted amounts wrap at eight.
+    let positive = cks.encrypt_radix(19u64, 3);
+    let negative = cks.encrypt_signed_radix(-19i64, 3);
+    for amount in [1u64, 5, 6, 8, 9, 65] {
+        let encrypted = cks.encrypt_radix(amount, 4);
+        let left = legacy.left_shift_parallelized(&positive, &encrypted);
+        let right = legacy.right_shift_parallelized(&negative, &encrypted);
+        assert!(left.is_clean() && right.is_clean());
+        assert_eq!(cks.decrypt_radix::<u64>(&left), (19 << (amount % 8)) & 63);
+        assert_eq!(cks.decrypt_signed_radix::<i64>(&right), -19 >> (amount % 8));
+
+        let wide = (1u128 << 64) + u128::from(amount);
+        let left = legacy.scalar_left_shift_parallelized(&positive, wide);
+        let right = legacy.scalar_right_shift_parallelized(&negative, wide);
+        assert_eq!(cks.decrypt_radix::<u64>(&left), (19 << (wide % 6)) & 63);
+        assert_eq!(cks.decrypt_signed_radix::<i64>(&right), -19 >> (wide % 6));
+    }
+}

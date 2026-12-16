@@ -8,6 +8,7 @@ pub(crate) mod cmux;
 mod comparison;
 mod count_consecutive_bits;
 mod div_mod;
+mod legacy_shift;
 mod modulus_switch_compression;
 mod mul;
 mod neg;

@@ -9,9 +9,9 @@
 pub use crate::high_level_api::traits::{
     BitSlice, CiphertextList, DivRem, FheDecrypt, FheEncrypt, FheEq, FheKeyswitch, FheMax, FheMin,
     FheOrd, FheSliceDotProduct, FheTrivialEncrypt, FheTryEncrypt, FheTryTrivialEncrypt, FheWait,
-    Flip, FusedMulScalarDiv, FusedScalarMulScalarDiv, IfThenElse, IfThenZero, OverflowingAdd,
-    OverflowingMul, OverflowingNeg, OverflowingSub, ReRandomize, RotateLeft, RotateLeftAssign,
-    RotateRight, RotateRightAssign, ScalarIfThenElse, SquashNoise, Tagged,
+    Flip, FusedMulScalarDiv, FusedScalarMulScalarDiv, IfThenElse, IfThenZero, LegacyShift,
+    OverflowingAdd, OverflowingMul, OverflowingNeg, OverflowingSub, ReRandomize, RotateLeft,
+    RotateLeftAssign, RotateRight, RotateRightAssign, ScalarIfThenElse, SquashNoise, Tagged,
 };
 #[cfg(feature = "hpu")]
 pub use crate::high_level_api::traits::{FheHpu, HpuHandle};

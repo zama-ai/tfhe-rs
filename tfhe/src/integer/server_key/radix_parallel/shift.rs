@@ -236,7 +236,7 @@ impl ServerKey {
                 max_num_bits_that_tell_shift as usize,
             );
         } else if message_bits_per_block.is_power_of_two() {
-            *ct = self.barrel_shift_bits_pow2_block_modulus(
+            *ct = self.barrel_shift_bits_pow2_block_modulus::<_, false>(
                 ct,
                 amount,
                 operation,
@@ -489,7 +489,7 @@ impl ServerKey {
     /// This only works for parameters where blocks encrypts a number of bits
     /// of message that is a power of 2, and have more than 1 bit (e.g. 2 bit, 4 bits, but not 1, 3
     /// bits)
-    pub(super) fn barrel_shift_bits_pow2_block_modulus<T>(
+    pub(super) fn barrel_shift_bits_pow2_block_modulus<T, const LEGACY_OVERSHIFT: bool>(
         &self,
         ct: &T,
         amount: &RadixCiphertext,
@@ -565,6 +565,10 @@ impl ServerKey {
                     &lut,
                 )])
             };
+
+            if LEGACY_OVERSHIFT {
+                return do_shift();
+            }
 
             return match operation {
                 BarrelShifterOperation::RightShift if T::IS_SIGNED => {
@@ -903,6 +907,24 @@ impl ServerKey {
             )
         };
 
+        let shift_and_clean = || {
+            let mut dirty_output = call_barrel_shifter_impl();
+
+            // Reset noise
+            dirty_output
+                .blocks_mut()
+                .par_iter_mut()
+                .filter(|block| block.noise_level() > NoiseLevel::NOMINAL)
+                .for_each(|block| self.key.message_extract_assign(block));
+
+            dirty_output
+        };
+
+        // The barrel shifter already uses only the low ceil(log2(width)) amount bits.
+        if LEGACY_OVERSHIFT {
+            return shift_and_clean();
+        }
+
         let num_blocks = ct.blocks().len();
         match operation {
             BarrelShifterOperation::RightShift if T::IS_SIGNED => {
@@ -938,16 +960,7 @@ impl ServerKey {
                 dirty_shift
             }
             BarrelShifterOperation::RightRotate | BarrelShifterOperation::LeftRotate => {
-                let mut dirty_output = call_barrel_shifter_impl();
-
-                // Reset noise
-                dirty_output
-                    .blocks_mut()
-                    .par_iter_mut()
-                    .filter(|block| block.noise_level() > NoiseLevel::NOMINAL)
-                    .for_each(|block| self.key.message_extract_assign(block));
-
-                dirty_output
+                shift_and_clean()
             }
         }
     }
