@@ -78,10 +78,19 @@ void reference_add_and_propagate(OpInfo const &op, Values const &in,
     out[1].assign(1, carry_into_top != carry ? 1u : 0u);
 }
 
+/// cmux (if_then_else), op args {num_blocks}; inputs {true, false, cond};
+/// outputs {out}. The condition counts as true when it equals 1, the predicate
+/// of scratch_cuda_cmux_64_async. Branches are clean, so no reduction needed.
+void reference_cmux(OpInfo const &, Values const &in, Values &out) {
+  bool cond = in.at(2).at(0) == 1;
+  out.assign(1, cond ? in.at(0) : in.at(1));
+}
+
 /// Writes the expected outputs of the op on `in` into `out`.
 using Reference = void (*)(OpInfo const &, Values const &, Values &);
-const std::map<std::string, Reference> kReferences = {
+const std::map<std::string, Reference> REPLAY_REFERENCES = {
     {"add_and_propagate_single_carry", reference_add_and_propagate},
+    {"cmux", reference_cmux},
 };
 
 // ---------------------------------------------------------------------------
@@ -188,8 +197,8 @@ int replay(const char *path, uint64_t iterations, uint64_t seed, bool show_all,
   if (scalar_dir && !write_scalar(interpreter, path, scalar_dir))
     return 2;
 
-  auto ref = kReferences.find(op.label);
-  Reference reference = ref == kReferences.end() ? nullptr : ref->second;
+  auto ref = REPLAY_REFERENCES.find(op.label);
+  Reference reference = ref == REPLAY_REFERENCES.end() ? nullptr : ref->second;
   std::vector<uint64_t> max_values;
   for (auto const &m : op.input_claims)
     max_values.push_back(m.degree);

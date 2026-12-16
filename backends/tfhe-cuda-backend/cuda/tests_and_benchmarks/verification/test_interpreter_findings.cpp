@@ -21,16 +21,16 @@ namespace {
 
 // 2_2 parameters: a block lives in Z_32 (p = 16, plus the padding bit) and a
 // PBS input may have a noise level of at most 5.
-constexpr uint64_t kMessageModulus = 4;
-constexpr uint64_t kCarryModulus = 4;
-const plain::Space kSpace{kMessageModulus, kCarryModulus};
+constexpr uint64_t TEST_MESSAGE_MODULUS = 4;
+constexpr uint64_t TEST_CARRY_MODULUS = 4;
+const plain::Space TEST_SPACE{TEST_MESSAGE_MODULUS, TEST_CARRY_MODULUS};
 // Small accumulators: 2 coefficients per LUT box.
-constexpr uint32_t kPolynomialSize = 32;
+constexpr uint32_t TEST_POLYNOMIAL_SIZE = 32;
 // Made-up device addresses; only their distinctness matters.
-constexpr uint64_t kBlockBytes = 0x100;
+constexpr uint64_t TEST_BLOCK_BYTES = 0x100;
 
 using Function = std::function<uint64_t(uint64_t)>;
-const Function kMessage = [](uint64_t v) { return v % kMessageModulus; };
+const Function TEST_MESSAGE_LUT = [](uint64_t v) { return v % TEST_MESSAGE_MODULUS; };
 
 // ---------------------------------------------------------------------------
 // Trace builder
@@ -48,7 +48,7 @@ public:
     auto in = alloc(num_blocks);
     auto &r = push(Kernel::BEGIN, "begin");
     r.label = "test_op";
-    r.args = {kMessageModulus, kCarryModulus};
+    r.args = {TEST_MESSAGE_MODULUS, TEST_CARRY_MODULUS};
     r.buffers = {in};
     r.meta_in = claim(in, degree, noise);
     return in;
@@ -66,7 +66,7 @@ public:
     auto blocks = unrecorded(num_blocks);
     auto &r = push(Kernel::ALLOC, "create_zero_radix_ciphertext_async");
     r.buffers = {blocks};
-    r.args = {blocks[0], kBlockBytes, num_blocks};
+    r.args = {blocks[0], TEST_BLOCK_BYTES, num_blocks};
     r.meta_out = claim(blocks, 0, 0);
     return blocks;
   }
@@ -74,7 +74,7 @@ public:
   // Fresh addresses that no record allocates (a leaf without a hook).
   BlockArray unrecorded(size_t num_blocks) {
     BlockArray blocks;
-    for (size_t i = 0; i < num_blocks; i++, next_address_ += kBlockBytes)
+    for (size_t i = 0; i < num_blocks; i++, next_address_ += TEST_BLOCK_BYTES)
       blocks.push_back(next_address_);
     return blocks;
   }
@@ -109,13 +109,13 @@ public:
     auto &l = r.lut;
     l.address = unrecorded(1)[0];
     l.glwe_dimension = 1;
-    l.polynomial_size = kPolynomialSize;
-    l.input_message_modulus = l.output_message_modulus = kMessageModulus;
-    l.input_carry_modulus = l.output_carry_modulus = kCarryModulus;
+    l.polynomial_size = TEST_POLYNOMIAL_SIZE;
+    l.input_message_modulus = l.output_message_modulus = TEST_MESSAGE_MODULUS;
+    l.input_carry_modulus = l.output_carry_modulus = TEST_CARRY_MODULUS;
     l.encoded = encoded;
-    uint32_t box_size = kPolynomialSize / kSpace.p();
-    for (uint64_t v = 0; v < kSpace.p(); v++)
-      l.body_runs.emplace_back(box_size, f(v) * kSpace.delta());
+    uint32_t box_size = TEST_POLYNOMIAL_SIZE / TEST_SPACE.p();
+    for (uint64_t v = 0; v < TEST_SPACE.p(); v++)
+      l.body_runs.emplace_back(box_size, f(v) * TEST_SPACE.delta());
     return l.address;
   }
 
@@ -222,22 +222,22 @@ std::vector<TraceRecord> double_plus_one(Function const &extract) {
   return t.records;
 }
 
-const Function kDoublePlusOne = [](uint64_t x) { return (2 * x + 1) % 4; };
+const Function TEST_DOUBLE_PLUS_ONE_LUT = [](uint64_t x) { return (2 * x + 1) % 4; };
 
 // Correct op and metadata: no finding, every output right.
 bool test_clean() {
-  Interpreter interp(double_plus_one(kMessage));
+  Interpreter interp(double_plus_one(TEST_MESSAGE_LUT));
   return expect_findings(interp, {}) &&
-         count_wrong_outputs(interp, kDoublePlusOne) == 0;
+         count_wrong_outputs(interp, TEST_DOUBLE_PLUS_ONE_LUT) == 0;
 }
 
 // Bug: the LUT extracts the carry (v / 4) instead of the message. Every claim
 // is still sound, so only the replayed outputs show it.
 bool test_wrong_result() {
   Interpreter interp(
-      double_plus_one([](uint64_t v) { return v / kMessageModulus; }));
+      double_plus_one([](uint64_t v) { return v / TEST_MESSAGE_MODULUS; }));
   return expect_findings(interp, {}) &&
-         count_wrong_outputs(interp, kDoublePlusOne) > 0;
+         count_wrong_outputs(interp, TEST_DOUBLE_PLUS_ONE_LUT) > 0;
 }
 
 // Bug: a scalar add that never touches the degree (claims 3, reaches 5).
@@ -278,7 +278,7 @@ bool test_noise_limit() {
   t.add(acc, in, in, 2, 2);
   t.add(acc, acc, acc, 4, 4);
   t.add(acc, acc, acc, 8, 8);
-  auto lut = t.lut(kMessage);
+  auto lut = t.lut(TEST_MESSAGE_LUT);
   auto out = t.alloc(2);
   t.pbs(out, acc, lut, 3, 1);
   t.end(out);
@@ -343,7 +343,7 @@ bool test_unknown_lut() {
 bool test_no_twin() {
   TraceBuilder t;
   auto in = t.begin(2, 3, 1);
-  auto lut = t.lut(kMessage, /*encoded=*/false);
+  auto lut = t.lut(TEST_MESSAGE_LUT, /*encoded=*/false);
   auto out = t.alloc(2);
   t.pbs(out, in, lut, 3, 1);
   t.end(out);
