@@ -584,6 +584,10 @@ clippy_integer: install_rs_check_toolchain
 		--features=integer,experimental \
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
+	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
+		--features=integer,legacy-overshift \
+		--all-targets \
+		-p tfhe -- --no-deps -D warnings
 
 .PHONY: clippy # Run clippy lints enabling the shortint, integer
 clippy: install_rs_check_toolchain
