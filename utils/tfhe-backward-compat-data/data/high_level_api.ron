@@ -892,6 +892,164 @@
         )),
     ),
     (
+        tfhe_version_min: "1.6",
+        tfhe_module: "high_level_api",
+        metadata: HlOprf((
+            test_filename: "server_key_complete",
+            client_key_filename: "client_key_complete",
+            cases: [
+                (
+                    operation: FheUint64,
+                    num_seeds: 64,
+                    outputs_digest: "f4ad8e7cc3524b7efae2d94d75862685097351882aeacae31f7b85b21c1a8ea3",
+                ),
+                (
+                    operation: FheInt32,
+                    num_seeds: 64,
+                    outputs_digest: "502a05475f9f580b6fa55067300736b7ae3219aa0610ef3559ddc2206b87ad9d",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 1,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "d1cffee66e04b9aa9b29b35122aabd610761a6e9c8aa844d945167b1b5a23db8",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 2,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "3d700b1705cdc2453561a550c6ccdd97d9489cd6e30efa0cc20b27e3a60d8a65",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 3,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "699b947c838f22208b1e2535e0353496920fc30a654730853b883d86b96a4604",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 4,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "e9b41ec6bed70aa713db9807410b93070b2f26a93ef4977f03740d5d4d8fa199",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 5,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "d100c472ab23f6b0ee54b322164a5911463fd4e5bcf9b926d845f6fedbcaa02b",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 6,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "d4f92d2e70dcadfcd577d1217e12546f1956a193f2c8fa4b87990583e1949c9c",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 7,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "37d2af309b1eb88fbb2095f1a4644be8f0bedda3a543548886f23eb2a002deee",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 8,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "1f0207a2c08763028e6e355baa7dd701ba979b19b437c0ea84a0f27097aecaba",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 9,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "4db71991f60a895dba2c16461a425c93ea0140886793cc34e421e26faeb4d822",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 10,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "620d945127272cee9ee7f9d5a989c6b782601785a86c65765c2848a2570ec346",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 11,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "038ac861a3b77c7d5df84c9a03ebbe7daf50e1685ec6885eb50e3e71f23bbd71",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 12,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "7e8fb3433527ba942938e399f986b843a8bebd3f0ea0c82bb3502435875da13e",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 13,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "a921da875869c1276ef159c9aa6c245c0218c3bf9e6e39c4b11d77d703f1972c",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 14,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "f9bb5e34cb941e49f76916b847b89b940c3af7b6d6b94523b81698f2d6996ed0",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 15,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "24a5547414fe7a233376363087d6e01d3bcf431333737e1c6564e8320c2becad",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 16,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "4c32814992f2ca385e7295c0bbbecde85c159021f39f74887e395857ffbedd3e",
+                ),
+                (
+                    operation: FheUint16CustomRange(
+                        excluded_upper_bound: 3,
+                    ),
+                    num_seeds: 16,
+                    outputs_digest: "35c752dde9eec4fce0140486443b7b22d8818e93e1184b2cbd4e82d453b32e13",
+                ),
+                (
+                    operation: FheUint16CustomRange(
+                        excluded_upper_bound: 1000,
+                    ),
+                    num_seeds: 16,
+                    outputs_digest: "c995b3f0ecc0f7b216ed417bddf26b29d1149e5a9677eaa5ae952769cbf0e1de",
+                ),
+                (
+                    operation: FheUint16CustomRange(
+                        excluded_upper_bound: 50001,
+                    ),
+                    num_seeds: 16,
+                    outputs_digest: "d4dabcac19fbc54455d0f905ee45904a76d5ec3cf0def12abc1c300c25481bf9",
+                ),
+                (
+                    operation: FheBool,
+                    num_seeds: 64,
+                    outputs_digest: "b2fe91ad372e4361461a52181a988eaf46c6a2efb09f55b38f906b83b557b382",
+                ),
+            ],
+        )),
+    ),
+    (
         tfhe_version_min: "1.8",
         tfhe_module: "high_level_api",
         metadata: HlClientKey((
@@ -1088,72 +1246,6 @@
     (
         tfhe_version_min: "1.9",
         tfhe_module: "high_level_api",
-        metadata: HlCompressedSquashedNoiseOneTimePadFheSecretMask((
-            test_filename: "compressed_squashed_noise_one_time_pad_fhe_secret_mask",
-            key_filename: "client_key_with_noise_squashing",
-            pad: [
-                222,
-                173,
-                190,
-                239,
-                202,
-                254,
-                186,
-                190,
-            ],
-            n_bits: 64,
-        )),
-    ),
-    (
-        tfhe_version_min: "1.9",
-        tfhe_module: "high_level_api",
-        metadata: HlStreamCiphertextList((
-            test_filename: "stream_ciphertext_list",
-            key_filename: "client_key_with_noise_squashing",
-            pad: [
-                222,
-                173,
-                190,
-                239,
-                202,
-                254,
-                186,
-                190,
-            ],
-            clear_values: [
-                42,
-                1,
-                -12,
-            ],
-            data_kinds: [
-                Unsigned,
-                Bool,
-                Signed,
-            ],
-        )),
-    ),
-    (
-        tfhe_version_min: "1.9",
-        tfhe_module: "high_level_api",
-        metadata: HlCompressedOneTimePadFheSecretMask((
-            test_filename: "compressed_one_time_pad_fhe_secret_mask",
-            key_filename: "client_key_with_noise_squashing",
-            pad: [
-                222,
-                173,
-                190,
-                239,
-                202,
-                254,
-                186,
-                190,
-            ],
-            n_bits: 64,
-        )),
-    ),
-    (
-        tfhe_version_min: "1.9",
-        tfhe_module: "high_level_api",
         metadata: HlCompressedXofKeySet((
             compressed_xof_key_set_file_name: "compressed_xof_key_set",
             client_key_file_name: "xof_client_key",
@@ -1267,6 +1359,230 @@
                 217,
                 18,
                 185,
+            ],
+        )),
+    ),
+    (
+        tfhe_version_min: "1.9",
+        tfhe_module: "high_level_api",
+        metadata: HlCompressedSquashedNoiseOneTimePadFheSecretMask((
+            test_filename: "compressed_squashed_noise_one_time_pad_fhe_secret_mask",
+            key_filename: "client_key_with_noise_squashing",
+            pad: [
+                222,
+                173,
+                190,
+                239,
+                202,
+                254,
+                186,
+                190,
+            ],
+            n_bits: 64,
+        )),
+    ),
+    (
+        tfhe_version_min: "1.9",
+        tfhe_module: "high_level_api",
+        metadata: HlStreamCiphertextList((
+            test_filename: "stream_ciphertext_list",
+            key_filename: "client_key_with_noise_squashing",
+            pad: [
+                222,
+                173,
+                190,
+                239,
+                202,
+                254,
+                186,
+                190,
+            ],
+            clear_values: [
+                42,
+                1,
+                -12,
+            ],
+            data_kinds: [
+                Unsigned,
+                Bool,
+                Signed,
+            ],
+        )),
+    ),
+    (
+        tfhe_version_min: "1.9",
+        tfhe_module: "high_level_api",
+        metadata: HlCompressedOneTimePadFheSecretMask((
+            test_filename: "compressed_one_time_pad_fhe_secret_mask",
+            key_filename: "client_key_with_noise_squashing",
+            pad: [
+                222,
+                173,
+                190,
+                239,
+                202,
+                254,
+                186,
+                190,
+            ],
+            n_bits: 64,
+        )),
+    ),
+    (
+        tfhe_version_min: "1.9",
+        tfhe_module: "high_level_api",
+        metadata: HlOprf((
+            test_filename: "oprf_compressed_server_key",
+            client_key_filename: "client_key_with_noise_squashing",
+            cases: [
+                (
+                    operation: FheUint64,
+                    num_seeds: 64,
+                    outputs_digest: "2488d0d214e0799a26a1379371b2d682ac544215be5121c447d3748efe7538cf",
+                ),
+                (
+                    operation: FheInt32,
+                    num_seeds: 64,
+                    outputs_digest: "064794ccf008462c6f108e4c335e76db58fb469ed7a5b029ff54924238bfcbce",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 1,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "0923395ac778f340da140fdc2df67dd635eb3af4bdd615521190cf25bccaaefc",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 2,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "a5dfbeff712c0e7142a0354d206176be35a46cd3e81341145970254c237fece7",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 3,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "af37ebef394cb1f71d3fd634aab92a2ae5031ff4539d3077ad9bf5b1e8d5585b",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 4,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "5f4595b571d244c83d538296490f0c73b0b1bc156c9e2c770f792afee53570cd",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 5,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "13ed546d7cb8ba1cb4a4be7fdce413242449559258411a00c97e6ea728630ec3",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 6,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "78b186aa3a94b0bccff25a5b291934a78ecbc15724eaa6879531601c339114cf",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 7,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "45c1dbbb016afd95c9ae933a5837d625d2af4fac85df46b86f7c2a0b4a5911c4",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 8,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "dc6b3caffb8a8d18b3b2a4790201f0dbb85a6822059b7716ce38bd5303bee8a5",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 9,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "6e1a7b9793a6780d545765988f4a1aa85f41f6703a3977de2d703e04fa511dc6",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 10,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "13ef21f1cd8b980503110f591a4b2fa71db7e56ad34ecaf18763fcf0dcacf625",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 11,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "c8184f3169a29b3cfaf3cde77227e628b309415b93dff46989541446ba3ef796",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 12,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "c7d04d4fde0f593b6c98be3223068c747390d9608377104550fa9fada701dcd8",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 13,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "e20dce8be70260ece207bbc0b61d99183833201400a32d321fdc64c4695ebbdf",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 14,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "70acc059d9e886e8f043c87527fa9f8c944657fb2da983af8190aecbcb6232b7",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 15,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "73c82616397b550968734eb0835aef3147e06e1d3f30d32875b99811c11e68cc",
+                ),
+                (
+                    operation: FheUint16Bounded(
+                        random_bits_count: 16,
+                    ),
+                    num_seeds: 8,
+                    outputs_digest: "bee7bc87bc509bb8bf449b9e2daacad589f48eb7f141ba7bc7dd41fca92ae00f",
+                ),
+                (
+                    operation: FheUint16CustomRange(
+                        excluded_upper_bound: 3,
+                    ),
+                    num_seeds: 16,
+                    outputs_digest: "d91049f42bbad817134a09488f410e36031f37d92884e54cbf9c3fa62447c605",
+                ),
+                (
+                    operation: FheUint16CustomRange(
+                        excluded_upper_bound: 1000,
+                    ),
+                    num_seeds: 16,
+                    outputs_digest: "bfb77fd82c46408915121e420db907cb48da6d08f577502b13a333665d40078b",
+                ),
+                (
+                    operation: FheUint16CustomRange(
+                        excluded_upper_bound: 50001,
+                    ),
+                    num_seeds: 16,
+                    outputs_digest: "837e65fe27ca18878c12271ed3ef883968c086d18b33ecd3bd32fa920115a7d6",
+                ),
+                (
+                    operation: FheBool,
+                    num_seeds: 64,
+                    outputs_digest: "5ef0b620dba0c5a004b31babb0e987e9ce71ffbd79f27880ebb3e40b765bf688",
+                ),
             ],
         )),
     ),
