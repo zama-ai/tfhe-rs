@@ -21,6 +21,11 @@ SetupState read_setup_state(int num_gpus) {
   state.all_gpus_support_sm80 = cuda_all_gpus_support_sm80();
   state.release_thresholds.resize(num_gpus);
   for (int gpu_index = 0; gpu_index < num_gpus; gpu_index++) {
+    int support_mem_pools;
+    check_cuda_error(cudaDeviceGetAttribute(
+        &support_mem_pools, cudaDevAttrMemoryPoolsSupported, gpu_index));
+    if (!support_mem_pools)
+      continue;
     cudaMemPool_t default_pool;
     check_cuda_error(cudaDeviceGetDefaultMemPool(&default_pool, gpu_index));
     check_cuda_error(
