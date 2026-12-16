@@ -72,7 +72,7 @@ jobs:
     uses: ./.github/workflows/slab_setup.yml
     with:
       backend: terraform
-      profile: scaleway-small-gpu
+      profile: generic-1or2-h100
       fallback-runner: gpu_ubuntu-22.04
     permissions:
       contents: read
