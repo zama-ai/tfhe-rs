@@ -545,16 +545,24 @@ void record_programmable_bootstrap(const char *origin, cudaStream_t stream,
                                    std::vector<MetaEntry> meta_in) {
   auto r = make_record(Kernel::PROGRAMMABLE_BOOTSTRAP, origin);
   r.buffers = {all_blocks<Torus>(out), all_blocks<Torus>(in)};
+
+  // The GPU holds one LUT index j per block. LUT j starts (k+1)*N
+  // coefficients after lut_vec[0] (int_radix_lut::get_lut), so record that
+  // start address: it is the address of the matching LUT_DEF.
+  auto lut_addresses =
+      read_device_array(stream, gpu_index, lut->lut_indexes_vec[0], num_blocks);
+  uint64_t lut_base = reinterpret_cast<uint64_t>(lut->lut_vec[0]);
+  uint64_t lut_bytes =
+      safe_mul((size_t)(lut->params.glwe_dimension + 1),
+               (size_t)lut->params.polynomial_size, sizeof(*lut->lut_vec[0]));
+  for (auto &address : lut_addresses)
+    address = lut_base + address * lut_bytes;
+
   r.indexes = {pbs_lwe_indexes(stream, gpu_index, lut, true, num_blocks),
                pbs_lwe_indexes(stream, gpu_index, lut, false, num_blocks),
-               read_device_array(stream, gpu_index, lut->lut_indexes_vec[0],
-                                 num_blocks)};
+               std::move(lut_addresses)};
   r.meta_in = std::move(meta_in);
-
-  uint64_t lut_size_in_words =
-      (uint64_t)(lut->params.glwe_dimension + 1) * lut->params.polynomial_size;
-  r.args = {num_blocks, num_many_lut, lut_stride,
-            reinterpret_cast<uint64_t>(lut->lut_vec[0]), lut_size_in_words};
+  r.args = {num_blocks, num_many_lut, lut_stride};
   r.meta_out = all_meta<Torus>(out);
   Trace::get().push(std::move(r));
 }
