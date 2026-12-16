@@ -43,7 +43,7 @@ use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::algorithms::*;
 use crate::core_crypto::commons::parameters::{
     DecompositionBaseLog, DecompositionLevelCount, GlweDimension, GlweSize, LweBskGroupingFactor,
-    LweDimension, LweSize, MonomialDegree, PolynomialSize, ThreadCount,
+    LweDimension, LweSize, MonomialDegree, PolynomialSize,
 };
 use crate::core_crypto::commons::traits::*;
 use crate::core_crypto::entities::*;
@@ -62,7 +62,6 @@ use crate::shortint::parameters::{
     CarryModulus, CiphertextConformanceParams, CiphertextModulus, MessageModulus, ModulusSwitchType,
 };
 use crate::shortint::{PaddingBit, ShortintEncoding};
-use aligned_vec::ABox;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display, Formatter};
 use tfhe_fft::c64;
@@ -90,7 +89,7 @@ use super::atomic_pattern::{
     KS32AtomicPatternServerKey, StandardAtomicPatternServerKey,
 };
 use super::backward_compatibility::server_key::{
-    GenericServerKeyVersions, SerializableShortintBootstrappingKeyVersions,
+    GenericServerKeyVersions, ShortintBootstrappingKeyVersions,
 };
 use super::ciphertext::{
     unchecked_create_trivial_with_lwe_size, CompressedModulusSwitchedCiphertextConformanceParams,
@@ -155,10 +154,8 @@ impl Display for CheckError {
 
 impl std::error::Error for CheckError {}
 
-#[derive(Clone, Debug, PartialEq, Versionize)]
-#[versionize(
-    try_convert = "SerializableShortintBootstrappingKey<InputScalar, ABox<[tfhe_fft::c64]>>"
-)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Versionize)]
+#[versionize(ShortintBootstrappingKeyVersions)]
 pub enum ShortintBootstrappingKey<InputScalar>
 where
     InputScalar: UnsignedInteger,
@@ -169,163 +166,8 @@ where
     },
     MultiBit {
         fourier_bsk: FourierLweMultiBitBootstrapKeyOwned,
-        thread_count: ThreadCount,
         deterministic_execution: bool,
     },
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, Versionize)]
-#[serde(bound(deserialize = "C: IntoContainerOwned, InputScalar: for<'a> Deserialize<'a>"))]
-#[versionize(SerializableShortintBootstrappingKeyVersions)]
-pub enum SerializableShortintBootstrappingKey<InputScalar, C: Container<Element = tfhe_fft::c64>>
-where
-    InputScalar: UnsignedInteger,
-{
-    Classic {
-        bsk: FourierLweBootstrapKey<C>,
-        modulus_switch_noise_reduction_key: ModulusSwitchConfiguration<InputScalar>,
-    },
-    MultiBit {
-        fourier_bsk: FourierLweMultiBitBootstrapKey<C>,
-        deterministic_execution: bool,
-    },
-}
-
-impl<InputScalar, C: Container<Element = tfhe_fft::c64>>
-    SerializableShortintBootstrappingKey<InputScalar, C>
-where
-    InputScalar: UnsignedInteger,
-{
-    /// Returns `true` if the serializable shortint bootstrapping key is [`Classic`].
-    ///
-    /// [`Classic`]: SerializableShortintBootstrappingKey::Classic
-    #[must_use]
-    pub fn is_classic(&self) -> bool {
-        matches!(self, Self::Classic { .. })
-    }
-}
-
-impl<'a, InputScalar> From<&'a ShortintBootstrappingKey<InputScalar>>
-    for SerializableShortintBootstrappingKey<InputScalar, &'a [tfhe_fft::c64]>
-where
-    InputScalar: UnsignedInteger,
-{
-    fn from(value: &'a ShortintBootstrappingKey<InputScalar>) -> Self {
-        match value {
-            ShortintBootstrappingKey::Classic {
-                bsk,
-                modulus_switch_noise_reduction_key,
-            } => Self::Classic {
-                bsk: bsk.as_view(),
-                modulus_switch_noise_reduction_key: modulus_switch_noise_reduction_key.clone(),
-            },
-            ShortintBootstrappingKey::MultiBit {
-                fourier_bsk: bsk,
-                deterministic_execution,
-                ..
-            } => Self::MultiBit {
-                fourier_bsk: bsk.as_view(),
-                deterministic_execution: *deterministic_execution,
-            },
-        }
-    }
-}
-
-impl<InputScalar> From<ShortintBootstrappingKey<InputScalar>>
-    for SerializableShortintBootstrappingKey<InputScalar, ABox<[tfhe_fft::c64]>>
-where
-    InputScalar: UnsignedInteger,
-{
-    fn from(value: ShortintBootstrappingKey<InputScalar>) -> Self {
-        match value {
-            ShortintBootstrappingKey::Classic {
-                bsk,
-                modulus_switch_noise_reduction_key,
-            } => Self::Classic {
-                bsk,
-                modulus_switch_noise_reduction_key,
-            },
-            ShortintBootstrappingKey::MultiBit {
-                fourier_bsk,
-                deterministic_execution,
-                ..
-            } => Self::MultiBit {
-                fourier_bsk,
-                deterministic_execution,
-            },
-        }
-    }
-}
-
-impl<InputScalar> Serialize for ShortintBootstrappingKey<InputScalar>
-where
-    InputScalar: UnsignedInteger + Serialize,
-{
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: serde::Serializer,
-    {
-        SerializableShortintBootstrappingKey::from(self).serialize(serializer)
-    }
-}
-
-impl<InputScalar> TryFrom<SerializableShortintBootstrappingKey<InputScalar, ABox<[tfhe_fft::c64]>>>
-    for ShortintBootstrappingKey<InputScalar>
-where
-    InputScalar: UnsignedInteger,
-{
-    type Error = crate::Error;
-
-    fn try_from(
-        value: SerializableShortintBootstrappingKey<InputScalar, ABox<[tfhe_fft::c64]>>,
-    ) -> Result<Self, Self::Error> {
-        match value {
-            SerializableShortintBootstrappingKey::Classic {
-                bsk,
-                modulus_switch_noise_reduction_key,
-            } => Ok(Self::Classic {
-                bsk,
-                modulus_switch_noise_reduction_key,
-            }),
-            SerializableShortintBootstrappingKey::MultiBit {
-                fourier_bsk,
-                deterministic_execution,
-            } => {
-                if fourier_bsk.glwe_size().0 == 0 {
-                    return Err(crate::error!(
-                        "Invalid multi bit bootstrapping key: glwe_size cannot be 0"
-                    ));
-                }
-
-                let thread_count = ShortintEngine::try_get_thread_count_for_multi_bit_pbs(
-                    fourier_bsk.input_lwe_dimension(),
-                    fourier_bsk.glwe_size().to_glwe_dimension(),
-                    fourier_bsk.polynomial_size(),
-                    fourier_bsk.decomposition_base_log(),
-                    fourier_bsk.decomposition_level_count(),
-                    fourier_bsk.grouping_factor(),
-                )?;
-                Ok(Self::MultiBit {
-                    fourier_bsk,
-                    thread_count,
-                    deterministic_execution,
-                })
-            }
-        }
-    }
-}
-
-impl<'de, InputScalar> Deserialize<'de> for ShortintBootstrappingKey<InputScalar>
-where
-    InputScalar: UnsignedInteger + for<'a> Deserialize<'a>,
-{
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        let deser_sk = SerializableShortintBootstrappingKey::deserialize(deserializer)?;
-        Self::try_from(deser_sk).map_err(serde::de::Error::custom)
-    }
 }
 
 impl<InputScalar> ShortintBootstrappingKey<InputScalar>
@@ -430,32 +272,6 @@ where
                 deterministic_execution,
                 ..
             } => *deterministic_execution = new_deterministic_execution,
-        }
-    }
-
-    /// Recomputes the number of threads required for the multi bit PBS.
-    ///
-    /// It may be useful to call this function when the CPU usage is low and predictable to have a
-    /// better value for the number of threads to use for the multi bit PBS.
-    ///
-    /// Has not effects for other keys.
-    pub fn recompute_thread_count(&mut self) {
-        match self {
-            Self::Classic { .. } => (),
-            Self::MultiBit {
-                fourier_bsk,
-                thread_count,
-                ..
-            } => {
-                *thread_count = ShortintEngine::get_thread_count_for_multi_bit_pbs(
-                    fourier_bsk.input_lwe_dimension(),
-                    fourier_bsk.glwe_size().to_glwe_dimension(),
-                    fourier_bsk.polynomial_size(),
-                    fourier_bsk.decomposition_base_log(),
-                    fourier_bsk.decomposition_level_count(),
-                    fourier_bsk.grouping_factor(),
-                )
-            }
         }
     }
 
@@ -684,11 +500,9 @@ impl ServerKey {
                 }
                 ShortintBootstrappingKey::MultiBit {
                     fourier_bsk,
-                    thread_count,
                     deterministic_execution,
                 } => OprfBootstrappingKeyView::MultiBit {
                     fourier_bsk: fourier_bsk.as_view(),
-                    thread_count: *thread_count,
                     deterministic_execution: *deterministic_execution,
                 },
             }
@@ -1478,7 +1292,6 @@ pub(crate) fn apply_ms_blind_rotate<InputScalar, InputCont, OutputScalar, Output
         }
         ShortintBootstrappingKey::MultiBit {
             fourier_bsk,
-            thread_count,
             deterministic_execution,
         } => {
             let grouping_factor = fourier_bsk.grouping_factor();
@@ -1493,7 +1306,6 @@ pub(crate) fn apply_ms_blind_rotate<InputScalar, InputCont, OutputScalar, Output
                 &multi_bit_modulus_switched_input,
                 acc,
                 fourier_bsk,
-                *thread_count,
                 *deterministic_execution,
             );
         }
@@ -1535,7 +1347,6 @@ pub(crate) fn apply_multi_bit_blind_rotate<OutputScalar, OutputCont, KeyCont>(
     multi_bit_modulus_switched_input: &impl MultiBitModulusSwitchedLweCiphertext,
     accumulator: &mut GlweCiphertext<OutputCont>,
     multi_bit_bsk: &FourierLweMultiBitBootstrapKey<KeyCont>,
-    thread_count: ThreadCount,
     deterministic_execution: bool,
 ) where
     OutputScalar: UnsignedTorus + CastFrom<usize>,
@@ -1544,6 +1355,8 @@ pub(crate) fn apply_multi_bit_blind_rotate<OutputScalar, OutputCont, KeyCont>(
 {
     #[cfg(feature = "pbs-stats")]
     let _ = PBS_COUNT.fetch_add(1, Ordering::Relaxed);
+
+    let thread_count = ShortintEngine::get_thread_count_for_multi_bit_bsk(multi_bit_bsk);
 
     multi_bit_blind_rotate_assign(
         multi_bit_modulus_switched_input,
@@ -1622,15 +1435,16 @@ pub(crate) fn apply_programmable_bootstrap_128<InputScalar, InputCont, OutputSca
         }
         Shortint128BootstrappingKey::MultiBit {
             bsk,
-            thread_count,
             deterministic_execution,
         } => {
+            let thread_count = ShortintEngine::get_thread_count_for_multi_bit_bsk_128(bsk);
+
             multi_bit_programmable_bootstrap_f128_lwe_ciphertext(
                 lwe_in,
                 lwe_out,
                 acc,
                 bsk,
-                *thread_count,
+                thread_count,
                 *deterministic_execution,
             );
         }
@@ -1842,7 +1656,6 @@ where
             (
                 Self::MultiBit {
                     fourier_bsk,
-                    thread_count: _,
                     deterministic_execution: _,
                 },
                 PbsTypeConformanceParams::MultiBit { .. },

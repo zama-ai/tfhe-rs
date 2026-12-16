@@ -78,7 +78,6 @@ where
             }
             ShortintExpandedBootstrappingKey::MultiBit {
                 bsk,
-                thread_count: _,
                 deterministic_execution: _,
             } => {
                 let d_bootstrap_key =
@@ -155,7 +154,6 @@ impl CudaBootstrappingKey<u64> {
             }
             ExpandedOprfBootstrappingKey::MultiBit {
                 bsk,
-                thread_count: _,
                 deterministic_execution: _,
             } => {
                 let d_bootstrap_key =

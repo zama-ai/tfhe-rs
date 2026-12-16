@@ -24,14 +24,15 @@ fn deserialize_multi_bit_bsk_with_unsupported_grouping_factor_ci_run_filter() {
     );
     let bsk = ShortintBootstrappingKey::<u64>::MultiBit {
         fourier_bsk,
-        thread_count: ThreadCount(1),
         deterministic_execution: false,
     };
 
+    // Nothing is derived from the grouping factor during deserialization, unsupported values are
+    // rejected by the conformance check
     let versioned_bytes = bincode::serialize(&bsk.versionize()).unwrap();
     let versioned = bincode::deserialize(&versioned_bytes).unwrap();
-    assert!(ShortintBootstrappingKey::<u64>::unversionize(versioned).is_err());
+    assert!(ShortintBootstrappingKey::<u64>::unversionize(versioned).is_ok());
 
     let bytes = bincode::serialize(&bsk).unwrap();
-    assert!(bincode::deserialize::<ShortintBootstrappingKey<u64>>(&bytes).is_err());
+    assert!(bincode::deserialize::<ShortintBootstrappingKey<u64>>(&bytes).is_ok());
 }

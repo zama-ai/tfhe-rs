@@ -10,7 +10,7 @@ use crate::core_crypto::prelude::{
     par_allocate_and_generate_new_seeded_lwe_multi_bit_bootstrap_key,
     par_convert_standard_lwe_multi_bit_bootstrap_key_to_fourier_128, CastFrom, Container,
     DynamicDistribution, Encryptable, Fourier128LweMultiBitBootstrapKey, LweSecretKey,
-    SeededLweMultiBitBootstrapKeyOwned, ThreadCount, UnsignedInteger, UnsignedTorus,
+    SeededLweMultiBitBootstrapKeyOwned, UnsignedInteger, UnsignedTorus,
 };
 use crate::shortint::backward_compatibility::noise_squashing::{
     CompressedNoiseSquashingKeyVersions, CompressedShortint128BootstrappingKeyVersions,
@@ -43,7 +43,6 @@ where
     },
     MultiBit {
         bsk: SeededLweMultiBitBootstrapKeyOwned<u128>,
-        thread_count: ThreadCount,
         deterministic_execution: bool,
     },
 }
@@ -106,18 +105,8 @@ where
                             &mut engine.seeder,
                         );
 
-                    let thread_count = ShortintEngine::get_thread_count_for_multi_bit_pbs(
-                        input_lwe_secret_key.lwe_dimension(),
-                        params.glwe_dimension,
-                        params.polynomial_size,
-                        params.decomp_base_log,
-                        params.decomp_level_count,
-                        params.grouping_factor,
-                    );
-
                     Self::MultiBit {
                         bsk: seeded_bsk,
-                        thread_count,
                         deterministic_execution: params.deterministic_execution,
                     }
                 })
@@ -142,7 +131,6 @@ where
             }
             Self::MultiBit {
                 bsk,
-                thread_count,
                 deterministic_execution,
             } => {
                 let core_bsk = bsk
@@ -151,7 +139,6 @@ where
 
                 ShortintExpandedBootstrappingKey::MultiBit {
                     bsk: core_bsk,
-                    thread_count: *thread_count,
                     deterministic_execution: *deterministic_execution,
                 }
             }
@@ -187,7 +174,6 @@ where
             }
             Self::MultiBit {
                 bsk,
-                thread_count,
                 deterministic_execution,
             } => {
                 let bsk = bsk
@@ -210,7 +196,6 @@ where
 
                 Shortint128BootstrappingKey::MultiBit {
                     bsk: fourier_bsk,
-                    thread_count: *thread_count,
                     deterministic_execution: *deterministic_execution,
                 }
             }

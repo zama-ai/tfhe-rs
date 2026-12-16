@@ -12,7 +12,7 @@ use crate::core_crypto::prelude::{
     par_allocate_and_generate_new_lwe_multi_bit_bootstrap_key,
     par_convert_standard_lwe_multi_bit_bootstrap_key_to_fourier_128, CastFrom, Container,
     DynamicDistribution, Encryptable, GlweSize, LweSecretKey,
-    MultiBitBootstrapKeyConformanceParams, ThreadCount, UnsignedInteger,
+    MultiBitBootstrapKeyConformanceParams, UnsignedInteger,
 };
 use crate::shortint::atomic_pattern::AtomicPatternParameters;
 use crate::shortint::backward_compatibility::noise_squashing::{
@@ -49,7 +49,6 @@ where
     },
     MultiBit {
         bsk: Fourier128LweMultiBitBootstrapKeyOwned,
-        thread_count: ThreadCount,
         deterministic_execution: bool,
     },
 }
@@ -134,18 +133,8 @@ where
                         &std_bsk, &mut fbsk,
                     );
 
-                    let thread_count = ShortintEngine::get_thread_count_for_multi_bit_pbs(
-                        input_lwe_secret_key.lwe_dimension(),
-                        params.glwe_dimension,
-                        params.polynomial_size,
-                        params.decomp_base_log,
-                        params.decomp_level_count,
-                        params.grouping_factor,
-                    );
-
                     Self::MultiBit {
                         bsk: fbsk,
-                        thread_count,
                         deterministic_execution: params.deterministic_execution,
                     }
                 })

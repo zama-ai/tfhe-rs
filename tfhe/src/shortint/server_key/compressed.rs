@@ -150,18 +150,8 @@ impl<InputScalar: UnsignedTorus> ShortintCompressedBootstrappingKey<InputScalar>
                     .as_view()
                     .par_decompress_into_lwe_multi_bit_bootstrap_key();
 
-                let thread_count = ShortintEngine::get_thread_count_for_multi_bit_pbs(
-                    core_bsk.input_lwe_dimension(),
-                    core_bsk.glwe_size().to_glwe_dimension(),
-                    core_bsk.polynomial_size(),
-                    core_bsk.decomposition_base_log(),
-                    core_bsk.decomposition_level_count(),
-                    core_bsk.grouping_factor(),
-                );
-
                 ShortintExpandedBootstrappingKey::MultiBit {
                     bsk: core_bsk,
-                    thread_count,
                     deterministic_execution: *deterministic_execution,
                 }
             }
@@ -225,18 +215,8 @@ impl<InputScalar: UnsignedTorus> ShortintCompressedBootstrappingKey<InputScalar>
                     &mut fourier_bsk,
                 );
 
-                let thread_count = ShortintEngine::get_thread_count_for_multi_bit_pbs(
-                    fourier_bsk.input_lwe_dimension(),
-                    fourier_bsk.glwe_size().to_glwe_dimension(),
-                    fourier_bsk.polynomial_size(),
-                    fourier_bsk.decomposition_base_log(),
-                    fourier_bsk.decomposition_level_count(),
-                    fourier_bsk.grouping_factor(),
-                );
-
                 ShortintBootstrappingKey::MultiBit {
                     fourier_bsk,
-                    thread_count,
                     deterministic_execution: *deterministic_execution,
                 }
             }

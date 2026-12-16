@@ -11,6 +11,7 @@ use crate::shortint::server_key::*;
 use crate::shortint::{CarryModulus, CiphertextModulus, MaxNoiseLevel, MessageModulus};
 use crate::Error;
 
+use aligned_vec::ABox;
 use std::any::{Any, TypeId};
 use std::convert::Infallible;
 
@@ -18,7 +19,7 @@ use tfhe_versionable::deprecation::{Deprecable, Deprecated};
 use tfhe_versionable::{Upgrade, Version, VersionsDispatch};
 
 #[derive(Version)]
-pub enum SerializableShortintBootstrappingKeyV0<C: Container<Element = tfhe_fft::c64>> {
+pub enum ShortintBootstrappingKeyV0<C: Container<Element = tfhe_fft::c64>> {
     Classic(FourierLweBootstrapKey<C>),
     MultiBit {
         fourier_bsk: FourierLweMultiBitBootstrapKey<C>,
@@ -27,25 +28,22 @@ pub enum SerializableShortintBootstrappingKeyV0<C: Container<Element = tfhe_fft:
 }
 
 impl<InputScalar, C: Container<Element = tfhe_fft::c64>>
-    Upgrade<SerializableShortintBootstrappingKeyV1<InputScalar, C>>
-    for SerializableShortintBootstrappingKeyV0<C>
+    Upgrade<ShortintBootstrappingKeyV1<InputScalar, C>> for ShortintBootstrappingKeyV0<C>
 where
     InputScalar: UnsignedInteger,
 {
     type Error = Infallible;
 
-    fn upgrade(
-        self,
-    ) -> Result<SerializableShortintBootstrappingKeyV1<InputScalar, C>, Self::Error> {
+    fn upgrade(self) -> Result<ShortintBootstrappingKeyV1<InputScalar, C>, Self::Error> {
         Ok(match self {
-            Self::Classic(bsk) => SerializableShortintBootstrappingKeyV1::Classic {
+            Self::Classic(bsk) => ShortintBootstrappingKeyV1::Classic {
                 bsk,
                 modulus_switch_noise_reduction_key: None,
             },
             Self::MultiBit {
                 fourier_bsk,
                 deterministic_execution,
-            } => SerializableShortintBootstrappingKeyV1::MultiBit {
+            } => ShortintBootstrappingKeyV1::MultiBit {
                 fourier_bsk,
                 deterministic_execution,
             },
@@ -54,7 +52,7 @@ where
 }
 
 #[derive(Version)]
-pub enum SerializableShortintBootstrappingKeyV1<InputScalar, C: Container<Element = tfhe_fft::c64>>
+pub enum ShortintBootstrappingKeyV1<InputScalar, C: Container<Element = tfhe_fft::c64>>
 where
     InputScalar: UnsignedInteger,
 {
@@ -68,20 +66,19 @@ where
     },
 }
 
-impl<InputScalar, C: Container<Element = tfhe_fft::c64>>
-    Upgrade<SerializableShortintBootstrappingKey<InputScalar, C>>
-    for SerializableShortintBootstrappingKeyV1<InputScalar, C>
+impl<InputScalar> Upgrade<ShortintBootstrappingKey<InputScalar>>
+    for ShortintBootstrappingKeyV1<InputScalar, ABox<[tfhe_fft::c64]>>
 where
     InputScalar: UnsignedInteger,
 {
     type Error = Infallible;
 
-    fn upgrade(self) -> Result<SerializableShortintBootstrappingKey<InputScalar, C>, Self::Error> {
+    fn upgrade(self) -> Result<ShortintBootstrappingKey<InputScalar>, Self::Error> {
         Ok(match self {
             Self::Classic {
                 bsk,
                 modulus_switch_noise_reduction_key,
-            } => SerializableShortintBootstrappingKey::Classic {
+            } => ShortintBootstrappingKey::Classic {
                 bsk,
                 modulus_switch_noise_reduction_key: modulus_switch_noise_reduction_key.map_or(
                     ModulusSwitchConfiguration::Standard,
@@ -95,7 +92,7 @@ where
             Self::MultiBit {
                 fourier_bsk,
                 deterministic_execution,
-            } => SerializableShortintBootstrappingKey::MultiBit {
+            } => ShortintBootstrappingKey::MultiBit {
                 fourier_bsk,
                 deterministic_execution,
             },
@@ -104,18 +101,19 @@ where
 }
 
 #[derive(VersionsDispatch)]
-pub enum SerializableShortintBootstrappingKeyVersions<
-    InputScalar,
-    C: Container<Element = tfhe_fft::c64>,
-> where
+pub enum ShortintBootstrappingKeyVersions<InputScalar>
+where
     InputScalar: UnsignedInteger,
 {
-    V0(SerializableShortintBootstrappingKeyV0<C>),
+    V0(ShortintBootstrappingKeyV0<ABox<[tfhe_fft::c64]>>),
     // Here a generic `InputScalar` has been added but it does not requires a new version since it
     // is only added through the `ModulusSwitchNoiseReductionKey`, which handles the
     // upgrade itself.
-    V1(SerializableShortintBootstrappingKeyV1<InputScalar, C>),
-    V2(SerializableShortintBootstrappingKey<InputScalar, C>),
+    V1(ShortintBootstrappingKeyV1<InputScalar, ABox<[tfhe_fft::c64]>>),
+    // The key used to be serialized through a `SerializableShortintBootstrappingKey` that had the
+    // same layout, which skipped the `thread_count`. The `thread_count` has since been removed
+    // from the key, so it can be versioned directly.
+    V2(ShortintBootstrappingKey<InputScalar>),
 }
 
 impl Deprecable for ServerKey {
