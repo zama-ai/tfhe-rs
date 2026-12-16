@@ -1,6 +1,6 @@
 #ifndef AES_H
 #define AES_H
-#include "../integer/integer.h"
+#include "integer/integer.h"
 
 extern "C" {
 /// @brief Allocates the scratch of cuda_integer_aes_ctr_encrypt_64_async and

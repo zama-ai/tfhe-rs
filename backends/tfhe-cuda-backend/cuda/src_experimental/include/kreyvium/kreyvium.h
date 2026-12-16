@@ -1,7 +1,7 @@
 #ifndef KREYVIUM_H
 #define KREYVIUM_H
 
-#include "../integer/integer.h"
+#include "integer/integer.h"
 
 extern "C" {
 uint64_t scratch_cuda_kreyvium_init_async(

@@ -1,6 +1,8 @@
 mod sum_ciphertexts_golden;
 pub(crate) mod test_add;
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) mod test_aes;
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) mod test_aes256;
 pub(crate) mod test_bitonic_shuffle;
 pub(crate) mod test_bitwise_op;
@@ -10,11 +12,13 @@ pub(crate) mod test_count_zeros_ones;
 pub(crate) mod test_div_mod;
 mod test_full_propagate;
 pub(crate) mod test_ilog2;
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) mod test_kreyvium;
 mod test_kv_store;
 pub(crate) mod test_mul;
 pub(crate) mod test_neg;
 pub(crate) mod test_oprf;
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) mod test_prince;
 pub(crate) mod test_rotate;
 pub(crate) mod test_scalar_add;
@@ -27,6 +31,7 @@ pub(crate) mod test_scalar_shift;
 pub(crate) mod test_scalar_sub;
 pub(crate) mod test_shift;
 pub(crate) mod test_sub;
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) mod test_trivium;
 pub(crate) mod test_vector_comparisons;
 pub(crate) mod test_vector_find;

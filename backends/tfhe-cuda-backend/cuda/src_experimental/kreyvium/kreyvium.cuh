@@ -1,11 +1,11 @@
 #ifndef KREYVIUM_CUH
 #define KREYVIUM_CUH
 
-#include "../../include/kreyvium/kreyvium_utilities.h"
-#include "../integer/integer.cuh"
-#include "../integer/radix_ciphertext.cuh"
-#include "../integer/scalar_addition.cuh"
-#include "../linearalgebra/addition.cuh"
+#include "kreyvium/kreyvium_utilities.h"
+#include "integer/integer.cuh"
+#include "integer/radix_ciphertext.cuh"
+#include "integer/scalar_addition.cuh"
+#include "linearalgebra/addition.cuh"
 #include "kreyvium_common.cuh"
 
 // Core evaluation function that advances the Kreyvium state by exactly 64

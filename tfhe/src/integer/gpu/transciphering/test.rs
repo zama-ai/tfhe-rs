@@ -8,10 +8,13 @@ use crate::core_crypto::gpu::vec::GpuIndex;
 use crate::core_crypto::gpu::{check_valid_cuda_malloc_assert_oom, CudaStreams};
 use crate::core_crypto::prelude::{LweCiphertext, LweSize};
 use crate::integer::gpu::ciphertext::{CudaIntegerRadixCiphertext, CudaUnsignedRadixCiphertext};
+#[cfg(feature = "gpu-experimental-transciphering")]
 use crate::integer::gpu::server_key::radix::CudaKreyviumStream;
 use crate::integer::gpu::server_key::tests_unsigned::create_gpu_parameterized_test;
+#[cfg(feature = "gpu-experimental-transciphering")]
+use crate::integer::gpu::transciphering::CudaIntegerTranscipherer;
 use crate::integer::gpu::transciphering::{
-    apply_keystream, get_apply_keystream_size_on_gpu, CudaFheKeyStream, CudaIntegerTranscipherer,
+    apply_keystream, get_apply_keystream_size_on_gpu, CudaFheKeyStream,
 };
 use crate::integer::gpu::{gen_keys_radix_gpu, CudaServerKey};
 use crate::integer::{RadixCiphertext, RadixClientKey, ServerKey};
@@ -39,6 +42,12 @@ create_gpu_parameterized_test!(integer_gpu_apply_keystream_lut_sharing {
 });
 
 create_gpu_parameterized_test!(integer_gpu_apply_keystream_errors {
+    PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+});
+
+// Kreyvium session validation; needs Kreyvium FHE kernels at runtime
+#[cfg(feature = "gpu-experimental-transciphering")]
+create_gpu_parameterized_test!(integer_gpu_kreyvium_session_errors {
     PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
 });
 
@@ -604,6 +613,15 @@ where
         }),
         "seed={seed}"
     );
+}
+
+#[cfg(feature = "gpu-experimental-transciphering")]
+fn integer_gpu_kreyvium_session_errors<P>(param: P)
+where
+    P: Into<TestParameters>,
+{
+    let streams = CudaStreams::new_multi_gpu();
+    let (_cks, sks) = gen_keys_radix_gpu(param.into(), 1, &streams);
 
     // A Kreyvium session with several keys would give an interleaved keystream, refused before
     // the init

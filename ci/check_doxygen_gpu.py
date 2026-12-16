@@ -6,12 +6,12 @@ Each new struct, member, and function must have a comment block with @brief and
 @param (or @tparam) covering every parameter.
 
 Scoped to:
-  backends/tfhe-cuda-backend/cuda/include/integer/   (*.h)
-  backends/tfhe-cuda-backend/cuda/src/integer/       (*.cuh, *.cu)
-  backends/tfhe-cuda-backend/cuda/include/prince/    (*.h)
-  backends/tfhe-cuda-backend/cuda/src/prince/        (*.cuh, *.cu)
-  backends/tfhe-cuda-backend/cuda/include/aes/       (*.h)
-  backends/tfhe-cuda-backend/cuda/src/aes/           (*.cuh, *.cu)
+  backends/tfhe-cuda-backend/cuda/include/integer/              (*.h)
+  backends/tfhe-cuda-backend/cuda/src/integer/                  (*.cuh, *.cu)
+  backends/tfhe-cuda-backend/cuda/src_experimental/include/prince/  (*.h)
+  backends/tfhe-cuda-backend/cuda/src_experimental/prince/      (*.cuh, *.cu)
+  backends/tfhe-cuda-backend/cuda/src_experimental/include/aes/     (*.h)
+  backends/tfhe-cuda-backend/cuda/src_experimental/aes/         (*.cuh, *.cu)
 """
 
 import os
@@ -26,10 +26,10 @@ from pathlib import Path
 SCOPED_DIRS = [
     "backends/tfhe-cuda-backend/cuda/include/integer",
     "backends/tfhe-cuda-backend/cuda/src/integer",
-    "backends/tfhe-cuda-backend/cuda/include/prince",
-    "backends/tfhe-cuda-backend/cuda/src/prince",
-    "backends/tfhe-cuda-backend/cuda/include/aes",
-    "backends/tfhe-cuda-backend/cuda/src/aes",
+    "backends/tfhe-cuda-backend/cuda/src_experimental/include/prince",
+    "backends/tfhe-cuda-backend/cuda/src_experimental/prince",
+    "backends/tfhe-cuda-backend/cuda/src_experimental/include/aes",
+    "backends/tfhe-cuda-backend/cuda/src_experimental/aes",
 ]
 EXTENSIONS = {".h", ".cuh", ".cu"}
 
@@ -71,6 +71,41 @@ SKIP_FUNCTION_PREFIXES = {"scratch_", "cleanup_"}
 SKIP_FILES = {
     "backends/tfhe-cuda-backend/cuda/include/integer/integer.h",
 }
+
+
+def memberdef_span(memberdef, fpath):
+    loc = memberdef.find("location")
+    line = int(loc.get("line", 0))
+    try:
+        bodyend = int(loc.get("bodyend", line))
+    except ValueError:
+        bodyend = line
+    if bodyend < line:
+        bodyend = line
+    start = line
+    if memberdef.find("templateparamlist") is not None and fpath.exists():
+        text = fpath.read_text(errors="replace").splitlines()
+        for ln in range(line - 1, max(0, line - 25), -1):
+            if 0 < ln <= len(text) and text[ln - 1].lstrip().startswith("template"):
+                start = ln
+                break
+    return set(range(start, bodyend + 1))
+
+
+def extract_tparam_names(tpl):
+    names = []
+    for tp in tpl.findall("param"):
+        declname = tp.findtext("declname", "").strip()
+        if declname:
+            names.append(declname)
+            continue
+        type_elem = tp.find("type")
+        if type_elem is not None:
+            full_type = " ".join("".join(type_elem.itertext()).split())
+            tname = full_type.replace("typename", "").replace("class", "").strip()
+            if tname:
+                names.append(tname)
+    return names
 
 
 def run(cmd, **kwargs):
@@ -180,12 +215,7 @@ def check_entity(name, kind, memberdef, param_elems):
     # Check @tparam for template parameters, excluding skipped ones
     tpl = memberdef.find("templateparamlist")
     if tpl is not None:
-        declared_tparams = []
-        for tp in tpl.findall("param"):
-            # type is e.g. "typename Torus" or "class KSTorus"
-            tname = tp.findtext("type", "").replace("typename", "").replace("class", "").strip()
-            if tname and tname not in SKIP_TPARAMS:
-                declared_tparams.append(tname)
+        declared_tparams = [t for t in extract_tparam_names(tpl) if t not in SKIP_TPARAMS]
 
         documented_tparams = set()
         for paramlist in memberdef.iter("parameterlist"):
@@ -235,7 +265,7 @@ def parse_xml_issues(xml_dir, added, root):
                 continue
             fpath = resolve(loc.get("file", ""), root)
             line = int(loc.get("line", 0))
-            if fpath not in added or line not in added[fpath]:
+            if fpath not in added or not (memberdef_span(compound, fpath) & added[fpath]):
                 continue
             cname = compound.findtext("compoundname", "")
             if is_empty(compound.find("briefdescription")):
@@ -243,11 +273,7 @@ def parse_xml_issues(xml_dir, added, root):
                 continue
             tpl = compound.find("templateparamlist")
             if tpl is not None:
-                declared_tparams = []
-                for tp in tpl.findall("param"):
-                    tname = tp.findtext("type", "").replace("typename", "").replace("class", "").strip()
-                    if tname and tname not in SKIP_TPARAMS:
-                        declared_tparams.append(tname)
+                declared_tparams = [t for t in extract_tparam_names(tpl) if t not in SKIP_TPARAMS]
                 documented_tparams = set()
                 for paramlist in compound.iter("parameterlist"):
                     if paramlist.get("kind") == "templateparam":
@@ -270,7 +296,7 @@ def parse_xml_issues(xml_dir, added, root):
                 continue
             fpath = resolve(loc.get("file", ""), root)
             line = int(loc.get("line", 0))
-            if fpath not in added or line not in added[fpath]:
+            if fpath not in added or not (memberdef_span(memberdef, fpath) & added[fpath]):
                 continue
             name = memberdef.findtext("name", "")
             if kind == "function":

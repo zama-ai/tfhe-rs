@@ -1,11 +1,11 @@
 #ifndef AES_CUH
 #define AES_CUH
 
-#include "../../include/aes/aes_utilities.h"
-#include "../integer/integer.cuh"
-#include "../integer/radix_ciphertext.cuh"
-#include "../integer/scalar_addition.cuh"
-#include "../linearalgebra/addition.cuh"
+#include "aes/aes_utilities.h"
+#include "integer/integer.cuh"
+#include "integer/radix_ciphertext.cuh"
+#include "integer/scalar_addition.cuh"
+#include "linearalgebra/addition.cuh"
 
 /**
  * Encrypted AES, bitsliced.

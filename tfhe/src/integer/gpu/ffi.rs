@@ -6939,6 +6939,7 @@ pub(crate) unsafe fn cuda_backend_expand<T: UnsignedInteger, KST: UnsignedIntege
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) unsafe fn cuda_backend_unchecked_aes_ctr_encrypt<T: UnsignedInteger>(
     streams: &CudaStreams,
     output: &mut CudaRadixCiphertext,
@@ -7019,6 +7020,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_aes_ctr_encrypt<T: UnsignedInteger>(
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) unsafe fn cuda_backend_unchecked_aes_ctr_256_encrypt<T: UnsignedInteger>(
     streams: &CudaStreams,
     output: &mut CudaRadixCiphertext,
@@ -7094,6 +7096,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_aes_ctr_256_encrypt<T: UnsignedInteg
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) fn cuda_backend_get_aes_ctr_encrypt_size_on_gpu(
     streams: &CudaStreams,
     num_aes_inputs: u32,
@@ -7133,6 +7136,7 @@ pub(crate) fn cuda_backend_get_aes_ctr_encrypt_size_on_gpu(
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) unsafe fn cuda_backend_aes_key_expansion<T: UnsignedInteger>(
     streams: &CudaStreams,
     expanded_keys: &mut CudaRadixCiphertext,
@@ -7192,6 +7196,7 @@ pub(crate) unsafe fn cuda_backend_aes_key_expansion<T: UnsignedInteger>(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) fn cuda_backend_get_aes_key_expansion_size_on_gpu(
     streams: &CudaStreams,
     message_modulus: MessageModulus,
@@ -7227,6 +7232,7 @@ pub(crate) fn cuda_backend_get_aes_key_expansion_size_on_gpu(
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) unsafe fn cuda_backend_aes_key_expansion_256<T: UnsignedInteger>(
     streams: &CudaStreams,
     expanded_keys: &mut CudaRadixCiphertext,
@@ -7286,6 +7292,7 @@ pub(crate) unsafe fn cuda_backend_aes_key_expansion_256<T: UnsignedInteger>(
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) fn cuda_backend_get_aes_key_expansion_256_size_on_gpu(
     streams: &CudaStreams,
     message_modulus: MessageModulus,
@@ -10128,28 +10135,34 @@ pub fn extract_glwe<T: UnsignedInteger>(
     }
 }
 
-const TRIVIUM_KEY_BITS: usize = 80;
-const KREYVIUM_KEY_BITS: usize = 128;
-const TRIVIUM_REGISTER_A_BITS: usize = 93;
-// 2_2 params mandatory
-const TRIVIUM_REQUIRED_MESSAGE_MODULUS: u64 = 4;
-const TRIVIUM_REQUIRED_CARRY_MODULUS: u64 = 4;
-const TRIVIUM_MAX_NUM_INPUTS: u32 = 65_000;
+#[cfg(feature = "gpu-experimental-transciphering")]
+mod transciphering_consts {
+    pub(super) const TRIVIUM_KEY_BITS: usize = 80;
+    pub(super) const KREYVIUM_KEY_BITS: usize = 128;
+    pub(super) const TRIVIUM_REGISTER_A_BITS: usize = 93;
+    // 2_2 params mandatory
+    pub(super) const TRIVIUM_REQUIRED_MESSAGE_MODULUS: u64 = 4;
+    pub(super) const TRIVIUM_REQUIRED_CARRY_MODULUS: u64 = 4;
+    pub(super) const TRIVIUM_MAX_NUM_INPUTS: u32 = 65_000;
 
-// The FastKreyvium kernels run the keystream loop with the Z4 single-bit-extraction algorithm: a
-// 1-bit message with a single padding bit, so message_modulus is 2 and carry_modulus is 1
-// (Delta = q/4). This differs from the 2_2 encoding that the original Kreyvium and Trivium use.
-const FAST_KREYVIUM_REQUIRED_MESSAGE_MODULUS: u64 = 2;
-const FAST_KREYVIUM_REQUIRED_CARRY_MODULUS: u64 = 1;
-const FAST_KREYVIUM_KEY_BITS: usize = 128;
-const FAST_KREYVIUM_REGISTER_A_BITS: usize = 93;
+    // The FastKreyvium kernels run the keystream loop with the Z4 single-bit-extraction algorithm:
+    // a 1-bit message with a single padding bit, so message_modulus is 2 and carry_modulus is 1
+    // (Delta = q/4). This differs from the 2_2 encoding that the original Kreyvium and Trivium use.
+    pub(super) const FAST_KREYVIUM_REQUIRED_MESSAGE_MODULUS: u64 = 2;
+    pub(super) const FAST_KREYVIUM_REQUIRED_CARRY_MODULUS: u64 = 1;
+    pub(super) const FAST_KREYVIUM_KEY_BITS: usize = 128;
+    pub(super) const FAST_KREYVIUM_REGISTER_A_BITS: usize = 93;
+}
+#[cfg(feature = "gpu-experimental-transciphering")]
+use transciphering_consts::*;
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) unsafe fn cuda_backend_trivium_init<T: UnsignedInteger>(
     streams: &CudaStreams,
     a: &mut CudaRadixCiphertext,
@@ -10258,12 +10271,13 @@ pub(crate) unsafe fn cuda_backend_trivium_init<T: UnsignedInteger>(
     update_noise_degree(c, &ffi_c);
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) unsafe fn cuda_backend_trivium_step<T: UnsignedInteger>(
     streams: &CudaStreams,
     keystream_output: &mut CudaRadixCiphertext,
@@ -10359,12 +10373,13 @@ pub(crate) unsafe fn cuda_backend_trivium_step<T: UnsignedInteger>(
     update_noise_degree(c, &ffi_c);
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) unsafe fn cuda_backend_kreyvium_init<T: UnsignedInteger>(
     streams: &CudaStreams,
     a: &mut CudaRadixCiphertext,
@@ -10506,12 +10521,13 @@ pub(crate) unsafe fn cuda_backend_kreyvium_init<T: UnsignedInteger>(
     update_noise_degree(iv_reg, &ffi_iv_reg);
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) unsafe fn cuda_backend_kreyvium_step<T: UnsignedInteger>(
     streams: &CudaStreams,
     keystream_output: &mut CudaRadixCiphertext,
@@ -10641,12 +10657,13 @@ pub(crate) unsafe fn cuda_backend_kreyvium_step<T: UnsignedInteger>(
     update_noise_degree(iv_reg, &ffi_iv_reg);
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) unsafe fn cuda_backend_fast_kreyvium_init<T: UnsignedInteger>(
     streams: &CudaStreams,
     a: &mut CudaRadixCiphertext,
@@ -10788,12 +10805,13 @@ pub(crate) unsafe fn cuda_backend_fast_kreyvium_init<T: UnsignedInteger>(
     update_noise_degree(iv_reg, &ffi_iv_reg);
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) unsafe fn cuda_backend_fast_kreyvium_step<T: UnsignedInteger>(
     streams: &CudaStreams,
     keystream_output: &mut CudaRadixCiphertext,
@@ -11182,7 +11200,7 @@ pub(crate) unsafe fn cuda_backend_oprf_bitonic_shuffle<T: UnsignedInteger>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
@@ -11190,6 +11208,7 @@ pub(crate) unsafe fn cuda_backend_oprf_bitonic_shuffle<T: UnsignedInteger>(
 ///   undefined behavior.
 ///
 /// k_first and k_second are (k0, k1) to encrypt, (k1, k0) to decrypt.
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) unsafe fn cuda_backend_prince_key_prep<T: UnsignedInteger>(
     streams: &CudaStreams,
     key_bits_first: &mut CudaRadixCiphertext,
@@ -11330,7 +11349,7 @@ pub(crate) unsafe fn cuda_backend_prince_key_prep<T: UnsignedInteger>(
     update_noise_degree(kap_bw_second, &cuda_ffi_kap_bw_second);
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
@@ -11339,6 +11358,7 @@ pub(crate) unsafe fn cuda_backend_prince_key_prep<T: UnsignedInteger>(
 ///
 /// The key material must come from a key prep in the same direction as
 /// is_decrypt.
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) unsafe fn cuda_backend_prince<T: UnsignedInteger>(
     streams: &CudaStreams,
     output: &mut CudaRadixCiphertext,
@@ -11493,6 +11513,7 @@ pub(crate) unsafe fn cuda_backend_prince<T: UnsignedInteger>(
     update_noise_degree(output, &cuda_ffi_output);
 }
 
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) fn cuda_backend_get_prince_key_prep_size_on_gpu(
     streams: &CudaStreams,
     message_modulus: MessageModulus,
@@ -11520,6 +11541,7 @@ pub(crate) fn cuda_backend_get_prince_key_prep_size_on_gpu(
     size
 }
 
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) fn cuda_backend_get_prince_size_on_gpu(
     streams: &CudaStreams,
     num_prince_inputs: u32,

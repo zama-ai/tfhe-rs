@@ -29,6 +29,7 @@ use crate::shortint::server_key::{
     generate_lookup_table, LookupTableOwned, LookupTableSize, ManyLookupTableOwned,
 };
 use crate::shortint::{PBSOrder, PaddingBit, ShortintEncoding};
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub use kreyvium::CudaKreyviumStream;
 pub use oprf::{CudaOprfServerKey, CudaOprfServerKeyView, GenericCudaOprfServerKey};
 pub use shuffle::{AttackerAdvantage, BitonicShuffleKeySize, CollisionProbability};
@@ -63,12 +64,18 @@ mod sub;
 mod vector_comparisons;
 mod vector_find;
 
+#[cfg(feature = "gpu-experimental-transciphering")]
 mod aes;
+#[cfg(feature = "gpu-experimental-transciphering")]
 mod aes256;
+#[cfg(feature = "gpu-experimental-transciphering")]
 mod kreyvium;
 pub(crate) mod kv_store;
+#[cfg(feature = "gpu-experimental-transciphering")]
 mod prince;
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) use kreyvium::CudaKreyviumState;
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub use prince::CudaPrinceKeys;
 #[cfg(test)]
 mod tests_long_run;
@@ -78,6 +85,7 @@ mod tests_noise_distribution;
 mod tests_signed;
 #[cfg(test)]
 pub(crate) mod tests_unsigned;
+#[cfg(feature = "gpu-experimental-transciphering")]
 mod trivium;
 
 impl CudaServerKey {
