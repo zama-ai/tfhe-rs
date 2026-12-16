@@ -440,7 +440,8 @@ mod tests {
     use super::*;
     use crate::curve_api::bls12_446::{G1Affine, G2Affine, Zp, G1, G2};
 
-    const MSM_SIZES: [usize; 7] = [1, 2, 7, 32, 64, 256, 1024];
+    /// 129 is more than one block of 128 points in the GPU MSM.
+    const MSM_SIZES: [usize; 8] = [1, 2, 7, 32, 64, 129, 256, 1024];
     const TEST_COUNT: usize = 10;
 
     fn random_g1_affine_points(rng: &mut dyn rand::RngCore, n: usize) -> Vec<G1Affine> {
@@ -480,6 +481,19 @@ mod tests {
                 assert_eq!(wnaf_result, ark_result, "G1 MSM mismatch for n={n}");
             }
         }
+
+        // All-zero scalars give the identity
+        for n in MSM_SIZES {
+            let bases = random_g1_affine_points(rng, n);
+            let scalars = vec![Zp::ZERO; n];
+            assert_eq!(msm_wnaf_g1_446(&bases, &scalars), G1::ZERO, "n={n}");
+            #[cfg(feature = "gpu")]
+            assert_eq!(
+                crate::gpu::g1_msm_gpu(&bases, &scalars, 0),
+                G1::ZERO,
+                "G1 GPU MSM with all-zero scalars, n={n}"
+            );
+        }
     }
 
     #[test]
@@ -498,6 +512,19 @@ mod tests {
 
                 assert_eq!(wnaf_result, ark_result, "G2 MSM mismatch for n={n}");
             }
+        }
+
+        // All-zero scalars give the identity
+        for n in MSM_SIZES {
+            let bases = random_g2_affine_points(rng, n);
+            let scalars = vec![Zp::ZERO; n];
+            assert_eq!(msm_wnaf_g2_446(&bases, &scalars), G2::ZERO, "n={n}");
+            #[cfg(feature = "gpu")]
+            assert_eq!(
+                crate::gpu::g2_msm_gpu(&bases, &scalars, 0),
+                G2::ZERO,
+                "G2 GPU MSM with all-zero scalars, n={n}"
+            );
         }
     }
 
@@ -525,6 +552,12 @@ mod tests {
                 let ark_result = G1Affine::multi_mul_scalar(&bases, &scalars);
 
                 assert_eq!(wnaf_result, ark_result, "G1 MSM mismatch for n={n}");
+                #[cfg(feature = "gpu")]
+                assert_eq!(
+                    crate::gpu::g1_msm_gpu(&bases, &scalars, 0),
+                    ark_result,
+                    "G1 GPU MSM mismatch for n={n}"
+                );
             }
         }
 
@@ -535,8 +568,12 @@ mod tests {
         let bases = [zero, generator];
         let scalars = [Zp::ONE, Zp::ONE];
         assert_eq!(msm_wnaf_g1_446(&bases, &scalars), G1::GENERATOR);
+        #[cfg(feature = "gpu")]
+        assert_eq!(crate::gpu::g1_msm_gpu(&bases, &scalars, 0), G1::GENERATOR);
 
         assert_eq!(msm_wnaf_g1_446(&[], &[]), G1::ZERO);
+        #[cfg(feature = "gpu")]
+        assert_eq!(crate::gpu::g1_msm_gpu(&[], &[], 0), G1::ZERO);
     }
 
     #[test]
@@ -563,6 +600,12 @@ mod tests {
                 let ark_result = G2Affine::multi_mul_scalar(&bases, &scalars);
 
                 assert_eq!(wnaf_result, ark_result, "G2 MSM mismatch for n={n}");
+                #[cfg(feature = "gpu")]
+                assert_eq!(
+                    crate::gpu::g2_msm_gpu(&bases, &scalars, 0),
+                    ark_result,
+                    "G2 GPU MSM mismatch for n={n}"
+                );
             }
         }
 
@@ -573,7 +616,11 @@ mod tests {
         let bases = [zero, generator];
         let scalars = [Zp::ONE, Zp::ONE];
         assert_eq!(msm_wnaf_g2_446(&bases, &scalars), G2::GENERATOR);
+        #[cfg(feature = "gpu")]
+        assert_eq!(crate::gpu::g2_msm_gpu(&bases, &scalars, 0), G2::GENERATOR);
 
         assert_eq!(msm_wnaf_g2_446(&[], &[]), G2::ZERO);
+        #[cfg(feature = "gpu")]
+        assert_eq!(crate::gpu::g2_msm_gpu(&[], &[], 0), G2::ZERO);
     }
 }

@@ -438,14 +438,52 @@ mod zk {
         }
     }
 
+    /// This test runs with a casting key to the small key and with a casting key to the big key.
     #[cfg(feature = "gpu")]
     #[test]
     fn test_proven_compact_ciphertext_list_re_rand_cpu_gpu_compatibility() {
-        use crate::core_crypto::gpu::CudaStreams;
-        use crate::integer::gpu::zk::CudaProvenCompactCiphertextList;
-        use crate::shortint::parameters::test_params::TEST_PARAM_PKE_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128_ZKV2;
+        use crate::shortint::parameters::test_params::{
+            TEST_PARAM_KEYSWITCH_PKE_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+            TEST_PARAM_PKE_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128_ZKV2,
+        };
 
-        let pke_params = TEST_PARAM_PKE_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128_ZKV2;
+        for (pke_params, ksk_params) in [
+            (
+                TEST_PARAM_PKE_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128_ZKV2,
+                TEST_PARAM_KEYSWITCH_PKE_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+            ),
+            (
+                TEST_PARAM_PKE_TO_BIG_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128_ZKV2,
+                TEST_PARAM_KEYSWITCH_PKE_TO_BIG_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+            ),
+        ] {
+            proven_compact_ciphertext_list_re_rand_cpu_gpu_compatibility(pke_params, ksk_params);
+        }
+    }
+
+    /// A proven list re-randomized on the CPU and on the GPU with the same seed gives the same
+    /// list. On the GPU, the expansions without re-randomization, with re-randomization, and
+    /// with verification and re-randomization decrypt to the input values and give blocks with
+    /// the degree of a fresh encryption and the nominal noise level.
+    #[cfg(feature = "gpu")]
+    fn proven_compact_ciphertext_list_re_rand_cpu_gpu_compatibility(
+        pke_params: crate::shortint::parameters::CompactPublicKeyEncryptionParameters,
+        ksk_params: crate::shortint::parameters::ShortintKeySwitchingParameters,
+    ) {
+        use crate::core_crypto::gpu::CudaStreams;
+        use crate::integer::gpu::ciphertext::boolean_value::CudaBooleanBlock;
+        use crate::integer::gpu::ciphertext::{
+            CudaSignedRadixCiphertext, CudaUnsignedRadixCiphertext,
+        };
+        use crate::integer::gpu::key_switching_key::{
+            CudaKeySwitchingKey, CudaKeySwitchingKeyMaterial,
+        };
+        use crate::integer::gpu::zk::CudaProvenCompactCiphertextList;
+        use crate::integer::gpu::CudaServerKey;
+        use crate::integer::CompressedServerKey;
+        use crate::shortint::ciphertext::{Degree, NoiseLevel};
+
+        let fhe_params = TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
 
         let compact_private_key = CompactPrivateKey::new(pke_params);
         let pk = CompactPublicKey::new(&compact_private_key);
@@ -464,6 +502,7 @@ mod zk {
             .push(clear_a)
             .push(clear_b)
             .push(false)
+            .push(true)
             .build_with_proof_packed(&crs, metadata, ZkComputeLoad::Proof)
             .unwrap();
 
@@ -473,18 +512,8 @@ mod zk {
         // Simulate a 256 bits nonce
         let nonce: [u8; 256 / 8] = core::array::from_fn(|_| rand::random());
 
-        // Create two identical seeds from the same context inputs
-        let cpu_seed = {
-            let mut ctx = ReRandomizationContext::new(
-                rerand_domain_separator,
-                [b"expand".as_slice(), nonce.as_slice()],
-                compact_public_encryption_domain_separator,
-            );
-            ctx.add_proven_ciphertext_list(&proven_ct);
-            ctx.finalize().next_seed().unwrap()
-        };
-
-        let gpu_seed = {
+        // A seed can only be used once, so each call makes a new one from the same context inputs
+        let seed = || {
             let mut ctx = ReRandomizationContext::new(
                 rerand_domain_separator,
                 [b"expand".as_slice(), nonce.as_slice()],
@@ -495,15 +524,16 @@ mod zk {
         };
 
         // Re-randomize on CPU
-        cpu_list.re_randomize(&pk, cpu_seed).unwrap();
+        cpu_list.re_randomize(&pk, seed()).unwrap();
 
         // Re-randomize on GPU
         let streams = CudaStreams::new_multi_gpu();
-        let mut gpu_list = CudaProvenCompactCiphertextList::from_proven_compact_ciphertext_list(
+        let gpu_input = CudaProvenCompactCiphertextList::from_proven_compact_ciphertext_list(
             &proven_ct, &streams,
         )
         .unwrap();
-        gpu_list.re_randomize(&pk, gpu_seed, &streams).unwrap();
+        let mut gpu_list = gpu_input.duplicate(&streams);
+        gpu_list.re_randomize(&pk, seed(), &streams).unwrap();
 
         // Read ciphertext data back from GPU and reconstruct an integer proven list
         let gpu_compact_lists = gpu_list
@@ -525,5 +555,105 @@ mod zk {
         };
 
         assert!(cpu_list == gpu_on_cpu);
+
+        // Expand the two re-randomized lists and decrypt them
+        let cks = ClientKey::new(fhe_params);
+        let compressed_sks = CompressedServerKey::new_radix_compressed_server_key(&cks);
+        let sks = compressed_sks.decompress();
+        let ksk = KeySwitchingKey::new((&compact_private_key, None), (&cks, &sks), ksk_params);
+        let gpu_sks = CudaServerKey::decompress_from_cpu(&compressed_sks, &streams);
+        let d_ksk_material = CudaKeySwitchingKeyMaterial::from_key_switching_key(&ksk, &streams);
+        let d_ksk =
+            CudaKeySwitchingKey::from_cuda_key_switching_key_material(&d_ksk_material, &gpu_sks);
+
+        let cpu_expander = cpu_list
+            .expand_without_verification(
+                IntegerCompactCiphertextListExpansionMode::CastAndUnpackIfNecessary(ksk.as_view()),
+            )
+            .unwrap();
+        let a: RadixCiphertext = cpu_expander.get(0).unwrap().unwrap();
+        let b: SignedRadixCiphertext = cpu_expander.get(1).unwrap().unwrap();
+        let c: BooleanBlock = cpu_expander.get(2).unwrap().unwrap();
+        let d: BooleanBlock = cpu_expander.get(3).unwrap().unwrap();
+        assert_eq!(cks.decrypt_radix::<u64>(&a), clear_a, "CPU");
+        assert_eq!(cks.decrypt_signed_radix::<i8>(&b), clear_b, "CPU");
+        assert!(!cks.decrypt_bool(&c), "CPU");
+        assert!(cks.decrypt_bool(&d), "CPU");
+        assert!(cpu_expander.get::<BooleanBlock>(4).unwrap().is_none());
+
+        let gpu_expanders = [
+            gpu_input
+                .expand_without_verification(&d_ksk, &streams)
+                .unwrap(),
+            gpu_input
+                .re_randomize_and_expand_without_verification(&d_ksk, &pk, seed(), &streams)
+                .unwrap(),
+            gpu_input
+                .verify_re_randomize_and_expand(&crs, &pk, metadata, &d_ksk, seed(), &streams)
+                .unwrap(),
+            gpu_list
+                .expand_without_verification(&d_ksk, &streams)
+                .unwrap(),
+        ];
+
+        // For each GPU expansion, the blocks of each item with the degree of a fresh encryption
+        let integer_degree = Degree::new(fhe_params.message_modulus.0 - 1);
+        let expanded_blocks = gpu_expanders.map(|expander| {
+            assert_eq!(expander.len(), 4);
+            let a: CudaUnsignedRadixCiphertext = expander.get(0, &streams).unwrap().unwrap();
+            let b: CudaSignedRadixCiphertext = expander.get(1, &streams).unwrap().unwrap();
+            let c: CudaBooleanBlock = expander.get(2, &streams).unwrap().unwrap();
+            let d: CudaBooleanBlock = expander.get(3, &streams).unwrap().unwrap();
+            assert!(expander
+                .get::<CudaBooleanBlock>(4, &streams)
+                .unwrap()
+                .is_none());
+            let a = a.to_radix_ciphertext(&streams);
+            let b = b.to_signed_radix_ciphertext(&streams);
+            let c = c.to_boolean_block(&streams);
+            let d = d.to_boolean_block(&streams);
+            assert_eq!(cks.decrypt_radix::<u64>(&a), clear_a, "GPU");
+            assert_eq!(cks.decrypt_signed_radix::<i8>(&b), clear_b, "GPU");
+            assert!(!cks.decrypt_bool(&c), "GPU");
+            assert!(cks.decrypt_bool(&d), "GPU");
+            [
+                (a.blocks, integer_degree),
+                (b.blocks, integer_degree),
+                (vec![c.0], Degree::new(1)),
+                (vec![d.0], Degree::new(1)),
+            ]
+        });
+
+        for (expansion_idx, items) in expanded_blocks.iter().enumerate() {
+            for (item_idx, (blocks, expected_degree)) in items.iter().enumerate() {
+                for (block_idx, block) in blocks.iter().enumerate() {
+                    let context =
+                        format!("expansion {expansion_idx}, item {item_idx}, block {block_idx}");
+                    assert_eq!(block.degree, *expected_degree, "degree, {context}");
+                    assert_eq!(
+                        block.noise_level(),
+                        NoiseLevel::NOMINAL,
+                        "noise level, {context}"
+                    );
+                }
+            }
+        }
+
+        // The re-randomized expansions use the same seed, so they are equal, and each of their
+        // blocks is different from the block of the expansion without re-randomization
+        let [not_re_randomized, re_randomized, verified_re_randomized, re_randomized_before_expand] =
+            expanded_blocks.map(|items| {
+                items
+                    .into_iter()
+                    .flat_map(|(blocks, _)| blocks.into_iter().map(|block| block.ct))
+                    .collect::<Vec<_>>()
+            });
+        assert_eq!(re_randomized, verified_re_randomized);
+        assert_eq!(re_randomized, re_randomized_before_expand);
+        assert_eq!(re_randomized.len(), not_re_randomized.len());
+        for (block_idx, (block, other)) in re_randomized.iter().zip(&not_re_randomized).enumerate()
+        {
+            assert_ne!(block, other, "block {block_idx}");
+        }
     }
 }

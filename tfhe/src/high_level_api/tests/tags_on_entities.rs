@@ -183,11 +183,19 @@ fn test_tag_propagation_zk_pok_gpu() {
         .build_with_proof_packed(&crs, metadata, crate::zk::ZkComputeLoad::Proof)
         .unwrap();
 
+    let mut list_packed: crate::ProvenCompactCiphertextList =
+        serialize_then_deserialize(&list_packed);
+    assert_eq!(list_packed.tag(), cks.tag());
+    list_packed.move_to_current_device().unwrap();
+    assert_eq!(list_packed.current_device(), Device::CudaGpu);
+    assert_eq!(list_packed.tag(), cks.tag());
+
     let expander = list_packed.verify_and_expand(&crs, &cpk, metadata).unwrap();
 
     {
         let au32: FheUint32 = expander.get(0).unwrap().unwrap();
         let bu32: FheUint32 = expander.get(1).unwrap().unwrap();
+        assert_eq!(au32.current_device(), Device::CudaGpu);
         assert_eq!(au32.tag(), cks.tag());
         assert_eq!(bu32.tag(), cks.tag());
 
@@ -443,7 +451,7 @@ fn test_tag_propagation(
     }
 
     // Test compact public key stuff
-    if device == Device::Cpu {
+    {
         let cpk = CompactPublicKey::new(&cks);
         let cpk = serialize_then_deserialize(&cpk);
         assert_eq!(cpk.tag(), cks.tag());
@@ -461,6 +469,7 @@ fn test_tag_propagation(
             {
                 let au32: FheUint32 = expander.get(0).unwrap().unwrap();
                 let bu32: FheUint32 = expander.get(1).unwrap().unwrap();
+                assert_eq!(au32.current_device(), device);
                 assert_eq!(au32.tag(), cks.tag());
                 assert_eq!(bu32.tag(), cks.tag());
 
@@ -489,7 +498,8 @@ fn test_tag_propagation(
             }
         };
 
-        {
+        // The GPU only expands packed lists
+        if device == Device::Cpu {
             let list = builder.build();
             let list: CompactCiphertextList = serialize_then_deserialize(&list);
             assert_eq!(list.tag(), cks.tag());
@@ -498,9 +508,16 @@ fn test_tag_propagation(
 
         {
             let list_packed = builder.build_packed();
-            let list_packed: CompactCiphertextList = serialize_then_deserialize(&list_packed);
+            let mut list_packed: CompactCiphertextList = serialize_then_deserialize(&list_packed);
             assert_eq!(list_packed.tag(), cks.tag());
             expand_and_check_tags(list_packed.expand().unwrap(), &cks);
+
+            if device != Device::Cpu {
+                list_packed.move_to_current_device().unwrap();
+                assert_eq!(list_packed.current_device(), device);
+                assert_eq!(list_packed.tag(), cks.tag());
+                expand_and_check_tags(list_packed.expand().unwrap(), &cks);
+            }
         }
     }
 }
