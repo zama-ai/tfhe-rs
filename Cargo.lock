@@ -3688,6 +3688,7 @@ dependencies = [
  "ron",
  "semver",
  "serde",
+ "sha3",
  "strum",
 ]
 
