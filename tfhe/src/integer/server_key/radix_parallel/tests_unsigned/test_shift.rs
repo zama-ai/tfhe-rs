@@ -27,6 +27,10 @@ create_parameterized_test!(integer_right_shift_amount_of_another_width {
     PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     TEST_PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128,
 });
+// Legacy shift requires 2 message bits and 2 carry bits
+create_parameterized_test!(integer_legacy_overshift_amount_reduction {
+    PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+});
 
 fn integer_unchecked_left_shift<P>(param: P)
 where
@@ -277,27 +281,70 @@ where
     }
 }
 
-#[test]
-fn legacy_overshift_amount_reduction() {
+fn integer_legacy_overshift_amount_reduction<P>(param: P)
+where
+    P: Into<TestParameters>,
+{
+    let left_shift =
+        CpuFunctionExecutor::new(&|sks: &ServerKey,
+                                   ct: &RadixCiphertext,
+                                   amount: &RadixCiphertext| {
+            sks.legacy_shift().left_shift_parallelized(ct, amount)
+        });
+    let right_shift =
+        CpuFunctionExecutor::new(&|sks: &ServerKey,
+                                   ct: &RadixCiphertext,
+                                   amount: &RadixCiphertext| {
+            sks.legacy_shift().right_shift_parallelized(ct, amount)
+        });
+    legacy_overshift_amount_reduction_test(param, left_shift, right_shift);
+}
+
+/// Encrypted amounts for a six-bit ciphertext (three blocks): the legacy shift
+/// reduces them modulo eight, the width rounded up to a power of two. Random
+/// amounts are appended to the fixed ones.
+pub(crate) fn legacy_overshift_amounts(rng: &mut impl Rng) -> Vec<u64> {
+    let mut amounts = vec![1u64, 5, 6, 7, 8, 9, 65];
+    amounts.extend((0..2).map(|_| u64::from(rng.gen::<u8>())));
+    amounts
+}
+
+pub(crate) fn legacy_overshift_amount_reduction_test<P, L, R>(
+    param: P,
+    mut left_shift: L,
+    mut right_shift: R,
+) where
+    P: Into<TestParameters>,
+    L: for<'a> FunctionExecutor<(&'a RadixCiphertext, &'a RadixCiphertext), RadixCiphertext>,
+    R: for<'a> FunctionExecutor<(&'a RadixCiphertext, &'a RadixCiphertext), RadixCiphertext>,
+{
     use crate::integer::IntegerRadixCiphertext;
 
-    let (cks, sks) = KEY_CACHE.get_from_params(PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128);
-    let legacy = sks.legacy_shift();
-    // Six bits: scalar amounts wrap at six, encrypted amounts wrap at eight.
-    let positive = cks.encrypt_radix(19u64, 3);
-    let negative = cks.encrypt_signed_radix(-19i64, 3);
-    for amount in [1u64, 5, 6, 8, 9, 65] {
-        let encrypted = cks.encrypt_radix(amount, 4);
-        let left = legacy.left_shift_parallelized(&positive, &encrypted);
-        let right = legacy.right_shift_parallelized(&negative, &encrypted);
-        assert!(left.is_clean() && right.is_clean());
-        assert_eq!(cks.decrypt_radix::<u64>(&left), (19 << (amount % 8)) & 63);
-        assert_eq!(cks.decrypt_signed_radix::<i64>(&right), -19 >> (amount % 8));
+    let (cks, sks) = KEY_CACHE.get_from_params(param);
+    let sks = Arc::new(sks);
+    let radix_cks = RadixClientKey::from((cks.clone(), NB_CTXT));
+    left_shift.setup(&radix_cks, sks.clone());
+    right_shift.setup(&radix_cks, sks);
 
-        let wide = (1u128 << 64) + u128::from(amount);
-        let left = legacy.scalar_left_shift_parallelized(&positive, wide);
-        let right = legacy.scalar_right_shift_parallelized(&negative, wide);
-        assert_eq!(cks.decrypt_radix::<u64>(&left), (19 << (wide % 6)) & 63);
-        assert_eq!(cks.decrypt_signed_radix::<i64>(&right), -19 >> (wide % 6));
+    let mut rng = rand::thread_rng();
+    let values = [19u64, rng.gen_range(0..64)];
+    for amount in legacy_overshift_amounts(&mut rng) {
+        let encrypted = cks.encrypt_radix(amount, 4);
+        for value in values {
+            let ct = cks.encrypt_radix(value, 3);
+            let left = left_shift.execute((&ct, &encrypted));
+            let right = right_shift.execute((&ct, &encrypted));
+            assert!(left.is_clean() && right.is_clean());
+            assert_eq!(
+                cks.decrypt_radix::<u64>(&left),
+                (value << (amount % 8)) & 63,
+                "{value} << {amount}"
+            );
+            assert_eq!(
+                cks.decrypt_radix::<u64>(&right),
+                value >> (amount % 8),
+                "{value} >> {amount}"
+            );
+        }
     }
 }

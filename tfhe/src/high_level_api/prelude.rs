@@ -27,7 +27,8 @@ pub use crate::high_level_api::strings::traits::*;
 pub use crate::high_level_api::traits::{
     AddSizeOnGpu, BitAndSizeOnGpu, BitNotSizeOnGpu, BitOrSizeOnGpu, BitXorSizeOnGpu,
     CastIntoSizeOnGpu, DivRemSizeOnGpu, DivSizeOnGpu, FheEqSizeOnGpu, FheMaxSizeOnGpu,
-    FheMinSizeOnGpu, FheOrdSizeOnGpu, IfThenElseSizeOnGpu, MulSizeOnGpu, NegSizeOnGpu,
-    RemSizeOnGpu, RerandSizeOnGpu, RotateLeftSizeOnGpu, RotateRightSizeOnGpu, ShlSizeOnGpu,
-    ShrSizeOnGpu, SizeOnGpu, SquashNoiseSizeOnGpu, SubSizeOnGpu,
+    FheMinSizeOnGpu, FheOrdSizeOnGpu, IfThenElseSizeOnGpu, LegacyLeftShiftSizeOnGpu,
+    LegacyRightShiftSizeOnGpu, MulSizeOnGpu, NegSizeOnGpu, RemSizeOnGpu, RerandSizeOnGpu,
+    RotateLeftSizeOnGpu, RotateRightSizeOnGpu, ShlSizeOnGpu, ShrSizeOnGpu, SizeOnGpu,
+    SquashNoiseSizeOnGpu, SubSizeOnGpu,
 };

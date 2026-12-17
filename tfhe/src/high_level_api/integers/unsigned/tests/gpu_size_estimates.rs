@@ -236,6 +236,41 @@ macro_rules! check_unsigned {
             || a.get_rotate_right_size_on_gpu(&b),
             || (&a).rotate_right(&b),
         );
+        // Amounts with fewer, as many or more blocks than the value
+        let mut amount_8 = FheUint8::encrypt(3u8, ck);
+        let mut amount_64 = FheUint64::encrypt(3u8, ck);
+        amount_8.move_to_current_device();
+        amount_64.move_to_current_device();
+        check(
+            &format!("{name} legacy shl"),
+            || a.get_legacy_left_shift_size_on_gpu(&b),
+            || a.legacy_left_shift(&b),
+        );
+        check(
+            &format!("{name} legacy shr"),
+            || a.get_legacy_right_shift_size_on_gpu(&b),
+            || a.legacy_right_shift(&b),
+        );
+        check(
+            &format!("{name} legacy shl by an 8-bit amount"),
+            || a.get_legacy_left_shift_size_on_gpu(&amount_8),
+            || a.legacy_left_shift(&amount_8),
+        );
+        check(
+            &format!("{name} legacy shl by a 64-bit amount"),
+            || a.get_legacy_left_shift_size_on_gpu(&amount_64),
+            || a.legacy_left_shift(&amount_64),
+        );
+        check(
+            &format!("{name} legacy shr by an 8-bit amount"),
+            || a.get_legacy_right_shift_size_on_gpu(&amount_8),
+            || a.legacy_right_shift(&amount_8),
+        );
+        check(
+            &format!("{name} legacy shr by a 64-bit amount"),
+            || a.get_legacy_right_shift_size_on_gpu(&amount_64),
+            || a.legacy_right_shift(&amount_64),
+        );
         check(
             &format!("{name} sub"),
             || a.get_sub_size_on_gpu(&b),
@@ -335,6 +370,16 @@ macro_rules! check_unsigned {
                 || a.get_rotate_right_size_on_gpu(s),
                 || (&a).rotate_right(s),
             );
+            check(
+                &format!("{name} scalar legacy shl {s:?}"),
+                || a.get_legacy_left_shift_size_on_gpu(s),
+                || a.legacy_left_shift(s),
+            );
+            check(
+                &format!("{name} scalar legacy shr {s:?}"),
+                || a.get_legacy_right_shift_size_on_gpu(s),
+                || a.legacy_right_shift(s),
+            );
         }
         if $with_rem {
             let top: $clear = one << ($bits - 1);
@@ -389,6 +434,16 @@ macro_rules! check_signed {
             &format!("{name} scalar shr"),
             || a.get_right_shift_size_on_gpu(3u32),
             || &a >> 3u32,
+        );
+        check(
+            &format!("{name} legacy shr"),
+            || a.get_legacy_right_shift_size_on_gpu(&amount),
+            || a.legacy_right_shift(&amount),
+        );
+        check(
+            &format!("{name} scalar legacy shr"),
+            || a.get_legacy_right_shift_size_on_gpu(3u32),
+            || a.legacy_right_shift(3u32),
         );
         check(
             &format!("{name} not"),
@@ -780,6 +835,19 @@ fn check_dirty_integer(ck: &ClientKey) {
                     || sks.get_rotate_left_size_on_gpu(l, r, streams),
                     || sks.rotate_left(l, r, streams),
                 );
+                check(
+                    &format!("{label} legacy shl"),
+                    || sks.legacy_shift().get_left_shift_size_on_gpu(l, r, streams),
+                    || sks.legacy_shift().left_shift(l, r, streams),
+                );
+                check(
+                    &format!("{label} legacy shr"),
+                    || {
+                        sks.legacy_shift()
+                            .get_right_shift_size_on_gpu(l, r, streams)
+                    },
+                    || sks.legacy_shift().right_shift(l, r, streams),
+                );
                 let set = [l.duplicate(streams), clean.duplicate(streams)];
                 check(
                     &format!("{label} contains"),
@@ -819,6 +887,22 @@ fn check_dirty_integer(ck: &ClientKey) {
                 &format!("{label} scalar shr"),
                 || sks.get_scalar_right_shift_size_on_gpu(d, streams),
                 || sks.scalar_right_shift(d, 3u32, streams),
+            );
+            check(
+                &format!("{label} scalar legacy shl"),
+                || {
+                    sks.legacy_shift()
+                        .get_scalar_left_shift_size_on_gpu(d, streams)
+                },
+                || sks.legacy_shift().scalar_left_shift(d, 3u32, streams),
+            );
+            check(
+                &format!("{label} scalar legacy shr"),
+                || {
+                    sks.legacy_shift()
+                        .get_scalar_right_shift_size_on_gpu(d, streams)
+                },
+                || sks.legacy_shift().scalar_right_shift(d, 3u32, streams),
             );
             check(
                 &format!("{label} not"),

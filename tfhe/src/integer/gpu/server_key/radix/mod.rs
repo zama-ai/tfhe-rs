@@ -43,6 +43,7 @@ mod div_mod;
 mod even_odd;
 mod goldschmidt_division;
 mod ilog2;
+mod legacy_shift;
 mod mul;
 mod mul_add_fixed_point;
 mod neg;

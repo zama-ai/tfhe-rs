@@ -7,6 +7,7 @@ use crate::integer::server_key::radix_parallel::tests_cases_unsigned::FunctionEx
 use crate::integer::server_key::radix_parallel::tests_signed::{
     signed_left_shift_under_modulus, signed_right_shift_under_modulus, NB_CTXT,
 };
+use crate::integer::server_key::radix_parallel::tests_unsigned::test_shift::legacy_overshift_amounts;
 use crate::integer::server_key::radix_parallel::tests_unsigned::{
     nb_tests_for_params, panic_if_any_block_is_not_clean_or_trivial, CpuFunctionExecutor,
 };
@@ -23,6 +24,10 @@ create_parameterized_test!(integer_signed_unchecked_left_shift);
 create_parameterized_test!(integer_signed_unchecked_right_shift);
 create_parameterized_test!(integer_signed_default_left_shift);
 create_parameterized_test!(integer_signed_default_right_shift);
+// Legacy shift requires 2 message bits and 2 carry bits
+create_parameterized_test!(integer_signed_legacy_overshift_amount_reduction {
+    PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+});
 
 pub(crate) fn signed_unchecked_left_shift_test<P, T>(param: P, mut executor: T)
 where
@@ -199,4 +204,72 @@ where
             executor,
             |(lhs, amount): (Int, ShiftAmount<RadixCiphertext>)| lhs.shl(amount.value()),
         );
+}
+
+fn integer_signed_legacy_overshift_amount_reduction<P>(param: P)
+where
+    P: Into<TestParameters>,
+{
+    let left_shift =
+        CpuFunctionExecutor::new(&|sks: &ServerKey,
+                                   ct: &SignedRadixCiphertext,
+                                   amount: &RadixCiphertext| {
+            sks.legacy_shift().left_shift_parallelized(ct, amount)
+        });
+    let right_shift =
+        CpuFunctionExecutor::new(&|sks: &ServerKey,
+                                   ct: &SignedRadixCiphertext,
+                                   amount: &RadixCiphertext| {
+            sks.legacy_shift().right_shift_parallelized(ct, amount)
+        });
+    signed_legacy_overshift_amount_reduction_test(param, left_shift, right_shift);
+}
+
+pub(crate) fn signed_legacy_overshift_amount_reduction_test<P, L, R>(
+    param: P,
+    mut left_shift: L,
+    mut right_shift: R,
+) where
+    P: Into<TestParameters>,
+    L: for<'a> FunctionExecutor<
+        (&'a SignedRadixCiphertext, &'a RadixCiphertext),
+        SignedRadixCiphertext,
+    >,
+    R: for<'a> FunctionExecutor<
+        (&'a SignedRadixCiphertext, &'a RadixCiphertext),
+        SignedRadixCiphertext,
+    >,
+{
+    use crate::integer::IntegerRadixCiphertext;
+
+    let (cks, sks) = KEY_CACHE.get_from_params(param);
+    let sks = Arc::new(sks);
+    let radix_cks = RadixClientKey::from((cks.clone(), NB_CTXT));
+    left_shift.setup(&radix_cks, sks.clone());
+    right_shift.setup(&radix_cks, sks);
+
+    // Six-bit signed values: [-32, 32)
+    let half_modulus = 32i64;
+    let mut rng = rand::thread_rng();
+    let values = [-19i64, rng.gen_range(-half_modulus..half_modulus)];
+    for amount in legacy_overshift_amounts(&mut rng) {
+        let encrypted = cks.encrypt_radix(amount, 4);
+        let shift = (amount % 8) as u32;
+        for value in values {
+            let ct = cks.encrypt_signed_radix(value, 3);
+            let left = left_shift.execute((&ct, &encrypted));
+            let right = right_shift.execute((&ct, &encrypted));
+            assert!(left.is_clean() && right.is_clean());
+            assert_eq!(
+                cks.decrypt_signed_radix::<i64>(&left),
+                signed_left_shift_under_modulus(value, shift, half_modulus),
+                "{value} << {amount}"
+            );
+            assert_eq!(
+                cks.decrypt_signed_radix::<i64>(&right),
+                signed_right_shift_under_modulus(value, shift, half_modulus),
+                "{value} >> {amount}"
+            );
+        }
+    }
 }

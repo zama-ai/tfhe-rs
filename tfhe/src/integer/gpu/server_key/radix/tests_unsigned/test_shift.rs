@@ -8,8 +8,8 @@ use crate::integer::keycache::KEY_CACHE;
 use crate::integer::server_key::radix_parallel::test_harness::TestContext;
 use crate::integer::server_key::radix_parallel::tests_unsigned::test_shift::{
     default_left_shift_test, default_right_shift_test, left_shift_amount_of_another_width_test,
-    right_shift_amount_of_another_width_test, unchecked_left_shift_test,
-    unchecked_right_shift_test,
+    legacy_overshift_amount_reduction_test, right_shift_amount_of_another_width_test,
+    unchecked_left_shift_test, unchecked_right_shift_test,
 };
 use crate::shortint::parameters::test_params::*;
 use crate::shortint::parameters::*;
@@ -36,6 +36,7 @@ create_gpu_parameterized_test!(integer_default_right_shift {
     TEST_PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128,
     TEST_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
 });
+create_gpu_parameterized_test!(integer_default_legacy_shift);
 create_gpu_parameterized_test!(integer_left_shift_amount_of_another_width {
     PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     TEST_PARAM_MESSAGE_3_CARRY_3_KS_PBS_GAUSSIAN_2M128,
@@ -169,4 +170,25 @@ fn test_gpu_integer_shift_and_rotate_size_and_empty_radix_with_amount_of_another
             "{name}"
         );
     }
+}
+
+fn integer_default_legacy_shift<P>(param: P)
+where
+    P: Into<TestParameters>,
+{
+    let left_shift =
+        GpuFunctionExecutor::new(&|sks: &CudaServerKey,
+                                   ct: &CudaUnsignedRadixCiphertext,
+                                   amount: &CudaUnsignedRadixCiphertext,
+                                   streams: &CudaStreams| {
+            sks.legacy_shift().left_shift(ct, amount, streams)
+        });
+    let right_shift =
+        GpuFunctionExecutor::new(&|sks: &CudaServerKey,
+                                   ct: &CudaUnsignedRadixCiphertext,
+                                   amount: &CudaUnsignedRadixCiphertext,
+                                   streams: &CudaStreams| {
+            sks.legacy_shift().right_shift(ct, amount, streams)
+        });
+    legacy_overshift_amount_reduction_test(param, left_shift, right_shift);
 }

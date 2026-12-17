@@ -1171,3 +1171,36 @@ fn test_gpu_get_rerand_size_on_gpu() {
         }
     }
 }
+
+#[test]
+fn legacy_shifts_alongside_saturating_shifts_gpu() {
+    for setup_fn in GPU_SETUP_FN {
+        let cks = setup_fn();
+        super::test_case_legacy_shifts_alongside_saturating_shifts(&cks);
+    }
+}
+
+#[test]
+fn legacy_shifts_wrap_at_the_bit_width_gpu() {
+    for setup_fn in GPU_SETUP_FN {
+        let cks = setup_fn();
+        super::test_case_legacy_shifts_wrap_at_the_bit_width(&cks);
+    }
+}
+
+#[test]
+fn legacy_scalar_shift_reduces_the_full_amount_gpu() {
+    for setup_fn in GPU_SETUP_FN {
+        let cks = setup_fn();
+        super::test_case_legacy_scalar_shift_reduces_the_full_amount(&cks);
+    }
+}
+
+#[test]
+#[should_panic(expected = "legacy shift requires 2 message bits and 2 carry bits")]
+fn legacy_shift_rejects_non_2_2_parameters_gpu() {
+    let cks = setup_gpu(Some(
+        crate::shortint::parameters::test_params::TEST_PARAM_MESSAGE_1_CARRY_1_KS_PBS_GAUSSIAN_2M128,
+    ));
+    super::test_case_legacy_shift_rejects_non_2_2_parameters(&cks);
+}
