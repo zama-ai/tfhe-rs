@@ -2,6 +2,8 @@
 //!
 //! This module implements the generation of the server public key, together with all the
 //! available homomorphic integer operations.
+#[cfg(all(feature = "numa", target_os = "linux"))]
+mod numa;
 pub(crate) mod radix;
 pub(crate) mod radix_parallel;
 pub use radix_parallel::kv_store::{CompressedKVStore, KVStore};
