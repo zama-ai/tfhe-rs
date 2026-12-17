@@ -19,6 +19,7 @@ pub(crate) mod test_kv_store;
 pub(crate) mod test_mul;
 pub(crate) mod test_neg;
 pub(crate) mod test_oprf;
+mod test_pbs_gathering;
 #[cfg(feature = "gpu")]
 pub(crate) mod test_prince;
 pub(crate) mod test_rotate;
