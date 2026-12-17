@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use tfhe_versionable::Versionize;
 
+use super::pbs_gathering::{gathered_blind_rotate, GatherableBlindRotation};
 use super::{
     apply_ms_blind_rotate, apply_programmable_bootstrap, AtomicPattern, AtomicPatternKind,
     AtomicPatternMut,
@@ -9,7 +10,8 @@ use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::prelude::{
     allocate_and_generate_new_lwe_keyswitch_key, extract_lwe_sample_from_glwe_ciphertext,
     keyswitch_lwe_ciphertext_with_scalar_change, CiphertextModulus as CoreCiphertextModulus,
-    LweCiphertext, LweDimension, LweKeyswitchKeyOwned, MonomialDegree, MsDecompressionType,
+    GlweCiphertextOwned, LweCiphertext, LweCiphertextView, LweDimension, LweKeyswitchKeyOwned,
+    MonomialDegree, MsDecompressionType,
 };
 use crate::shortint::backward_compatibility::atomic_pattern::KS32AtomicPatternServerKeyVersions;
 use crate::shortint::ciphertext::{CompressedModulusSwitchedCiphertext, NoiseLevel};
@@ -17,8 +19,8 @@ use crate::shortint::client_key::atomic_pattern::KS32AtomicPatternClientKey;
 use crate::shortint::engine::ShortintEngine;
 use crate::shortint::parameters::KeySwitch32PBSParameters;
 use crate::shortint::server_key::{
-    decompress_and_apply_lookup_table, switch_modulus_and_compress, LookupTableOwned,
-    LookupTableSize, ManyLookupTableOwned, ShortintBootstrappingKey,
+    apply_batch_ms_blind_rotate, decompress_and_apply_lookup_table, switch_modulus_and_compress,
+    LookupTableOwned, LookupTableSize, ManyLookupTableOwned, ShortintBootstrappingKey,
 };
 use crate::shortint::{Ciphertext, CiphertextModulus, EncryptionKeyChoice};
 
@@ -152,6 +154,11 @@ impl AtomicPattern for KS32AtomicPatternServerKey {
     }
 
     fn apply_lookup_table_assign(&self, ct: &mut Ciphertext, acc: &LookupTableOwned) {
+        if let Some(rotated_acc) = gathered_blind_rotate(self, ct.ct.as_view(), &acc.acc) {
+            extract_lwe_sample_from_glwe_ciphertext(&rotated_acc, &mut ct.ct, MonomialDegree(0));
+            return;
+        }
+
         ShortintEngine::with_thread_local_mut(|engine| {
             let (mut ciphertext_buffer, buffers) = engine.get_buffers(
                 self.intermediate_lwe_dimension(),
@@ -262,33 +269,80 @@ impl AtomicPatternMut for KS32AtomicPatternServerKey {
     }
 }
 
+impl GatherableBlindRotation for KS32AtomicPatternServerKey {
+    fn can_gather(&self) -> bool {
+        matches!(
+            self.bootstrapping_key,
+            ShortintBootstrappingKey::Classic { .. }
+        )
+    }
+
+    fn batch_blind_rotate(
+        &self,
+        inputs: &[LweCiphertextView<'_, u64>],
+        accumulators: &mut [&mut GlweCiphertextOwned<u64>],
+    ) {
+        // One keyswitch per input: a batched keyswitch, reading the key once for every input,
+        // would take their place here
+        let keyswitched_inputs: Vec<_> = inputs
+            .iter()
+            .map(|input| {
+                let mut keyswitched = LweCiphertext::new(
+                    0,
+                    self.intermediate_lwe_dimension().to_lwe_size(),
+                    self.intermediate_ciphertext_modulus(),
+                );
+                keyswitch_lwe_ciphertext_with_scalar_change(
+                    &self.key_switching_key,
+                    input,
+                    &mut keyswitched,
+                );
+                keyswitched
+            })
+            .collect();
+
+        ShortintEngine::with_thread_local_mut(|engine| {
+            apply_batch_ms_blind_rotate(
+                &self.bootstrapping_key,
+                &keyswitched_inputs,
+                accumulators,
+                engine.get_computation_buffers(),
+            );
+        });
+    }
+}
+
 impl KS32AtomicPatternServerKey {
     pub(crate) fn keyswitch_programmable_bootstrap_many_lut(
         &self,
         ct: &Ciphertext,
         lut: &ManyLookupTableOwned,
     ) -> Vec<Ciphertext> {
-        let mut acc = lut.acc.clone();
+        let acc = gathered_blind_rotate(self, ct.ct.as_view(), &lut.acc).unwrap_or_else(|| {
+            let mut acc = lut.acc.clone();
 
-        ShortintEngine::with_thread_local_mut(|engine| {
-            let (mut ciphertext_buffer, buffers) = engine.get_buffers(
-                self.intermediate_lwe_dimension(),
-                self.intermediate_ciphertext_modulus(),
-            );
+            ShortintEngine::with_thread_local_mut(|engine| {
+                let (mut ciphertext_buffer, buffers) = engine.get_buffers(
+                    self.intermediate_lwe_dimension(),
+                    self.intermediate_ciphertext_modulus(),
+                );
 
-            // Compute a key switch
-            keyswitch_lwe_ciphertext_with_scalar_change(
-                &self.key_switching_key,
-                &ct.ct,
-                &mut ciphertext_buffer,
-            );
+                // Compute a key switch
+                keyswitch_lwe_ciphertext_with_scalar_change(
+                    &self.key_switching_key,
+                    &ct.ct,
+                    &mut ciphertext_buffer,
+                );
 
-            apply_ms_blind_rotate(
-                &self.bootstrapping_key,
-                &ciphertext_buffer.as_view(),
-                &mut acc,
-                buffers,
-            );
+                apply_ms_blind_rotate(
+                    &self.bootstrapping_key,
+                    &ciphertext_buffer.as_view(),
+                    &mut acc,
+                    buffers,
+                );
+            });
+
+            acc
         });
 
         // The accumulator has been rotated, we can now proceed with the various sample extractions
