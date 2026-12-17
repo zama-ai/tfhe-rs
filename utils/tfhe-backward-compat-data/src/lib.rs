@@ -619,6 +619,11 @@ impl TestWithClientKey for HlHeterogeneousCiphertextListTest {
     }
 }
 
+#[derive(Serialize, Deserialize, Clone, Copy, Debug)]
+pub enum TestSeededEncryptionMode {
+    Aes256,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct HlSeededCompactCiphertextListTest {
     pub test_filename: Cow<'static, str>,
@@ -628,6 +633,7 @@ pub struct HlSeededCompactCiphertextListTest {
     pub clear_values: Cow<'static, [i64]>,
     pub data_kinds: Cow<'static, [DataKind]>,
     pub seed: Cow<'static, [u8]>,
+    pub encryption_mode: TestSeededEncryptionMode,
 }
 
 impl TestType for HlSeededCompactCiphertextListTest {

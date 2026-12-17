@@ -30,9 +30,9 @@ use tfhe::{
     CompressedSquashedNoiseCiphertextList, CompressedSquashedNoiseCiphertextListBuilder,
     CompressedSquashedNoiseOneTimePadFheSecretMask, FheBool, FheInt8, FheUint32, FheUint64,
     FheUint8, HlStreamCipher, HlTranscipherer, KreyviumFheKey, OneTimePadFheSecretMask,
-    ReRandomizationContext, ReRandomizationMode, ReRandomizationSupport, Seed, ServerKey,
-    SquashedNoiseFheBool, SquashedNoiseFheInt, SquashedNoiseFheUint, StreamCiphertext,
-    StreamCiphertextList, TranscipherSession,
+    ReRandomizationContext, ReRandomizationMode, ReRandomizationSupport, Seed,
+    SeededEncryptionMode, ServerKey, SquashedNoiseFheBool, SquashedNoiseFheInt,
+    SquashedNoiseFheUint, StreamCiphertext, StreamCiphertextList, TranscipherSession,
 };
 use tfhe_backward_compat_data::load::{
     load_versioned_auxiliary, DataFormat, TestFailure, TestResult, TestSuccess,
@@ -46,8 +46,7 @@ use tfhe_backward_compat_data::{
     HlPublicKeyTest, HlSeededCompactCiphertextListTest, HlServerKeyTest, HlSignedCiphertextTest,
     HlSquashedNoiseBoolCiphertextTest, HlSquashedNoiseSignedCiphertextTest,
     HlSquashedNoiseUnsignedCiphertextTest, HlStreamCiphertextListTest, HlStreamCiphertextTest,
-    TestMetadata, TestType, TestWithClientKey, Testcase, ZkPkePublicParamsTest,
-    ZkProofAuxiliaryInfo,
+    TestMetadata, TestSeededEncryptionMode, TestType, Testcase, ZkPkePublicParamsTest,
 };
 use tfhe_versionable::Unversionize;
 
@@ -321,21 +320,15 @@ where
     Ok(())
 }
 
-/// Shared core for seeded compact ciphertext list backward compat tests.
-/// When `zk_proof_info` is `Some`, operates in ZK (proven) mode; otherwise plain mode.
-#[allow(clippy::too_many_arguments)]
-fn test_hl_seeded_compact_list_core<T: TestWithClientKey>(
+/// Test seeded compact ciphertext list: loads pregenerated list, rebuilds from
+/// stored values/seed, asserts they match via PartialEq.
+pub fn test_hl_seeded_compact_ciphertext_list(
     dir: &Path,
-    test: &T,
+    test: &HlSeededCompactCiphertextListTest,
     format: DataFormat,
-    public_key_filename: &str,
-    clear_values: &[i64],
-    data_kinds: &[DataKind],
-    seed: &[u8],
-    zk_proof_info: Option<&ZkProofAuxiliaryInfo>,
 ) -> Result<TestSuccess, TestFailure> {
     #[cfg(not(feature = "zk-pok"))]
-    if zk_proof_info.is_some() {
+    if test.proof_info.is_some() {
         return Ok(test.success(format));
     }
 
@@ -344,12 +337,17 @@ fn test_hl_seeded_compact_list_core<T: TestWithClientKey>(
     let server_key = key.generate_server_key();
     set_server_key(server_key);
 
-    let pubkey_file = dir.join(public_key_filename);
+    let pubkey_file = dir.join(&*test.public_key_filename);
     let pubkey = CompactPublicKey::unversionize(
         load_versioned_auxiliary(pubkey_file).map_err(|e| test.failure(e, format))?,
     )
     .map_err(|e| test.failure(e, format))?;
 
+    let encryption_mode = match test.encryption_mode {
+        TestSeededEncryptionMode::Aes256 => SeededEncryptionMode::Aes256,
+    };
+    let clear_values = &test.clear_values;
+    let data_kinds = &test.data_kinds;
     let mut builder = CompactCiphertextList::builder(&pubkey);
     for (value, kind) in clear_values.iter().zip(data_kinds.iter()) {
         match kind {
@@ -365,7 +363,7 @@ fn test_hl_seeded_compact_list_core<T: TestWithClientKey>(
         }
     }
 
-    if let Some(_proof_info) = zk_proof_info {
+    if let Some(_proof_info) = &test.proof_info {
         #[cfg(feature = "zk-pok")]
         {
             use tfhe::zk::ZkComputeLoad;
@@ -384,7 +382,8 @@ fn test_hl_seeded_compact_list_core<T: TestWithClientKey>(
                     &crs,
                     _proof_info.metadata.as_bytes(),
                     ZkComputeLoad::Proof,
-                    seed,
+                    &test.seed,
+                    encryption_mode,
                 )
                 .map_err(|e| test.failure(e, format))?;
 
@@ -404,7 +403,9 @@ fn test_hl_seeded_compact_list_core<T: TestWithClientKey>(
     } else {
         let pregenerated: CompactCiphertextList = load_and_unversionize(dir, test, format)?;
 
-        let rebuilt = builder.build_packed_seeded(seed).unwrap();
+        let rebuilt = builder
+            .build_packed_seeded(&test.seed, encryption_mode)
+            .map_err(|e| test.failure(e, format))?;
 
         if pregenerated != rebuilt {
             return Err(test.failure(
@@ -421,26 +422,6 @@ fn test_hl_seeded_compact_list_core<T: TestWithClientKey>(
     Ok(test.success(format))
 }
 
-/// Test seeded compact ciphertext list: loads pregenerated list, rebuilds from
-/// stored values/seed, asserts they match via PartialEq.
-pub fn test_hl_seeded_compact_ciphertext_list(
-    dir: &Path,
-    test: &HlSeededCompactCiphertextListTest,
-    format: DataFormat,
-) -> Result<TestSuccess, TestFailure> {
-    test_hl_seeded_compact_list_core(
-        dir,
-        test,
-        format,
-        &test.public_key_filename,
-        &test.clear_values,
-        &test.data_kinds,
-        &test.seed,
-        test.proof_info.as_ref(),
-    )
-}
-
-/// Test seeded proven compact ciphertext list
 /// Test HL client key: loads the key and checks the parameters using the values stored in
 /// the test metadata.
 pub fn test_hl_clientkey(
