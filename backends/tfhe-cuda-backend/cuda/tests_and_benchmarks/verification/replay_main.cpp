@@ -86,11 +86,37 @@ void reference_cmux(OpInfo const &, Values const &in, Values &out) {
   out.assign(1, cond ? in.at(0) : in.at(1));
 }
 
+// BITOP_TYPE (integer/integer.h), kept here for the same reason.
+enum { BITAND = 0, BITOR = 1, BITXOR = 2 };
+
+/// bitop and boolean_bitop. Op args {op_type, ...}, inputs {lhs, rhs}, outputs
+/// {lhs}. Block-wise: the inputs are clean, so a block holds no carry to mix
+/// into the message bits.
+void reference_bitop(OpInfo const &op, Values const &in, Values &out) {
+  auto const &a = in.at(0), &b = in.at(1);
+  out.resize(1);
+  out[0].resize(a.size());
+  for (size_t i = 0; i < a.size(); i++) {
+    switch (op.args.at(0)) {
+    case BITAND:
+      out[0][i] = a[i] & b[i];
+      break;
+    case BITOR:
+      out[0][i] = a[i] | b[i];
+      break;
+    default:
+      out[0][i] = a[i] ^ b[i];
+    }
+  }
+}
+
 /// Writes the expected outputs of the op on `in` into `out`.
 using Reference = void (*)(OpInfo const &, Values const &, Values &);
 const std::map<std::string, Reference> REPLAY_REFERENCES = {
     {"add_and_propagate_single_carry", reference_add_and_propagate},
     {"cmux", reference_cmux},
+    {"bitop", reference_bitop},
+    {"boolean_bitop", reference_bitop},
 };
 
 // ---------------------------------------------------------------------------

@@ -34,5 +34,11 @@ int main(int argc, char **argv) {
 
   written = cuda_verification_trace_cmux_64(out_dir, gpu_index, num_blocks);
   std::printf("cmux: %u traces written to %s\n", written, out_dir);
+
+  written = cuda_verification_trace_bitop_64(out_dir, gpu_index, num_blocks);
+  std::printf("bitop: %u traces written to %s\n", written, out_dir);
+
+  written = cuda_verification_trace_boolean_bitop_64(out_dir, gpu_index);
+  std::printf("boolean_bitop: %u traces written to %s\n", written, out_dir);
   return 0;
 }
