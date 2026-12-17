@@ -113,6 +113,11 @@ pub trait FheMax<Rhs = Self> {
     fn max(&self, other: Rhs) -> Self::Output;
 }
 
+pub trait LegacyShift<Rhs> {
+    fn legacy_left_shift(&self, amount: Rhs) -> Self;
+    fn legacy_right_shift(&self, amount: Rhs) -> Self;
+}
+
 pub trait RotateLeft<Rhs = Self> {
     type Output;
 

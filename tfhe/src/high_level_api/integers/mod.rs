@@ -25,6 +25,7 @@ use crate::Tag;
 pub use signed::{CompressedFheInt, FheInt, FheIntId, SquashedNoiseFheInt};
 pub use unsigned::{CompressedFheUint, FheUint, FheUintId, SquashedNoiseFheUint};
 
+mod legacy_shift;
 pub mod oprf;
 pub mod shuffle;
 pub(super) mod signed;
