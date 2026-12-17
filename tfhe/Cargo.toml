@@ -109,6 +109,10 @@ bytemuck = { workspace = true }
 
 tfhe-hpu-backend = { version = "0.8.0", path = "../backends/tfhe-hpu-backend", optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Only used by the `numa` feature
+libc = { version = "0.2", optional = true }
+
 [features]
 default = ["avx512"]
 shortint = ["dep:sha3", "dep:shake", "dep:blake3"]
@@ -136,6 +140,8 @@ hpu-debug = ["hpu", "tfhe-hpu-backend/io-dump", "tfhe-hpu-backend/utils"]
 
 pbs-stats = []
 noise-asserts = []
+# Placement of the server keys and of the threads on the NUMA nodes (Linux only)
+numa = ["shortint", "dep:libc"]
 
 # Experimental section
 experimental = []

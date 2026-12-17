@@ -3636,6 +3636,7 @@ dependencies = [
  "hex",
  "itertools 0.15.0",
  "js-sys",
+ "libc",
  "log",
  "num-bigint 0.5.1",
  "paste",
