@@ -54,6 +54,18 @@ impl Twisties {
     }
 }
 
+impl<'a> TwistiesView<'a> {
+    /// The real parts of the twisting factors.
+    pub(crate) fn re(self) -> &'a [f64] {
+        self.re
+    }
+
+    /// The imaginary parts of the twisting factors.
+    pub(crate) fn im(self) -> &'a [f64] {
+        self.im
+    }
+}
+
 impl Twisties {
     /// Create a new [`Twisties`] containing the `2N`-th roots of unity with `n = N/2`.
     ///
@@ -128,7 +140,7 @@ pub fn setup_custom_fft_plan(plan: Plan) {
 /// Panics if `From` and `To` are not the same type
 #[inline]
 #[allow(dead_code)]
-fn id_mut<From: 'static, To: 'static>(slice: &mut [From]) -> &mut [To] {
+pub(crate) fn id_mut<From: 'static, To: 'static>(slice: &mut [From]) -> &mut [To] {
     assert_eq!(size_of::<From>(), size_of::<To>());
     assert_eq!(align_of::<From>(), align_of::<To>());
     assert_eq!(TypeId::of::<From>(), TypeId::of::<To>());
@@ -338,6 +350,18 @@ fn convert_add_backward_torus<Scalar: UnsignedTorus>(
 
     #[cfg(not(any(target_arch = "x86_64", target_arch = "x86")))]
     convert_add_backward_torus_scalar::<Scalar>(out_re, out_im, inp, twisties);
+}
+
+impl<'a> FftView<'a> {
+    /// Return the FFT plan of this negacyclic FFT, which works on `N/2` complex points.
+    pub(crate) fn plan(self) -> &'a Plan {
+        self.plan
+    }
+
+    /// Return the twisting factors of this negacyclic FFT.
+    pub(crate) fn twisties(self) -> TwistiesView<'a> {
+        self.twisties
+    }
 }
 
 impl FftView<'_> {
