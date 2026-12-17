@@ -56,7 +56,6 @@ pub(crate) fn compute_key_to_cpu(
     use crate::shortint::atomic_pattern::{
         AtomicPatternServerKey, KS32AtomicPatternServerKey, StandardAtomicPatternServerKey,
     };
-    use crate::shortint::server_key::ShortintKeyswitchKey;
 
     let atomic_pattern_key = match compute_key.atomic_pattern {
         ExpandedAtomicPatternServerKey::Standard(std_ap) => {
@@ -78,7 +77,7 @@ pub(crate) fn compute_key_to_cpu(
                 ciphertext_modulus,
             } = ks32_ap;
             AtomicPatternServerKey::KeySwitch32(KS32AtomicPatternServerKey {
-                key_switching_key: ShortintKeyswitchKey::Classic(key_switching_key),
+                key_switching_key,
                 bootstrapping_key: bootstrapping_key.into_fourier(),
                 ciphertext_modulus,
             })

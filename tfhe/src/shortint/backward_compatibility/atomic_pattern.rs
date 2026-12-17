@@ -2,14 +2,17 @@ use std::convert::Infallible;
 
 use tfhe_versionable::{Upgrade, Version, VersionsDispatch};
 
-use crate::core_crypto::prelude::LweKeyswitchKeyOwned;
+use crate::core_crypto::prelude::{LweKeyswitchKeyOwned, SeededLweKeyswitchKeyOwned};
 use crate::shortint::atomic_pattern::compressed::ks32::CompressedKS32AtomicPatternServerKey;
 use crate::shortint::atomic_pattern::compressed::standard::CompressedStandardAtomicPatternServerKey;
 use crate::shortint::atomic_pattern::compressed::CompressedAtomicPatternServerKey;
 use crate::shortint::atomic_pattern::{
     AtomicPatternServerKey, KS32AtomicPatternServerKey, StandardAtomicPatternServerKey,
 };
-use crate::shortint::server_key::{ShortintBootstrappingKey, ShortintKeyswitchKey};
+use crate::shortint::server_key::{
+    ShortintBootstrappingKey, ShortintCompressedBootstrappingKey, ShortintCompressedKeyswitchKey,
+    ShortintKeyswitchKey,
+};
 use crate::shortint::{AtomicPatternKind, AtomicPatternParameters, CiphertextModulus};
 
 #[derive(VersionsDispatch)]
@@ -74,7 +77,31 @@ pub enum CompressedStandardAtomicPatternServerKeyVersions {
     V0(CompressedStandardAtomicPatternServerKey),
 }
 
+#[derive(Version)]
+pub struct CompressedKS32AtomicPatternServerKeyV0 {
+    pub key_switching_key: SeededLweKeyswitchKeyOwned<u32>,
+    pub bootstrapping_key: ShortintCompressedBootstrappingKey<u32>,
+}
+
+impl Upgrade<CompressedKS32AtomicPatternServerKey> for CompressedKS32AtomicPatternServerKeyV0 {
+    type Error = Infallible;
+
+    fn upgrade(self) -> Result<CompressedKS32AtomicPatternServerKey, Self::Error> {
+        let Self {
+            key_switching_key,
+            bootstrapping_key,
+        } = self;
+
+        // Keys of this version hold a classic keyswitch key
+        Ok(CompressedKS32AtomicPatternServerKey {
+            key_switching_key: ShortintCompressedKeyswitchKey::Classic(key_switching_key),
+            bootstrapping_key,
+        })
+    }
+}
+
 #[derive(VersionsDispatch)]
 pub enum CompressedKS32AtomicPatternServerKeyVersions {
-    V0(CompressedKS32AtomicPatternServerKey),
+    V0(CompressedKS32AtomicPatternServerKeyV0),
+    V1(CompressedKS32AtomicPatternServerKey),
 }

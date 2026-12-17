@@ -31,7 +31,9 @@ pub use bivariate_pbs::{
     BivariateLookupTableMutView, BivariateLookupTableOwned, BivariateLookupTableView,
 };
 pub use compressed::{CompressedServerKey, ShortintCompressedBootstrappingKey};
-pub use keyswitch_key::{ShortintKeyswitchKey, ShortintKeyswitchKeyConformanceParams};
+pub use keyswitch_key::{
+    ShortintCompressedKeyswitchKey, ShortintKeyswitchKey, ShortintKeyswitchKeyConformanceParams,
+};
 pub use modulus_switch_noise_reduction::*;
 pub(crate) use modulus_switched_compression::{
     decompress_and_apply_lookup_table, switch_modulus_and_compress,

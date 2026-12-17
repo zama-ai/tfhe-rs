@@ -10,9 +10,12 @@ use crate::core_crypto::prelude::{
     CastInto, CiphertextModulus, Container, ContainerMut, DecompositionBaseLog,
     DecompositionLevelCount, LweCiphertext, LweDimension, LweKeyswitchKeyConformanceParams,
     LweKeyswitchKeyOwned, LweOneHotKeyswitchKeyConformanceParams, LweOneHotKeyswitchKeyOwned,
-    LweSize, UnsignedInteger,
+    LweSize, SeededLweKeyswitchKeyOwned, SeededLweOneHotKeyswitchKeyOwned, UnsignedInteger,
+    UnsignedTorus,
 };
-use crate::shortint::backward_compatibility::server_key::keyswitch_key::ShortintKeyswitchKeyVersions;
+use crate::shortint::backward_compatibility::server_key::keyswitch_key::{
+    ShortintCompressedKeyswitchKeyVersions, ShortintKeyswitchKeyVersions,
+};
 use crate::shortint::parameters::{KeySwitch32PBSParameters, KeyswitchKeyKind};
 
 /// A keyswitch key from the large LWE secret key of an atomic pattern to its small LWE secret key,
@@ -127,7 +130,105 @@ impl<Scalar: UnsignedInteger> AsRef<[Scalar]> for ShortintKeyswitchKey<Scalar> {
     }
 }
 
-/// The parameters a [`ShortintKeyswitchKey`] must match to be conformant, including its kind.
+/// The compressed form of a [`ShortintKeyswitchKey`], whose masks are generated from a seed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Versionize)]
+#[versionize(ShortintCompressedKeyswitchKeyVersions)]
+pub enum ShortintCompressedKeyswitchKey<Scalar>
+where
+    Scalar: UnsignedInteger,
+{
+    /// A key of the [`Classic`](KeyswitchKeyKind::Classic) kind.
+    Classic(SeededLweKeyswitchKeyOwned<Scalar>),
+    /// A key of the [`OneHot`](KeyswitchKeyKind::OneHot) kind.
+    OneHot(SeededLweOneHotKeyswitchKeyOwned<Scalar>),
+}
+
+impl<Scalar: UnsignedInteger> ShortintCompressedKeyswitchKey<Scalar> {
+    /// The kind of the key.
+    pub fn kind(&self) -> KeyswitchKeyKind {
+        match self {
+            Self::Classic(_) => KeyswitchKeyKind::Classic,
+            Self::OneHot(ksk) => KeyswitchKeyKind::OneHot {
+                packing_degree: ksk.polynomial_size(),
+            },
+        }
+    }
+
+    /// The dimension of the LWE secret key the key switches from.
+    pub fn input_key_lwe_dimension(&self) -> LweDimension {
+        match self {
+            Self::Classic(ksk) => ksk.input_key_lwe_dimension(),
+            Self::OneHot(ksk) => ksk.input_key_lwe_dimension(),
+        }
+    }
+
+    /// The dimension of the LWE secret key the key switches to.
+    pub fn output_key_lwe_dimension(&self) -> LweDimension {
+        match self {
+            Self::Classic(ksk) => ksk.output_key_lwe_dimension(),
+            Self::OneHot(ksk) => ksk.output_key_lwe_dimension(),
+        }
+    }
+
+    /// The base log of the decomposition of the input mask.
+    pub fn decomposition_base_log(&self) -> DecompositionBaseLog {
+        match self {
+            Self::Classic(ksk) => ksk.decomposition_base_log(),
+            Self::OneHot(ksk) => ksk.decomposition_base_log(),
+        }
+    }
+
+    /// The level count of the decomposition of the input mask.
+    pub fn decomposition_level_count(&self) -> DecompositionLevelCount {
+        match self {
+            Self::Classic(ksk) => ksk.decomposition_level_count(),
+            Self::OneHot(ksk) => ksk.decomposition_level_count(),
+        }
+    }
+
+    /// The modulus of the LWE ciphertexts the keyswitch outputs.
+    pub fn ciphertext_modulus(&self) -> CiphertextModulus<Scalar> {
+        match self {
+            Self::Classic(ksk) => ksk.ciphertext_modulus(),
+            Self::OneHot(ksk) => ksk.ciphertext_modulus(),
+        }
+    }
+
+    /// Decompress the key, generating its masks in parallel.
+    pub fn decompress(&self) -> ShortintKeyswitchKey<Scalar>
+    where
+        Scalar: UnsignedTorus + Send + Sync,
+    {
+        match self {
+            Self::Classic(ksk) => {
+                ShortintKeyswitchKey::Classic(ksk.as_view().par_decompress_into_lwe_keyswitch_key())
+            }
+            Self::OneHot(ksk) => ShortintKeyswitchKey::OneHot(
+                ksk.as_view()
+                    .par_decompress_into_lwe_one_hot_keyswitch_key(),
+            ),
+        }
+    }
+}
+
+impl<Scalar: UnsignedInteger> From<SeededLweKeyswitchKeyOwned<Scalar>>
+    for ShortintCompressedKeyswitchKey<Scalar>
+{
+    fn from(value: SeededLweKeyswitchKeyOwned<Scalar>) -> Self {
+        Self::Classic(value)
+    }
+}
+
+impl<Scalar: UnsignedInteger> From<SeededLweOneHotKeyswitchKeyOwned<Scalar>>
+    for ShortintCompressedKeyswitchKey<Scalar>
+{
+    fn from(value: SeededLweOneHotKeyswitchKeyOwned<Scalar>) -> Self {
+        Self::OneHot(value)
+    }
+}
+
+/// The parameters a [`ShortintKeyswitchKey`] or a [`ShortintCompressedKeyswitchKey`] must match to
+/// be conformant, including its kind.
 pub enum ShortintKeyswitchKeyConformanceParams<Scalar: UnsignedInteger> {
     Classic(LweKeyswitchKeyConformanceParams<Scalar>),
     OneHot(LweOneHotKeyswitchKeyConformanceParams<Scalar>),
@@ -149,6 +250,22 @@ impl From<&KeySwitch32PBSParameters> for ShortintKeyswitchKeyConformanceParams<u
                     ciphertext_modulus: value.post_keyswitch_ciphertext_modulus(),
                 })
             }
+        }
+    }
+}
+
+impl<Scalar: UnsignedInteger> ParameterSetConformant for ShortintCompressedKeyswitchKey<Scalar> {
+    type ParameterSet = ShortintKeyswitchKeyConformanceParams<Scalar>;
+
+    fn is_conformant(&self, parameter_set: &Self::ParameterSet) -> bool {
+        match (self, parameter_set) {
+            (Self::Classic(ksk), ShortintKeyswitchKeyConformanceParams::Classic(params)) => {
+                ksk.is_conformant(params)
+            }
+            (Self::OneHot(ksk), ShortintKeyswitchKeyConformanceParams::OneHot(params)) => {
+                ksk.is_conformant(params)
+            }
+            _ => false,
         }
     }
 }
