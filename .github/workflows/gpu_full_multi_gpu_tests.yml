@@ -63,6 +63,7 @@ jobs:
               - 'tfhe/docs/**/**.md'
               - '.github/workflows/**_multi_gpu_tests.yml'
               - scripts/integer-tests.sh
+              - scripts/test_filtering.py
               - '.github/actions/gpu_setup/action.yml'
               - ci/slab.toml
 

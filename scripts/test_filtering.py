@@ -130,6 +130,13 @@ EXCLUDED_BIG_PARAMETERS_GPU = [
     "/.*_group_3_message_2_carry_2.*$/",
 ]
 
+# Slow GPU integer tests, left out of the fast tests
+GPU_INTEGER_SLOW_TESTS = [
+    r"::test_oprf::.*uniformity",
+    r"extensive_trivial.*count_zeros_ones",
+    r"::(test_)?(aes|aes256|prince|kreyvium|trivium|kv_store)::",
+]
+
 
 def filter_integer_tests(input_args):
     if input_args.long_tests:
@@ -179,10 +186,12 @@ def filter_gpu_integer_tests(input_args):
             filter_expression.append(f"not test({pattern})")
 
     if input_args.fast_tests:
-        # Test only fast default operations with only one set of parameters
+        # Only one set of parameters, without the slow tests
         filter_expression.append(
-            f"test(/.*_default_.*?_param{multi_bit_filter}{group_filter}_message_2_carry_2_.*/)"
+            f"test(/_param{multi_bit_filter}{group_filter}_message_2_carry_2_/)"
         )
+        for pattern in GPU_INTEGER_SLOW_TESTS:
+            filter_expression.append(f"not test(/{pattern}/)")
 
     filter_expression.append(f"not test(/{INTEGER_LONG_RUN_TESTS}/)")
 

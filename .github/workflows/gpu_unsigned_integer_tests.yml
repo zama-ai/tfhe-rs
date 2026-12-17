@@ -6,7 +6,7 @@ env:
   RUSTFLAGS: "-C target-cpu=native"
   RUST_BACKTRACE: "full"
   RUST_MIN_STACK: "8388608"
-  FAST_TESTS: TRUE
+  FAST_TESTS: "TRUE"
   IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
   CHECKOUT_TOKEN: ${{ secrets.REPO_CHECKOUT_TOKEN || secrets.GITHUB_TOKEN }}
   # Secrets will be available only to zama-ai organization members
@@ -58,6 +58,7 @@ jobs:
               - tfhe/src/c_api/**
               - '.github/workflows/gpu_unsigned_integer_tests.yml'
               - scripts/integer-tests.sh
+              - scripts/test_filtering.py
               - '.github/actions/gpu_setup/action.yml'
               - ci/slab.toml
 
