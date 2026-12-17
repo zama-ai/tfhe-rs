@@ -118,7 +118,7 @@ impl CudaOneTimePadFheSecretMask {
             sks.message_modulus,
             sks.carry_modulus,
         )?;
-        let seed = seed.into_vec();
+        let seed = seed.into_versioned_vec();
 
         let secret_mask = transciphering_key
             .oprf_key()

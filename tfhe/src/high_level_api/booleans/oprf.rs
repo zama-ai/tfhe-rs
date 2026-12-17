@@ -37,21 +37,12 @@ impl FheBool {
             InternalServerKey::Cpu(key) => {
                 let sk = &key.pbs_key().key;
 
-                let ct_wrapped = key
+                let ct = key
                     .oprf_key()
-                    .key
-                    .generate_oblivious_pseudo_random_bits_chunks(seed, &[1], sk);
-
-                // We have to do the double unwrap, we want to keep as little primitives as possible
-                // for PRF since they also need a rerandomized_variant, so we don't have a single
-                // block primitive for that
-                let ct = ct_wrapped
+                    .generate_oblivious_pseudo_random_bits_single_chunk(seed, 1, sk)
                     .into_iter()
                     .next()
-                    .expect("A single chunk was expected, got 0")
-                    .into_iter()
-                    .next()
-                    .expect("A single ciphertext was expected, got 0");
+                    .expect("1 random bit is generated in a single ciphertext");
 
                 (
                     InnerBoolean::Cpu(BooleanBlock::new_unchecked(ct)),
@@ -290,6 +281,39 @@ mod test {
     #[cfg(feature = "gpu")]
     mod gpu {
         use super::*;
+        use crate::shortint::oprf::test::all_oprf_versions;
+        use crate::VersionedOprfSeed;
+
+        /// The CPU and the GPU must use the version of a `VersionedOprfSeed` the same way. Many
+        /// seeds are compared so that a GPU ignoring the version cannot match the CPU by chance.
+        #[test]
+        fn test_oprf_boolean_versions_match_cpu() {
+            let client_key = crate::ClientKey::generate(crate::ConfigBuilder::default().build());
+            let compressed_server_key = crate::CompressedServerKey::new(&client_key);
+
+            let generate = |version| -> Vec<bool> {
+                (0..64u128)
+                    .map(|seed| {
+                        FheBool::generate_oblivious_pseudo_random(VersionedOprfSeed::new(
+                            crate::Seed(seed),
+                            version,
+                        ))
+                        .decrypt(&client_key)
+                    })
+                    .collect()
+            };
+
+            for version in all_oprf_versions() {
+                crate::set_server_key(compressed_server_key.decompress());
+                let cpu_result = generate(version);
+
+                crate::set_server_key(compressed_server_key.decompress_to_gpu());
+                let gpu_result = generate(version);
+
+                assert_eq!(cpu_result, gpu_result, "{version:?}");
+            }
+        }
+
         #[test]
         fn test_oprf_boolean() {
             let config = crate::ConfigBuilder::default()

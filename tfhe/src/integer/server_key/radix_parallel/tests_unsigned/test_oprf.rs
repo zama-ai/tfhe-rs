@@ -7,6 +7,7 @@ use crate::integer::ciphertext::{
     ReRandomizationKey, ReRandomizationSeedHasher, SignedRadixCiphertext,
 };
 use crate::integer::oprf::{OprfPrivateKey, OprfServerKey};
+use crate::integer::server_key::radix_parallel::bitonic_shuffle::BitonicShuffleKeySize;
 use crate::integer::server_key::radix_parallel::tests_long_run::OpSequenceFunctionExecutor;
 use crate::integer::server_key::radix_parallel::tests_unsigned::CpuOprfExecutor;
 use crate::integer::tests::create_parameterized_test;
@@ -14,14 +15,17 @@ use crate::integer::{
     gen_keys, ClientKey, CompactPrivateKey, CompactPublicKey, RadixClientKey, ServerKey,
 };
 use crate::shortint::engine::ShortintEngine;
-use crate::shortint::oprf::test_utils::{cleartext_prf, gen_prf_inputs};
+use crate::shortint::oprf::test::all_oprf_versions;
+use crate::shortint::oprf::test_utils::{
+    cleartext_prf, expected_prf_output_cleartexts, gen_prf_inputs,
+};
+use crate::shortint::oprf::{OprfVersion, VersionedOprfSeed};
 use crate::shortint::parameters::test_params::{
     TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128,
     TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     TEST_PARAM_MULTI_BIT_GROUP_3_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128,
 };
 use crate::shortint::parameters::*;
-use crate::shortint::OprfSeed;
 use crate::Tag;
 use rand::Rng;
 use statrs::distribution::ContinuousCDF;
@@ -49,10 +53,87 @@ create_parameterized_test!(pseudo_random_integer_and_rerand {
     TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128
 });
 
+create_parameterized_test!(oprf_versions_unsigned {
+    TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128
+});
+
 create_parameterized_test!(oprf_compare_plain_unsigned {
     TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
     TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128
 });
+
+/// Checks that the [`OprfVersion`] of a [`VersionedOprfSeed`] reaches the PRF through the integer
+/// API, and that the shuffles return an error for a version that does not support them.
+fn oprf_versions_unsigned<P>(param: P)
+where
+    P: Into<TestParameters>,
+{
+    let (cks, sks) = gen_keys(param);
+    let oprf_cks = OprfPrivateKey::new(&cks);
+    let oprf_sks = OprfServerKey::new(&oprf_cks, &cks).unwrap();
+    let shortint_oprf_cks = oprf_cks.into_raw_parts();
+    let params = cks.parameters();
+    let message_bits: u64 = params.message_modulus().0.ilog2().into();
+    let num_blocks = 32;
+
+    for version in all_oprf_versions() {
+        let seed = VersionedOprfSeed::new(Seed(0), version);
+
+        let ct: RadixCiphertext =
+            oprf_sks.par_generate_oblivious_pseudo_random_unsigned_integer(seed, num_blocks, &sks);
+        let decrypted: Vec<u64> = ct
+            .blocks
+            .iter()
+            .map(|block| cks.key.decrypt_message_and_carry(block))
+            .collect();
+
+        assert_eq!(
+            decrypted,
+            expected_prf_output_cleartexts(
+                &shortint_oprf_cks,
+                seed,
+                params,
+                &[num_blocks * message_bits]
+            )
+            .unwrap(),
+            "{version:?}"
+        );
+    }
+
+    #[allow(deprecated, reason = "OprfVersion::V1_6 is tested until removal")]
+    let v1_6_seed = VersionedOprfSeed::new(Seed(0), OprfVersion::V1_6);
+    let data = vec![cks.encrypt_radix(0u64, 4), cks.encrypt_radix(1u64, 4)];
+    let key_size = BitonicShuffleKeySize::NumBits(8);
+    let is_version_error = |err: crate::Error| err.to_string().contains("OprfVersion::V1_6");
+
+    let err = sks
+        .bitonic_shuffle(&oprf_sks, data.clone(), key_size, v1_6_seed)
+        .unwrap_err();
+    assert!(is_version_error(err));
+
+    let privk: CompactPrivateKey<&[u64]> = (&cks).try_into().unwrap();
+    let rerand_cpk = CompactPublicKey::new(&privk);
+    let rerand_key = ReRandomizationKey::DerivedCPKWithoutKeySwitch { cpk: &rerand_cpk };
+    let prf_rerand_context = PrfReRandomizationContext::new_with_hasher(
+        crate::shortint::public_key::compact::TFHE_PKE_DOMAIN_SEPARATOR,
+        ReRandomizationSeedHasher::new(
+            ReRandomizationHashAlgo::Shake256,
+            crate::shortint::oprf::TFHE_PRF_RERAND_DOMAIN_SEPARATOR,
+        ),
+    );
+
+    let err = sks
+        .re_randomized_keys_bitonic_shuffle(
+            &oprf_sks,
+            data,
+            key_size,
+            v1_6_seed,
+            &rerand_key,
+            &prf_rerand_context,
+        )
+        .unwrap_err();
+    assert!(is_version_error(err));
+}
 
 fn oprf_uniformity_unsigned<P>(param: P)
 where
@@ -382,7 +463,8 @@ pub(crate) fn oprf_compare_plain_test<P, E, T>(
         let img: T = executor.execute((seed, num_blocks));
         assert_eq!(img.blocks().len() as u64, num_blocks);
 
-        let plain_prf_inputs = gen_prf_inputs(&shortint_oprf_ck, seed, params, &[total_bits]);
+        let plain_prf_inputs =
+            gen_prf_inputs(&shortint_oprf_ck, seed, params, &[total_bits]).unwrap();
         assert_eq!(plain_prf_inputs.len(), img.blocks().len());
 
         let mut expected_value = 0u64;
@@ -473,7 +555,7 @@ pub(crate) trait OprfReRandTestRunner {
     /// Return the prf output once without and once with re-randomization.
     fn unsigned_full(
         &mut self,
-        prf_seed: impl OprfSeed,
+        prf_seed: VersionedOprfSeed<&[u8]>,
         num_blocks: u64,
         prf_re_randomization_context: &PrfReRandomizationContext,
     ) -> (RadixCiphertext, RadixCiphertext);
@@ -481,7 +563,7 @@ pub(crate) trait OprfReRandTestRunner {
     /// Return the prf output once without and once with re-randomization.
     fn unsigned_bounded(
         &mut self,
-        prf_seed: impl OprfSeed,
+        prf_seed: VersionedOprfSeed<&[u8]>,
         random_bit_count: u64,
         num_blocks: u64,
         prf_re_randomization_context: &PrfReRandomizationContext,
@@ -493,7 +575,7 @@ pub(crate) trait OprfReRandTestRunner {
     /// (currently the GPU backend), in which case the generic test skips this sub-test.
     fn unsigned_custom_range(
         &mut self,
-        prf_seed: impl OprfSeed,
+        prf_seed: VersionedOprfSeed<&[u8]>,
         num_input_random_bits: u64,
         excluded_upper_bound: NonZeroU64,
         num_blocks_output: u64,
@@ -503,7 +585,7 @@ pub(crate) trait OprfReRandTestRunner {
     /// Return the prf output once without and once with re-randomization.
     fn signed_full(
         &mut self,
-        prf_seed: impl OprfSeed,
+        prf_seed: VersionedOprfSeed<&[u8]>,
         num_blocks: u64,
         prf_re_randomization_context: &PrfReRandomizationContext,
     ) -> (SignedRadixCiphertext, SignedRadixCiphertext);
@@ -511,7 +593,7 @@ pub(crate) trait OprfReRandTestRunner {
     /// Return the prf output once without and once with re-randomization.
     fn signed_bounded(
         &mut self,
-        prf_seed: impl OprfSeed,
+        prf_seed: VersionedOprfSeed<&[u8]>,
         random_bit_count: u64,
         num_blocks: u64,
         prf_re_randomization_context: &PrfReRandomizationContext,
@@ -572,16 +654,12 @@ impl OprfReRandTestRunner for CpuOprfReRandTestRunner {
 
     fn unsigned_full(
         &mut self,
-        prf_seed: impl OprfSeed,
+        prf_seed: VersionedOprfSeed<&[u8]>,
         num_blocks: u64,
         prf_re_randomization_context: &PrfReRandomizationContext,
     ) -> (RadixCiphertext, RadixCiphertext) {
         let state = self.state();
         let rerand_key = state.rerand_key();
-
-        let prf_seed = prf_seed.into_bytes();
-        let prf_seed = prf_seed.as_ref();
-
         let prf_not_rerand = state
             .oprf_sks
             .par_generate_oblivious_pseudo_random_unsigned_integer(
@@ -603,17 +681,13 @@ impl OprfReRandTestRunner for CpuOprfReRandTestRunner {
 
     fn unsigned_bounded(
         &mut self,
-        prf_seed: impl OprfSeed,
+        prf_seed: VersionedOprfSeed<&[u8]>,
         random_bit_count: u64,
         num_blocks: u64,
         prf_re_randomization_context: &PrfReRandomizationContext,
     ) -> (RadixCiphertext, RadixCiphertext) {
         let state = self.state();
         let rerand_key = state.rerand_key();
-
-        let prf_seed = prf_seed.into_bytes();
-        let prf_seed = prf_seed.as_ref();
-
         let prf_not_rerand = state
             .oprf_sks
             .par_generate_oblivious_pseudo_random_unsigned_integer_bounded(
@@ -639,7 +713,7 @@ impl OprfReRandTestRunner for CpuOprfReRandTestRunner {
 
     fn unsigned_custom_range(
         &mut self,
-        prf_seed: impl OprfSeed,
+        prf_seed: VersionedOprfSeed<&[u8]>,
         num_input_random_bits: u64,
         excluded_upper_bound: NonZeroU64,
         num_blocks_output: u64,
@@ -647,10 +721,6 @@ impl OprfReRandTestRunner for CpuOprfReRandTestRunner {
     ) -> (RadixCiphertext, RadixCiphertext) {
         let state = self.state();
         let rerand_key = state.rerand_key();
-
-        let prf_seed = prf_seed.into_bytes();
-        let prf_seed = prf_seed.as_ref();
-
         let prf_not_rerand = state
             .oprf_sks
             .par_generate_oblivious_pseudo_random_unsigned_custom_range(
@@ -678,16 +748,12 @@ impl OprfReRandTestRunner for CpuOprfReRandTestRunner {
 
     fn signed_full(
         &mut self,
-        prf_seed: impl OprfSeed,
+        prf_seed: VersionedOprfSeed<&[u8]>,
         num_blocks: u64,
         prf_re_randomization_context: &PrfReRandomizationContext,
     ) -> (SignedRadixCiphertext, SignedRadixCiphertext) {
         let state = self.state();
         let rerand_key = state.rerand_key();
-
-        let prf_seed = prf_seed.into_bytes();
-        let prf_seed = prf_seed.as_ref();
-
         let prf_not_rerand = state
             .oprf_sks
             .par_generate_oblivious_pseudo_random_signed_integer(prf_seed, num_blocks, &state.sks);
@@ -707,17 +773,13 @@ impl OprfReRandTestRunner for CpuOprfReRandTestRunner {
 
     fn signed_bounded(
         &mut self,
-        prf_seed: impl OprfSeed,
+        prf_seed: VersionedOprfSeed<&[u8]>,
         random_bit_count: u64,
         num_blocks: u64,
         prf_re_randomization_context: &PrfReRandomizationContext,
     ) -> (SignedRadixCiphertext, SignedRadixCiphertext) {
         let state = self.state();
         let rerand_key = state.rerand_key();
-
-        let prf_seed = prf_seed.into_bytes();
-        let prf_seed = prf_seed.as_ref();
-
         let prf_not_rerand = state
             .oprf_sks
             .par_generate_oblivious_pseudo_random_signed_integer_bounded(
@@ -791,16 +853,12 @@ fn check_unsigned_value_and_re_rand_are_ok(
 }
 
 fn subtest_unsigned_integer_full<TestRunner: OprfReRandTestRunner>(
-    prf_seed: impl OprfSeed,
+    prf_seed: VersionedOprfSeed<&[u8]>,
     cks: &ClientKey,
     test_runner: &mut TestRunner,
     prf_re_randomization_context: &PrfReRandomizationContext,
 ) {
     const OUTPUT_BIT_COUNT: u64 = 16;
-
-    let prf_seed = prf_seed.into_bytes();
-    let prf_seed = prf_seed.as_ref();
-
     let message_bits: u64 = cks.parameters().message_modulus().0.ilog2().into();
 
     let num_blocks = OUTPUT_BIT_COUNT.div_ceil(message_bits);
@@ -826,7 +884,7 @@ fn subtest_unsigned_integer_full<TestRunner: OprfReRandTestRunner>(
 }
 
 fn subtest_unsigned_integer_bounded<TestRunner: OprfReRandTestRunner>(
-    prf_seed: impl OprfSeed,
+    prf_seed: VersionedOprfSeed<&[u8]>,
     cks: &ClientKey,
     test_runner: &mut TestRunner,
     prf_re_randomization_context: &PrfReRandomizationContext,
@@ -867,16 +925,12 @@ fn subtest_unsigned_integer_bounded<TestRunner: OprfReRandTestRunner>(
 
 /// 0 random bits must still yield the requested block count.
 fn subtest_integer_bounded_zero_random_bits<TestRunner: OprfReRandTestRunner>(
-    prf_seed: impl OprfSeed,
+    prf_seed: VersionedOprfSeed<&[u8]>,
     cks: &ClientKey,
     test_runner: &mut TestRunner,
     prf_re_randomization_context: &PrfReRandomizationContext,
 ) {
     const OUTPUT_BIT_COUNT: u64 = 16;
-
-    let prf_seed = prf_seed.into_bytes();
-    let prf_seed = prf_seed.as_ref();
-
     let message_bits: u64 = cks.parameters().message_modulus().0.ilog2().into();
     let num_blocks = OUTPUT_BIT_COUNT.div_ceil(message_bits);
 
@@ -898,17 +952,13 @@ fn subtest_integer_bounded_zero_random_bits<TestRunner: OprfReRandTestRunner>(
 }
 
 fn subtest_integer_bounded_padding_stays_trivial<TestRunner: OprfReRandTestRunner>(
-    prf_seed: impl OprfSeed,
+    prf_seed: VersionedOprfSeed<&[u8]>,
     cks: &ClientKey,
     test_runner: &mut TestRunner,
     prf_re_randomization_context: &PrfReRandomizationContext,
 ) {
     let mut rng = rand::thread_rng();
     const OUTPUT_BIT_COUNT: u64 = 16;
-
-    let prf_seed = prf_seed.into_bytes();
-    let prf_seed = prf_seed.as_ref();
-
     let message_bits: u64 = cks.parameters().message_modulus().0.ilog2().into();
 
     let num_blocks = OUTPUT_BIT_COUNT.div_ceil(message_bits);
@@ -963,7 +1013,7 @@ fn subtest_integer_bounded_padding_stays_trivial<TestRunner: OprfReRandTestRunne
 }
 
 fn subtest_unsigned_integer_custom_range<TestRunner: OprfReRandTestRunner>(
-    prf_seed: impl OprfSeed,
+    prf_seed: VersionedOprfSeed<&[u8]>,
     cks: &ClientKey,
     test_runner: &mut TestRunner,
     prf_re_randomization_context: &PrfReRandomizationContext,
@@ -1066,7 +1116,7 @@ fn check_signed_value_and_re_rand_are_ok(
 }
 
 fn subtest_signed_integer_full<TestRunner: OprfReRandTestRunner>(
-    prf_seed: impl OprfSeed,
+    prf_seed: VersionedOprfSeed<&[u8]>,
     cks: &ClientKey,
     test_runner: &mut TestRunner,
     prf_re_randomization_context: &PrfReRandomizationContext,
@@ -1098,7 +1148,7 @@ fn subtest_signed_integer_full<TestRunner: OprfReRandTestRunner>(
 }
 
 fn subtest_signed_integer_bounded<TestRunner: OprfReRandTestRunner>(
-    prf_seed: impl OprfSeed,
+    prf_seed: VersionedOprfSeed<&[u8]>,
     cks: &ClientKey,
     test_runner: &mut TestRunner,
     prf_re_randomization_context: &PrfReRandomizationContext,
@@ -1156,15 +1206,18 @@ where
     let cks = test_runner.setup(param.into());
 
     // One seed for the test, do not use this in production, re-using a seed is bad
-    let prf_seed: [u8; 256 / 8] = core::array::from_fn(|_| rng.gen());
-    println!("prf_seed={prf_seed:?}");
-    let prf_seed = prf_seed.as_slice();
+    let prf_seed_bytes: [u8; 256 / 8] = core::array::from_fn(|_| rng.gen());
+    println!("prf_seed={prf_seed_bytes:?}");
 
-    for rerand_hash_algo in [
-        ReRandomizationHashAlgo::Blake3,
-        ReRandomizationHashAlgo::Shake256,
-    ] {
-        println!("rerand_hash_algo: {rerand_hash_algo:?}");
+    for (version, rerand_hash_algo) in all_oprf_versions().into_iter().flat_map(|version| {
+        [
+            ReRandomizationHashAlgo::Blake3,
+            ReRandomizationHashAlgo::Shake256,
+        ]
+        .map(|rerand_hash_algo| (version, rerand_hash_algo))
+    }) {
+        println!("version: {version:?}, rerand_hash_algo: {rerand_hash_algo:?}");
+        let prf_seed = VersionedOprfSeed::new(prf_seed_bytes.as_slice(), version);
         let seed_hasher = ReRandomizationSeedHasher::new(
             rerand_hash_algo,
             crate::shortint::oprf::TFHE_PRF_RERAND_DOMAIN_SEPARATOR,

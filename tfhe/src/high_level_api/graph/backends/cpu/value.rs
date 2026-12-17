@@ -9,6 +9,7 @@ use crate::integer::prelude::*;
 use crate::integer::server_key::KVStore;
 use crate::integer::{BooleanBlock, RadixCiphertext, SignedRadixCiphertext};
 use crate::shortint::ciphertext::{Degree, DegreeConformance, NoiseLevelConformance};
+use crate::shortint::oprf::{OprfSeed, VersionedOprfSeed};
 use crate::shortint::parameters::CiphertextConformanceParams;
 use crate::{
     Config, FheBool, FheInt, FheIntId, FheUint, FheUintId, ReRandomizationMetadata, ServerKey, Tag,
@@ -29,8 +30,8 @@ pub enum RuntimeValue {
     FheInt(SignedRadixCiphertext),
     FheUintKVStore(KVStore<u128, RadixCiphertext>),
     FheIntKVStore(KVStore<u128, SignedRadixCiphertext>),
-    /// Clear OPRF seed bytes
-    Seed(Vec<u8>),
+    /// Clear OPRF seed bytes, with the version used to derive the PRF output
+    Seed(VersionedOprfSeed<Vec<u8>>),
 }
 
 impl RuntimeValue {
@@ -440,7 +441,12 @@ impl std::fmt::Debug for RuntimeValue {
             Self::FheIntKVStore(kv) => {
                 write!(f, "RuntimeValue::FheIntKVStore(<{} entries>)", kv.len())
             }
-            Self::Seed(bytes) => write!(f, "RuntimeValue::Seed(<{}B>)", bytes.len()),
+            Self::Seed(seed) => write!(
+                f,
+                "RuntimeValue::Seed(<{}B>, {:?})",
+                seed.seed.len(),
+                seed.version
+            ),
         }
     }
 }
@@ -905,8 +911,9 @@ impl CpuInputList {
     }
 
     /// Push an OPRF seed input.
-    pub fn push_seed(&mut self, seed: impl crate::shortint::OprfSeed) -> &mut Self {
-        self.inputs.push(RuntimeValue::Seed(seed.into_vec()));
+    pub fn push_seed(&mut self, seed: impl OprfSeed) -> &mut Self {
+        self.inputs
+            .push(RuntimeValue::Seed(seed.into_versioned_vec()));
         self
     }
 }
