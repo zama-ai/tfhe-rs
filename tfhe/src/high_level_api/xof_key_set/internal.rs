@@ -1234,6 +1234,12 @@ impl CompressedKS32AtomicPatternServerKey {
     where
         Gen: ByteRandomGenerator,
     {
+        assert_eq!(
+            client_key_ap.parameters.keyswitch_key_kind,
+            crate::shortint::parameters::KeyswitchKeyKind::Classic,
+            "The compressed KS32 server key only supports the classic keyswitch key"
+        );
+
         let core_ksk =
             allocate_and_generate_new_seeded_lwe_key_switching_key_with_pre_seeded_generator(
                 &client_key_ap.large_lwe_secret_key(),

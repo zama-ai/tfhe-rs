@@ -1,12 +1,16 @@
-use tfhe_versionable::VersionsDispatch;
+use std::convert::Infallible;
 
+use tfhe_versionable::{Upgrade, Version, VersionsDispatch};
+
+use crate::core_crypto::prelude::LweKeyswitchKeyOwned;
 use crate::shortint::atomic_pattern::compressed::ks32::CompressedKS32AtomicPatternServerKey;
 use crate::shortint::atomic_pattern::compressed::standard::CompressedStandardAtomicPatternServerKey;
 use crate::shortint::atomic_pattern::compressed::CompressedAtomicPatternServerKey;
 use crate::shortint::atomic_pattern::{
     AtomicPatternServerKey, KS32AtomicPatternServerKey, StandardAtomicPatternServerKey,
 };
-use crate::shortint::{AtomicPatternKind, AtomicPatternParameters};
+use crate::shortint::server_key::{ShortintBootstrappingKey, ShortintKeyswitchKey};
+use crate::shortint::{AtomicPatternKind, AtomicPatternParameters, CiphertextModulus};
 
 #[derive(VersionsDispatch)]
 pub enum AtomicPatternKindVersions {
@@ -28,9 +32,36 @@ pub enum StandardAtomicPatternServerKeyVersions {
     V0(StandardAtomicPatternServerKey),
 }
 
+#[derive(Version)]
+pub struct KS32AtomicPatternServerKeyV0 {
+    pub key_switching_key: LweKeyswitchKeyOwned<u32>,
+    pub bootstrapping_key: ShortintBootstrappingKey<u32>,
+    pub ciphertext_modulus: CiphertextModulus,
+}
+
+impl Upgrade<KS32AtomicPatternServerKey> for KS32AtomicPatternServerKeyV0 {
+    type Error = Infallible;
+
+    fn upgrade(self) -> Result<KS32AtomicPatternServerKey, Self::Error> {
+        let Self {
+            key_switching_key,
+            bootstrapping_key,
+            ciphertext_modulus,
+        } = self;
+
+        // Keys of this version hold a classic keyswitch key
+        Ok(KS32AtomicPatternServerKey {
+            key_switching_key: ShortintKeyswitchKey::Classic(key_switching_key),
+            bootstrapping_key,
+            ciphertext_modulus,
+        })
+    }
+}
+
 #[derive(VersionsDispatch)]
 pub enum KS32AtomicPatternServerKeyVersions {
-    V0(KS32AtomicPatternServerKey),
+    V0(KS32AtomicPatternServerKeyV0),
+    V1(KS32AtomicPatternServerKey),
 }
 
 #[derive(VersionsDispatch)]

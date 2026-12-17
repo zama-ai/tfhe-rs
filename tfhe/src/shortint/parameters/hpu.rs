@@ -2,7 +2,7 @@
 use tfhe_hpu_backend::prelude::*;
 
 use crate::shortint::parameters::{
-    CiphertextModulus32, DynamicDistribution, KeySwitch32PBSParameters,
+    CiphertextModulus32, DynamicDistribution, KeySwitch32PBSParameters, KeyswitchKeyKind,
 };
 use crate::shortint::prelude::*;
 
@@ -60,6 +60,7 @@ impl From<&HpuParameters> for KeySwitch32PBSParameters {
             modulus_switch_noise_reduction_params: ModulusSwitchType::from(
                 &value.pbs_params.modulus_switch_type,
             ),
+            keyswitch_key_kind: KeyswitchKeyKind::Classic,
         }
     }
 }

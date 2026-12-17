@@ -7,9 +7,8 @@ use super::{
 };
 use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::prelude::{
-    allocate_and_generate_new_lwe_keyswitch_key, extract_lwe_sample_from_glwe_ciphertext,
-    keyswitch_lwe_ciphertext_with_scalar_change, CiphertextModulus as CoreCiphertextModulus,
-    LweCiphertext, LweDimension, LweKeyswitchKeyOwned, MonomialDegree, MsDecompressionType,
+    extract_lwe_sample_from_glwe_ciphertext, CiphertextModulus as CoreCiphertextModulus,
+    LweCiphertext, LweDimension, MonomialDegree, MsDecompressionType,
 };
 use crate::shortint::backward_compatibility::atomic_pattern::KS32AtomicPatternServerKeyVersions;
 use crate::shortint::ciphertext::{CompressedModulusSwitchedCiphertext, NoiseLevel};
@@ -18,7 +17,7 @@ use crate::shortint::engine::ShortintEngine;
 use crate::shortint::parameters::KeySwitch32PBSParameters;
 use crate::shortint::server_key::{
     decompress_and_apply_lookup_table, switch_modulus_and_compress, LookupTableOwned,
-    LookupTableSize, ManyLookupTableOwned, ShortintBootstrappingKey,
+    LookupTableSize, ManyLookupTableOwned, ShortintBootstrappingKey, ShortintKeyswitchKey,
 };
 use crate::shortint::{Ciphertext, CiphertextModulus, EncryptionKeyChoice};
 
@@ -27,7 +26,9 @@ use crate::shortint::{Ciphertext, CiphertextModulus, EncryptionKeyChoice};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Versionize)]
 #[versionize(KS32AtomicPatternServerKeyVersions)]
 pub struct KS32AtomicPatternServerKey {
-    pub key_switching_key: LweKeyswitchKeyOwned<u32>,
+    /// The keyswitch key, of the kind given by
+    /// [`keyswitch_key_kind`](KeySwitch32PBSParameters::keyswitch_key_kind) in the parameters
+    pub key_switching_key: ShortintKeyswitchKey<u32>,
     pub bootstrapping_key: ShortintBootstrappingKey<u32>,
     pub ciphertext_modulus: CiphertextModulus,
 }
@@ -65,15 +66,8 @@ impl KS32AtomicPatternServerKey {
         let bootstrapping_key_base = engine.new_bootstrapping_key_ks32(*params, &in_key, out_key);
 
         // Creation of the key switching key
-        let key_switching_key = allocate_and_generate_new_lwe_keyswitch_key(
-            &cks.large_lwe_secret_key(),
-            &in_key,
-            params.ks_base_log(),
-            params.ks_level(),
-            params.lwe_noise_distribution(),
-            params.post_keyswitch_ciphertext_modulus(),
-            &mut engine.encryption_generator,
-        );
+        let key_switching_key =
+            engine.new_keyswitch_key_ks32(*params, &cks.large_lwe_secret_key(), &in_key);
 
         Self::from_raw_parts(
             key_switching_key,
@@ -82,15 +76,21 @@ impl KS32AtomicPatternServerKey {
         )
     }
 
+    /// Build a key from its parts, the keyswitch key being an
+    /// [`LweKeyswitchKeyOwned<u32>`](crate::core_crypto::entities::LweKeyswitchKeyOwned), an
+    /// [`LweOneHotKeyswitchKeyOwned<u32>`](crate::core_crypto::entities::LweOneHotKeyswitchKeyOwned)
+    /// or a [`ShortintKeyswitchKey<u32>`]
     pub fn from_raw_parts(
-        key_switching_key: LweKeyswitchKeyOwned<u32>,
+        key_switching_key: impl Into<ShortintKeyswitchKey<u32>>,
         bootstrapping_key: ShortintBootstrappingKey<u32>,
         ciphertext_modulus: CiphertextModulus,
     ) -> Self {
+        let key_switching_key = key_switching_key.into();
+
         assert_eq!(
             key_switching_key.input_key_lwe_dimension(),
             bootstrapping_key.output_lwe_dimension(),
-            "Mismatch between the input LweKeyswitchKey LweDimension ({:?}) \
+            "Mismatch between the input ShortintKeyswitchKey LweDimension ({:?}) \
             and the ShortintBootstrappingKey output LweDimension ({:?})",
             key_switching_key.input_key_lwe_dimension(),
             bootstrapping_key.output_lwe_dimension()
@@ -99,7 +99,7 @@ impl KS32AtomicPatternServerKey {
         assert_eq!(
             key_switching_key.output_key_lwe_dimension(),
             bootstrapping_key.input_lwe_dimension(),
-            "Mismatch between the output LweKeyswitchKey LweDimension ({:?}) \
+            "Mismatch between the output ShortintKeyswitchKey LweDimension ({:?}) \
             and the ShortintBootstrappingKey input LweDimension ({:?})",
             key_switching_key.output_key_lwe_dimension(),
             bootstrapping_key.input_lwe_dimension()
@@ -158,11 +158,8 @@ impl AtomicPattern for KS32AtomicPatternServerKey {
                 self.intermediate_ciphertext_modulus(),
             );
 
-            keyswitch_lwe_ciphertext_with_scalar_change(
-                &self.key_switching_key,
-                &ct.ct,
-                &mut ciphertext_buffer,
-            );
+            self.key_switching_key
+                .keyswitch(&ct.ct, &mut ciphertext_buffer);
 
             apply_programmable_bootstrap(
                 &self.bootstrapping_key,
@@ -205,11 +202,8 @@ impl AtomicPattern for KS32AtomicPatternServerKey {
                     self.intermediate_ciphertext_modulus(),
                 );
 
-                keyswitch_lwe_ciphertext_with_scalar_change(
-                    &self.key_switching_key,
-                    &ct.ct,
-                    &mut ciphertext_buffer,
-                );
+                self.key_switching_key
+                    .keyswitch(&ct.ct, &mut ciphertext_buffer);
                 switch_modulus_and_compress(ciphertext_buffer.as_view(), &self.bootstrapping_key)
             });
 
@@ -277,11 +271,8 @@ impl KS32AtomicPatternServerKey {
             );
 
             // Compute a key switch
-            keyswitch_lwe_ciphertext_with_scalar_change(
-                &self.key_switching_key,
-                &ct.ct,
-                &mut ciphertext_buffer,
-            );
+            self.key_switching_key
+                .keyswitch(&ct.ct, &mut ciphertext_buffer);
 
             apply_ms_blind_rotate(
                 &self.bootstrapping_key,
@@ -315,5 +306,96 @@ impl KS32AtomicPatternServerKey {
 
     fn intermediate_ciphertext_modulus(&self) -> CoreCiphertextModulus<u32> {
         self.key_switching_key.ciphertext_modulus()
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use tfhe_versionable::{Unversionize, Upgrade, Versionize};
+
+    use super::*;
+    use crate::shortint::atomic_pattern::AtomicPatternServerKey;
+    use crate::shortint::backward_compatibility::atomic_pattern::KS32AtomicPatternServerKeyV0;
+    use crate::shortint::keycache::KEY_CACHE;
+    use crate::shortint::parameters::test_params::{
+        TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128,
+        TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128,
+    };
+    use crate::shortint::parameters::{KeyswitchKeyKind, PolynomialSize};
+
+    const CLASSIC_PARAMS: KeySwitch32PBSParameters =
+        TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128;
+    const ONE_HOT_PARAMS: KeySwitch32PBSParameters =
+        TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128;
+
+    fn ks32_server_key(params: KeySwitch32PBSParameters) -> KS32AtomicPatternServerKey {
+        let keys = KEY_CACHE.get_from_param(params);
+        match &keys.server_key().atomic_pattern {
+            AtomicPatternServerKey::KeySwitch32(ks32_key) => ks32_key.clone(),
+            _ => panic!("KS32 parameters give a KS32 server key"),
+        }
+    }
+
+    // Test that key generation gives a keyswitch key of the kind of the parameters, conformant to
+    // them
+    #[test]
+    fn test_ks32_keyswitch_key_kind_follows_the_parameters() {
+        for params in [CLASSIC_PARAMS, ONE_HOT_PARAMS] {
+            let key = ks32_server_key(params);
+
+            assert_eq!(key.key_switching_key.kind(), params.keyswitch_key_kind());
+            assert!(key.is_conformant(&params));
+        }
+    }
+
+    // Test that conformance checks the kind of the keyswitch key and the packing degree of a
+    // one-hot key
+    #[test]
+    fn test_ks32_server_key_of_another_keyswitch_key_kind_is_not_conformant() {
+        let classic_key = ks32_server_key(CLASSIC_PARAMS);
+        let one_hot_key = ks32_server_key(ONE_HOT_PARAMS);
+
+        let other_packing_degree_params = KeySwitch32PBSParameters {
+            keyswitch_key_kind: KeyswitchKeyKind::OneHot {
+                packing_degree: PolynomialSize(1),
+            },
+            ..ONE_HOT_PARAMS
+        };
+
+        assert!(!classic_key.is_conformant(&ONE_HOT_PARAMS));
+        assert!(!one_hot_key.is_conformant(&CLASSIC_PARAMS));
+        assert!(!one_hot_key.is_conformant(&other_packing_degree_params));
+    }
+
+    // Test that a key with a one-hot keyswitch key goes through versioned serialization unchanged
+    #[test]
+    fn test_ks32_one_hot_server_key_serialization() {
+        let key = ks32_server_key(ONE_HOT_PARAMS);
+
+        let serialized = bincode::serialize(&key.versionize()).unwrap();
+        let deserialized =
+            KS32AtomicPatternServerKey::unversionize(bincode::deserialize(&serialized).unwrap())
+                .unwrap();
+
+        assert_eq!(deserialized, key);
+    }
+
+    // Test that a key of the version before the keyswitch key kinds upgrades to a key with a
+    // classic keyswitch key
+    #[test]
+    fn test_ks32_server_key_v0_upgrades_to_a_classic_keyswitch_key() {
+        let key = ks32_server_key(CLASSIC_PARAMS);
+
+        let ShortintKeyswitchKey::Classic(key_switching_key) = key.key_switching_key.clone() else {
+            panic!("Classic parameters give a classic keyswitch key")
+        };
+
+        let key_v0 = KS32AtomicPatternServerKeyV0 {
+            key_switching_key,
+            bootstrapping_key: key.bootstrapping_key.clone(),
+            ciphertext_modulus: key.ciphertext_modulus,
+        };
+
+        assert_eq!(key_v0.upgrade().unwrap(), key);
     }
 }

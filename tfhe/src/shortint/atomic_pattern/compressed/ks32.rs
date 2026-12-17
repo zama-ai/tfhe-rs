@@ -6,7 +6,7 @@ use crate::shortint::atomic_pattern::ks32::KS32AtomicPatternServerKey;
 use crate::shortint::backward_compatibility::atomic_pattern::CompressedKS32AtomicPatternServerKeyVersions;
 use crate::shortint::client_key::atomic_pattern::KS32AtomicPatternClientKey;
 use crate::shortint::engine::ShortintEngine;
-use crate::shortint::parameters::{KeySwitch32PBSParameters, LweDimension};
+use crate::shortint::parameters::{KeySwitch32PBSParameters, KeyswitchKeyKind, LweDimension};
 use crate::shortint::server_key::ShortintCompressedBootstrappingKey;
 
 use serde::{Deserialize, Serialize};
@@ -24,6 +24,12 @@ pub struct CompressedKS32AtomicPatternServerKey {
 impl CompressedKS32AtomicPatternServerKey {
     pub fn new(cks: &KS32AtomicPatternClientKey, engine: &mut ShortintEngine) -> Self {
         let params = &cks.parameters;
+
+        assert_eq!(
+            params.keyswitch_key_kind(),
+            KeyswitchKeyKind::Classic,
+            "The compressed KS32 server key only supports the classic keyswitch key"
+        );
 
         let in_key = cks.small_lwe_secret_key();
 
@@ -151,7 +157,8 @@ impl ParameterSetConformant for CompressedKS32AtomicPatternServerKey {
             bootstrapping_key,
         } = self;
 
-        let ksk_ok = key_switching_key.is_conformant(&parameter_set.into());
+        let ksk_ok = parameter_set.keyswitch_key_kind() == KeyswitchKeyKind::Classic
+            && key_switching_key.is_conformant(&parameter_set.into());
         let bsk_ok = bootstrapping_key.is_conformant(&parameter_set.into());
 
         ksk_ok && bsk_ok

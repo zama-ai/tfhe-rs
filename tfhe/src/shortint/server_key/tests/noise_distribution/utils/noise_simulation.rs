@@ -53,7 +53,7 @@ use crate::shortint::public_key::{CompactPrivateKey, CompactPublicKey};
 use crate::shortint::server_key::tests::noise_distribution::utils::encrypt_new_noiseless_lwe;
 use crate::shortint::server_key::{
     AtomicPatternServerKey, LookupTable, ModulusSwitchConfiguration,
-    ModulusSwitchNoiseReductionKey, ServerKey, ShortintBootstrappingKey,
+    ModulusSwitchNoiseReductionKey, ServerKey, ShortintBootstrappingKey, ShortintKeyswitchKey,
 };
 use crate::shortint::{EncryptionKeyChoice, PaddingBit, ShortintEncoding};
 
@@ -2707,7 +2707,11 @@ impl NoiseSimulationLweKeyswitchKey {
                 self.matches_actual_ksk(&standard_atomic_pattern_server_key.key_switching_key)
             }
             AtomicPatternServerKey::KeySwitch32(ks32_atomic_pattern_server_key) => {
-                self.matches_actual_ksk(&ks32_atomic_pattern_server_key.key_switching_key)
+                match &ks32_atomic_pattern_server_key.key_switching_key {
+                    ShortintKeyswitchKey::Classic(ksk) => self.matches_actual_ksk(ksk),
+                    // The simulation models the classic keyswitch
+                    ShortintKeyswitchKey::OneHot(_) => false,
+                }
             }
             AtomicPatternServerKey::Dynamic(_) => {
                 panic!("Unsupported Dynamic Atomic Pattern for noise simulation")

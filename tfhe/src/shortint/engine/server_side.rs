@@ -9,8 +9,10 @@ use crate::core_crypto::entities::*;
 use crate::error;
 use crate::shortint::atomic_pattern::compressed::CompressedAtomicPatternServerKey;
 use crate::shortint::atomic_pattern::AtomicPatternServerKey;
-use crate::shortint::parameters::KeySwitch32PBSParameters;
-use crate::shortint::server_key::{ShortintBootstrappingKey, ShortintCompressedBootstrappingKey};
+use crate::shortint::parameters::{KeySwitch32PBSParameters, KeyswitchKeyKind};
+use crate::shortint::server_key::{
+    ShortintBootstrappingKey, ShortintCompressedBootstrappingKey, ShortintKeyswitchKey,
+};
 use crate::shortint::{
     CiphertextModulus, ClientKey, CompressedServerKey, PBSParameters, ServerKey,
 };
@@ -108,6 +110,45 @@ impl ShortintEngine {
         ShortintBootstrappingKey::Classic {
             bsk,
             modulus_switch_noise_reduction_key,
+        }
+    }
+
+    /// Generate the keyswitch key of the
+    /// [`KeySwitch32`](crate::shortint::AtomicPatternKind::KeySwitch32) atomic pattern from
+    /// `in_key` to `out_key`, of the kind given by the parameters.
+    pub(crate) fn new_keyswitch_key_ks32<
+        InKeyCont: Container<Element = u64> + Sync,
+        OutKeyCont: Container<Element = u32>,
+    >(
+        &mut self,
+        pbs_params: KeySwitch32PBSParameters,
+        in_key: &LweSecretKey<InKeyCont>,
+        out_key: &LweSecretKey<OutKeyCont>,
+    ) -> ShortintKeyswitchKey<u32> {
+        match pbs_params.keyswitch_key_kind() {
+            KeyswitchKeyKind::Classic => {
+                ShortintKeyswitchKey::Classic(allocate_and_generate_new_lwe_keyswitch_key(
+                    in_key,
+                    out_key,
+                    pbs_params.ks_base_log(),
+                    pbs_params.ks_level(),
+                    pbs_params.lwe_noise_distribution(),
+                    pbs_params.post_keyswitch_ciphertext_modulus(),
+                    &mut self.encryption_generator,
+                ))
+            }
+            KeyswitchKeyKind::OneHot { packing_degree } => ShortintKeyswitchKey::OneHot(
+                par_allocate_and_generate_new_lwe_one_hot_keyswitch_key(
+                    in_key,
+                    out_key,
+                    pbs_params.ks_base_log(),
+                    pbs_params.ks_level(),
+                    packing_degree,
+                    pbs_params.lwe_noise_distribution(),
+                    pbs_params.post_keyswitch_ciphertext_modulus(),
+                    &mut self.encryption_generator,
+                ),
+            ),
         }
     }
 
