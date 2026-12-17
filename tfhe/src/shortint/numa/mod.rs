@@ -6,10 +6,15 @@
 //! the server key, most of the threads read it from the memory of another node, through links
 //! shared by all the cores, which bounds the throughput of the machine.
 //!
-//! This module gives the threads a fixed place on the nodes:
+//! This module gives each node its own copy of the keys, and the threads a fixed place on the
+//! nodes:
 //!
 //! - [`NumaTopology::detect`] reads the nodes of the machine and the CPUs of each that the process
 //!   may run on.
+//! - [`ServerKey::replicate_on_numa_nodes`](crate::shortint::ServerKey::replicate_on_numa_nodes)
+//!   makes one copy of the keyswitching and bootstrapping keys per node, in the memory of the node.
+//!   Each lookup table evaluation reads the copy of the node of the CPU its thread runs on, so that
+//!   the algorithms of shortint and integer run unchanged on the copies.
 //! - [`NumaTopology::pinned_thread_pool_builder`] configures a rayon thread pool of one thread per
 //!   CPU, each bound to its CPU, so that a thread never moves to another node in the middle of an
 //!   operation, and allocating its memory on its node.
@@ -17,6 +22,7 @@
 //! This module is only available on Linux, which gives the topology in sysfs and the system
 //! calls to bind threads and memory to nodes.
 
+mod server_key;
 mod sys;
 mod topology;
 
