@@ -1,5 +1,6 @@
 use super::*;
 use crate::conformance::ParameterSetConformant;
+use crate::core_crypto::commons::math::random::{CompressionSeed, Seed};
 
 const NB_TESTS: usize = 10;
 
@@ -445,10 +446,58 @@ fn new_native_key(shape: OneHotKeyswitchShape) -> LweOneHotKeyswitchKeyOwned<u64
     new_key(shape, CiphertextModulus::new_native())
 }
 
-#[test]
-fn test_lwe_one_hot_keyswitch_key_conformance() {
+fn new_native_seeded_key(shape: OneHotKeyswitchShape) -> SeededLweOneHotKeyswitchKeyOwned<u64> {
+    SeededLweOneHotKeyswitchKey::new(
+        0u64,
+        shape.decomp_base_log,
+        shape.decomp_level_count,
+        shape.input_lwe_dimension,
+        shape.output_lwe_dimension,
+        shape.polynomial_size,
+        CompressionSeed::from(Seed(0)),
+        CiphertextModulus::new_native(),
+    )
+}
+
+/// The keys of the conformance tests: the standard key and the seeded key share their conformance
+/// parameters
+trait ConformanceTestKey:
+    AsRef<[u64]>
+    + serde::Serialize
+    + serde::de::DeserializeOwned
+    + ParameterSetConformant<ParameterSet = LweOneHotKeyswitchKeyConformanceParams<u64>>
+{
+    fn new_native(shape: OneHotKeyswitchShape) -> Self;
+
+    /// The number of elements of a GLWE ciphertext of the key
+    fn glwe_ciphertext_len(shape: OneHotKeyswitchShape) -> usize;
+}
+
+impl ConformanceTestKey for LweOneHotKeyswitchKeyOwned<u64> {
+    fn new_native(shape: OneHotKeyswitchShape) -> Self {
+        new_native_key(shape)
+    }
+
+    fn glwe_ciphertext_len(shape: OneHotKeyswitchShape) -> usize {
+        lwe_one_hot_keyswitch_key_glwe_size(shape.output_lwe_dimension, shape.polynomial_size).0
+            * shape.polynomial_size.0
+    }
+}
+
+impl ConformanceTestKey for SeededLweOneHotKeyswitchKeyOwned<u64> {
+    fn new_native(shape: OneHotKeyswitchShape) -> Self {
+        new_native_seeded_key(shape)
+    }
+
+    fn glwe_ciphertext_len(shape: OneHotKeyswitchShape) -> usize {
+        // Only the body of the ciphertext is stored
+        shape.polynomial_size.0
+    }
+}
+
+fn lwe_one_hot_keyswitch_key_conformance<Key: ConformanceTestKey>() {
     let shape = FOUR_TABLES_A_GLWE_PADDED;
-    let ksk = new_native_key(shape);
+    let ksk = Key::new_native(shape);
     assert!(ksk.is_conformant(&conformance_params(shape)));
 
     let wrong_shapes = [
@@ -491,13 +540,13 @@ fn test_lwe_one_hot_keyswitch_key_conformance() {
     ];
     for wrong_shape in same_length_wrong_shapes {
         assert_eq!(
-            new_native_key(wrong_shape).as_ref().len(),
+            Key::new_native(wrong_shape).as_ref().len(),
             ksk.as_ref().len()
         );
     }
     for wrong_shape in wrong_shapes.into_iter().chain(same_length_wrong_shapes) {
         assert!(!ksk.is_conformant(&conformance_params(wrong_shape)));
-        assert!(!new_native_key(wrong_shape).is_conformant(&conformance_params(shape)));
+        assert!(!Key::new_native(wrong_shape).is_conformant(&conformance_params(shape)));
     }
 
     let wrong_modulus = LweOneHotKeyswitchKeyConformanceParams {
@@ -505,32 +554,76 @@ fn test_lwe_one_hot_keyswitch_key_conformance() {
         ..conformance_params(shape)
     };
     assert!(!ksk.is_conformant(&wrong_modulus));
+
+    // Parameters that no key can have are refused without a panic
+    let impossible_shapes = [
+        OneHotKeyswitchShape {
+            polynomial_size: PolynomialSize(0),
+            ..shape
+        },
+        OneHotKeyswitchShape {
+            output_lwe_dimension: LweDimension(shape.output_lwe_dimension.0 + 1),
+            ..shape
+        },
+        OneHotKeyswitchShape {
+            decomp_base_log: DecompositionBaseLog(0),
+            ..shape
+        },
+        OneHotKeyswitchShape {
+            decomp_level_count: DecompositionLevelCount(65),
+            ..shape
+        },
+    ];
+    for impossible_shape in impossible_shapes {
+        assert!(!ksk.is_conformant(&conformance_params(impossible_shape)));
+    }
 }
 
 #[test]
-fn test_lwe_one_hot_keyswitch_key_with_tampered_length_is_not_conformant() {
+fn test_lwe_one_hot_keyswitch_key_conformance() {
+    lwe_one_hot_keyswitch_key_conformance::<LweOneHotKeyswitchKeyOwned<u64>>();
+}
+
+#[test]
+fn test_seeded_lwe_one_hot_keyswitch_key_conformance() {
+    lwe_one_hot_keyswitch_key_conformance::<SeededLweOneHotKeyswitchKeyOwned<u64>>();
+}
+
+fn lwe_one_hot_keyswitch_key_with_tampered_length_is_not_conformant<Key: ConformanceTestKey>() {
     let shape = FOUR_TABLES_A_GLWE_PADDED;
-    let ksk = new_native_key(shape);
-    let glwe_ciphertext_size = ksk.glwe_size().0 * ksk.polynomial_size().0;
+    let ksk = Key::new_native(shape);
 
     // bincode writes the length of the container as a little-endian u64, then its elements: drop
     // the last ciphertext of the key
     let mut bytes = bincode::serialize(&ksk).unwrap();
     let len = ksk.as_ref().len();
-    let tampered_len = len - glwe_ciphertext_size;
+    let tampered_len = len - Key::glwe_ciphertext_len(shape);
     assert_eq!(bytes[..8], (len as u64).to_le_bytes());
     bytes[..8].copy_from_slice(&(tampered_len as u64).to_le_bytes());
     bytes.drain(8 + tampered_len * 8..8 + len * 8);
 
-    let tampered: LweOneHotKeyswitchKeyOwned<u64> = bincode::deserialize(&bytes).unwrap();
+    let tampered: Key = bincode::deserialize(&bytes).unwrap();
     assert_eq!(tampered.as_ref().len(), tampered_len);
     assert!(!tampered.is_conformant(&conformance_params(shape)));
 }
 
 #[test]
-fn test_lwe_one_hot_keyswitch_key_with_tampered_parameters_is_not_conformant() {
+fn test_lwe_one_hot_keyswitch_key_with_tampered_length_is_not_conformant() {
+    lwe_one_hot_keyswitch_key_with_tampered_length_is_not_conformant::<
+        LweOneHotKeyswitchKeyOwned<u64>,
+    >();
+}
+
+#[test]
+fn test_seeded_lwe_one_hot_keyswitch_key_with_tampered_length_is_not_conformant() {
+    lwe_one_hot_keyswitch_key_with_tampered_length_is_not_conformant::<
+        SeededLweOneHotKeyswitchKeyOwned<u64>,
+    >();
+}
+
+fn lwe_one_hot_keyswitch_key_with_tampered_parameters_is_not_conformant<Key: ConformanceTestKey>() {
     let shape = FOUR_TABLES_A_GLWE_PADDED;
-    let ksk = new_native_key(shape);
+    let ksk = Key::new_native(shape);
     let bytes = bincode::serialize(&ksk).unwrap();
 
     // bincode writes the container, its length as a little-endian u64 then its elements, then each
@@ -554,12 +647,25 @@ fn test_lwe_one_hot_keyswitch_key_with_tampered_parameters_is_not_conformant() {
         tampered_bytes[offset..offset + 8].copy_from_slice(&(parameter as u64 + 1).to_le_bytes());
 
         // The container keeps its length: only the comparison of the parameter rejects the key
-        let tampered: LweOneHotKeyswitchKeyOwned<u64> =
-            bincode::deserialize(&tampered_bytes).unwrap();
+        let tampered: Key = bincode::deserialize(&tampered_bytes).unwrap();
         assert_eq!(tampered.as_ref().len(), ksk.as_ref().len());
         assert!(
             !tampered.is_conformant(&conformance_params(shape)),
             "parameter {index}"
         );
     }
+}
+
+#[test]
+fn test_lwe_one_hot_keyswitch_key_with_tampered_parameters_is_not_conformant() {
+    lwe_one_hot_keyswitch_key_with_tampered_parameters_is_not_conformant::<
+        LweOneHotKeyswitchKeyOwned<u64>,
+    >();
+}
+
+#[test]
+fn test_seeded_lwe_one_hot_keyswitch_key_with_tampered_parameters_is_not_conformant() {
+    lwe_one_hot_keyswitch_key_with_tampered_parameters_is_not_conformant::<
+        SeededLweOneHotKeyswitchKeyOwned<u64>,
+    >();
 }

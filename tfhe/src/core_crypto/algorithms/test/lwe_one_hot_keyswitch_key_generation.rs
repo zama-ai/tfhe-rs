@@ -140,6 +140,98 @@ fn lwe_one_hot_keyswitch_key_parallel_generation_equivalence<OutputScalar>(
     assert_eq!(sequential_ksk, parallel_ksk, "{shape:?}");
 }
 
+/// Check that a seeded key decompresses, sequentially or in parallel, to the key generated from an
+/// encryption generator built from the same seeds, and that its parallel generation gives the same
+/// seeded key.
+fn seeded_lwe_one_hot_keyswitch_key_generation_equivalence<OutputScalar>(
+    shape: OneHotKeyswitchShape,
+) where
+    OutputScalar: UnsignedTorus + CastFrom<u64> + CastFrom<usize> + Sync + Send,
+{
+    let ciphertext_modulus = CiphertextModulus::<OutputScalar>::new_native();
+    let ks_noise_distribution =
+        DynamicDistribution::<OutputScalar>::new_gaussian_from_std_dev(KS_NOISE_STD_DEV);
+
+    let mut rsc = TestResources::new();
+    let mask_seed = rsc.seeder.seed();
+    let deterministic_seeder_seed = rsc.seeder.seed();
+
+    let input_lwe_sk = allocate_and_generate_new_binary_lwe_secret_key::<u64, _>(
+        shape.input_lwe_dimension,
+        &mut rsc.secret_random_generator,
+    );
+    let output_lwe_sk = allocate_and_generate_new_binary_lwe_secret_key::<OutputScalar, _>(
+        shape.output_lwe_dimension,
+        &mut rsc.secret_random_generator,
+    );
+
+    let mut encryption_generator = EncryptionRandomGenerator::<DefaultRandomGenerator>::new(
+        mask_seed,
+        &mut DeterministicSeeder::<DefaultRandomGenerator>::new(deterministic_seeder_seed),
+    );
+    let ksk = allocate_and_generate_new_lwe_one_hot_keyswitch_key(
+        &input_lwe_sk,
+        &output_lwe_sk,
+        shape.decomp_base_log,
+        shape.decomp_level_count,
+        shape.polynomial_size,
+        ks_noise_distribution,
+        ciphertext_modulus,
+        &mut encryption_generator,
+    );
+
+    let new_seeded_ksk = || {
+        SeededLweOneHotKeyswitchKey::new(
+            OutputScalar::ZERO,
+            shape.decomp_base_log,
+            shape.decomp_level_count,
+            shape.input_lwe_dimension,
+            shape.output_lwe_dimension,
+            shape.polynomial_size,
+            mask_seed.into(),
+            ciphertext_modulus,
+        )
+    };
+
+    let mut seeded_ksk = new_seeded_ksk();
+    generate_seeded_lwe_one_hot_keyswitch_key(
+        &input_lwe_sk,
+        &output_lwe_sk,
+        &mut seeded_ksk,
+        ks_noise_distribution,
+        &mut DeterministicSeeder::<DefaultRandomGenerator>::new(deterministic_seeder_seed),
+    );
+
+    let mut par_seeded_ksk = new_seeded_ksk();
+    par_generate_seeded_lwe_one_hot_keyswitch_key(
+        &input_lwe_sk,
+        &output_lwe_sk,
+        &mut par_seeded_ksk,
+        ks_noise_distribution,
+        &mut DeterministicSeeder::<DefaultRandomGenerator>::new(deterministic_seeder_seed),
+    );
+
+    assert_eq!(seeded_ksk, par_seeded_ksk, "{shape:?}");
+
+    let decompressed_ksk = seeded_ksk
+        .as_view()
+        .decompress_into_lwe_one_hot_keyswitch_key();
+    assert_eq!(ksk, decompressed_ksk, "{shape:?}");
+
+    let par_decompressed_ksk = seeded_ksk
+        .as_view()
+        .par_decompress_into_lwe_one_hot_keyswitch_key();
+    assert_eq!(ksk, par_decompressed_ksk, "{shape:?}");
+}
+
+#[test]
+fn test_seeded_lwe_one_hot_keyswitch_key_generation_equivalence() {
+    for shape in SHAPES {
+        seeded_lwe_one_hot_keyswitch_key_generation_equivalence::<u64>(shape);
+        seeded_lwe_one_hot_keyswitch_key_generation_equivalence::<u32>(shape);
+    }
+}
+
 #[test]
 fn test_lwe_one_hot_keyswitch_key_parallel_generation_equivalence() {
     for shape in SHAPES {

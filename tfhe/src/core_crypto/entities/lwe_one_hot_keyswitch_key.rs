@@ -118,6 +118,41 @@ pub fn lwe_one_hot_keyswitch_key_size(
     )
 }
 
+/// Return the configuration forking an encryption generator in one child for each GLWE ciphertext
+/// of an [`LweOneHotKeyswitchKey`] or of a
+/// [`SeededLweOneHotKeyswitchKey`](super::SeededLweOneHotKeyswitchKey).
+pub fn lwe_one_hot_keyswitch_key_encryption_fork_config<
+    Scalar,
+    MaskDistribution,
+    NoiseDistribution,
+>(
+    glwe_ciphertext_count: GlweCiphertextCount,
+    glwe_size: GlweSize,
+    polynomial_size: PolynomialSize,
+    mask_distribution: MaskDistribution,
+    noise_distribution: NoiseDistribution,
+    ciphertext_modulus: CiphertextModulus<Scalar>,
+) -> EncryptionRandomGeneratorForkConfig
+where
+    Scalar: UnsignedInteger
+        + RandomGenerable<MaskDistribution, CustomModulus = Scalar>
+        + RandomGenerable<NoiseDistribution, CustomModulus = Scalar>,
+    MaskDistribution: Distribution,
+    NoiseDistribution: Distribution,
+{
+    EncryptionRandomGeneratorForkConfig::new(
+        glwe_ciphertext_count.0,
+        glwe_ciphertext_encryption_mask_sample_count(
+            glwe_size.to_glwe_dimension(),
+            polynomial_size,
+        ),
+        mask_distribution,
+        glwe_ciphertext_encryption_noise_sample_count(polynomial_size),
+        noise_distribution,
+        ciphertext_modulus.get_custom_modulus_as_optional_scalar(),
+    )
+}
+
 impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> LweOneHotKeyswitchKey<C> {
     /// Create an [`LweOneHotKeyswitchKey`] from an existing container.
     ///
@@ -337,17 +372,13 @@ impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> LweOneHotKeyswitch
         Scalar: RandomGenerable<MaskDistribution, CustomModulus = Scalar>
             + RandomGenerable<NoiseDistribution, CustomModulus = Scalar>,
     {
-        EncryptionRandomGeneratorForkConfig::new(
-            self.glwe_ciphertext_count().0,
-            glwe_ciphertext_encryption_mask_sample_count(
-                self.glwe_size().to_glwe_dimension(),
-                self.polynomial_size,
-            ),
+        lwe_one_hot_keyswitch_key_encryption_fork_config(
+            self.glwe_ciphertext_count(),
+            self.glwe_size(),
+            self.polynomial_size,
             mask_distribution,
-            glwe_ciphertext_encryption_noise_sample_count(self.polynomial_size),
             noise_distribution,
-            self.ciphertext_modulus
-                .get_custom_modulus_as_optional_scalar(),
+            self.ciphertext_modulus,
         )
     }
 

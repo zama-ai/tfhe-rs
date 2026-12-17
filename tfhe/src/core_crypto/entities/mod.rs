@@ -50,6 +50,7 @@ pub mod seeded_lwe_compact_public_key;
 pub mod seeded_lwe_keyswitch_key;
 pub mod seeded_lwe_keyswitch_key_chunk;
 pub mod seeded_lwe_multi_bit_bootstrap_key;
+pub mod seeded_lwe_one_hot_keyswitch_key;
 pub mod seeded_lwe_packing_keyswitch_key;
 pub mod seeded_lwe_public_key;
 
@@ -113,5 +114,6 @@ pub use seeded_lwe_compact_public_key::*;
 pub use seeded_lwe_keyswitch_key::*;
 pub use seeded_lwe_keyswitch_key_chunk::*;
 pub use seeded_lwe_multi_bit_bootstrap_key::*;
+pub use seeded_lwe_one_hot_keyswitch_key::*;
 pub use seeded_lwe_packing_keyswitch_key::*;
 pub use seeded_lwe_public_key::*;
