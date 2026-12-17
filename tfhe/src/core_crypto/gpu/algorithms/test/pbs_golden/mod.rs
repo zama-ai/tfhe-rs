@@ -996,6 +996,8 @@ fn generate_pbs_golden() {
          // core_crypto::gpu::algorithms::test::pbs_golden. Do not edit by hand.\n",
     );
     contents += &format_golden_const("CLASSICAL_EXPECTED", &classical);
+    // Only read by the tests gated on the same feature
+    contents += "#[cfg(feature = \"gpu-experimental-pbs\")]\n";
     contents += &format_golden_const("MULTI_BIT_GROUP_4_EXPECTED", &multi_bit);
 
     // Normalize to a single trailing newline so the generated file is

@@ -26,6 +26,7 @@
 // copied to the host at runtime so both sides use identical bytes.
 extern __device__ __constant__ double2 tw_1024[15][64];
 extern __device__ __constant__ double2 twisting_twiddles[513];
+extern __device__ double2 tw_1024_folded[15 * 64];
 
 namespace fft16x16x4_cpu {
 
@@ -55,17 +56,17 @@ static const double COS_C[16] = {
     0x1.0000000000000p+0, 0x1.fd88da3d12526p-1, 0x1.f6297cff75cb0p-1,
     0x1.e9f4156c62ddap-1, 0x1.d906bcf328d46p-1, 0x1.c38b2f180bdb1p-1,
     0x1.a9b66290ea1a3p-1, 0x1.8bc806b151741p-1, 0x1.6a09e667f3bcdp-1,
-    0x1.44cf325091dd6p-1, 0x1.1c73b39ae68c9p-1, 0x1.e2b5d3806f63ep-2,
-    0x1.87de2a6aea964p-2, 0x1.294062ed59f05p-2, 0x1.8f8b83c69a60dp-3,
-    0x1.917a6bc29b438p-4,
+    0x1.44cf325091dd6p-1, 0x1.1c73b39ae68c8p-1, 0x1.e2b5d3806f63bp-2,
+    0x1.87de2a6aea963p-2, 0x1.294062ed59f06p-2, 0x1.8f8b83c69a60bp-3,
+    0x1.917a6bc29b42cp-4,
 };
 static const double SIN_C[16] = {
-    0x0.0000000000000p+0, 0x1.917a6bc29b42cp-4, 0x1.8f8b83c69a60ap-3,
-    0x1.294062ed59f05p-2, 0x1.87de2a6aea963p-2, 0x1.e2b5d3806f63bp-2,
-    0x1.1c73b39ae68c8p-1, 0x1.44cf325091dd6p-1, 0x1.6a09e667f3bccp-1,
-    0x1.8bc806b151741p-1, 0x1.a9b66290ea1a3p-1, 0x1.c38b2f180bdb0p-1,
-    0x1.d906bcf328d46p-1, 0x1.e9f4156c62ddbp-1, 0x1.f6297cff75cb0p-1,
-    0x1.fd88da3d12525p-1,
+    0x0.0000000000000p+0, 0x1.917a6bc29b42cp-4, 0x1.8f8b83c69a60bp-3,
+    0x1.294062ed59f06p-2, 0x1.87de2a6aea963p-2, 0x1.e2b5d3806f63bp-2,
+    0x1.1c73b39ae68c8p-1, 0x1.44cf325091dd6p-1, 0x1.6a09e667f3bcdp-1,
+    0x1.8bc806b151741p-1, 0x1.a9b66290ea1a3p-1, 0x1.c38b2f180bdb1p-1,
+    0x1.d906bcf328d46p-1, 0x1.e9f4156c62ddap-1, 0x1.f6297cff75cb0p-1,
+    0x1.fd88da3d12526p-1,
 };
 
 // Complex primitives, matching types/complex/operations.cuh.
@@ -207,8 +208,8 @@ static inline void ifft4x4(double2 *a) {
   ifft4(a, 12, 13, 14, 15);
 }
 
-// Host copies of the device tables plus the twist-folded rows the block
-// loader computes (fft16x16x4_load_shared_twiddles_folded_128t).
+// Host copies of the device tables, the twist-folded rows the block loader
+// reads included (fft16x16x4_load_shared_twiddles_folded_128t).
 struct Tables {
   double2 tw_1024[15][64];
   double2 twisting[513];
@@ -219,9 +220,8 @@ static inline void load_tables_from_device(Tables &t) {
   check_cuda_error(cudaMemcpyFromSymbol(t.tw_1024, tw_1024, sizeof(t.tw_1024)));
   check_cuda_error(
       cudaMemcpyFromSymbol(t.twisting, twisting_twiddles, sizeof(t.twisting)));
-  for (int r = 0; r < 15; r++)
-    for (int lane = 0; lane < 64; lane++)
-      t.folded[r][lane] = c_mul(t.tw_1024[r][lane], c_conj(t.twisting[lane]));
+  check_cuda_error(
+      cudaMemcpyFromSymbol(t.folded, tw_1024_folded, sizeof(t.folded)));
 }
 
 // Per-thread register state of the block setup (fft16x16x4_block_setup).
