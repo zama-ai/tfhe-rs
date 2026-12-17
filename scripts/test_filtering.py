@@ -24,6 +24,8 @@ CPU_INTEGER_TIERS = {
         r"_param_message_1_carry_1_",
         r"_param_multi_bit_group_\d_message_[12]_carry_[12]_",
         r"_message_2_carry_2_ks_pbs_gaussian_2m128$",
+        # Experimental
+        r"_ks32_one_hot_pbs_tuniform_security_160_2m128$",
     ],
     # Big (slow) params and legacy ones
     3: [
