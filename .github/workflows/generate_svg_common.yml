@@ -53,6 +53,9 @@ jobs:
         with:
           persist-credentials: "false"
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       - name: Setup Python
         uses: ./.github/actions/setup_python
 
