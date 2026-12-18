@@ -137,7 +137,8 @@ Serialized data from past releases must stay readable. This is the most common s
 ## Code style
 
 - Match the surrounding code: naming, comment density, module structure. When an established in-repo pattern exists for a situation, copy it rather than inventing a variant. When you introduce a new helper or constant, replace every existing occurrence it covers instead of leaving mixed conventions.
-- Extend existing functions, helpers and parameterized tests to cover the new case. Do not copy them. Reuse test helpers from lower layers. Versioned type snapshots are the exception: they are copies on purpose.
+- Extend existing functions, helpers and parameterized tests to cover the new case. Do not copy them. Reuse test helpers from lower layers. Versioned type snapshots are an exception: they are copies on purpose.
+- The NIST submission module (`tfhe/src/high_level_api/nist_submission/`, `experimental` feature) is another exception: where its behavior departs from production, duplicate the code inside the module (e.g. `expand_and_keyswitch` for list expansion, `re_randomize_without_pbs` for re-randomization) and leave the underlying production code unaltered. Do not add a NIST variant or parameter to production code; reusing it as it is is fine.
 - Use the narrowest visibility that works: no modifier if only the module and its descendants use an item, then `pub(super)`, `pub(in path)`, and `pub(crate)` only for real crate-wide use.
 - Prefer making the code explicit (naming, types, a small function) over commenting it. Comment only what the code can't say: why, non-obvious invariants, spec or paper references. For a workaround of an upstream limitation, link the upstream issue. Comments and identifiers describe the code as it stands: never mention the change, the request or a previous version ("now uses…", "fixed…", a `new_foo` or `foo_v2` next to the `foo` it replaces). Versioned type snapshots (`FooV0`, `FooV1`, …) are the exception.
 
