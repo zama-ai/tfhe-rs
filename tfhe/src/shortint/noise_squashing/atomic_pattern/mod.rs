@@ -4,7 +4,9 @@ use tfhe_versionable::Versionize;
 use ks32::KS32AtomicPatternNoiseSquashingKey;
 use standard::StandardAtomicPatternNoiseSquashingKey;
 
-use crate::core_crypto::prelude::CiphertextModulus as CoreCiphertextModulus;
+use crate::core_crypto::prelude::{
+    CiphertextModulus as CoreCiphertextModulus, GlweSize, PolynomialSize,
+};
 use crate::shortint::backward_compatibility::noise_squashing::AtomicPatternNoiseSquashingKeyVersions;
 use crate::shortint::ciphertext::SquashedNoiseCiphertext;
 use crate::shortint::client_key::atomic_pattern::AtomicPatternClientKey;
@@ -51,6 +53,20 @@ impl AtomicPatternNoiseSquashingKey {
             AtomicPatternClientKey::KeySwitch32(ks32_cks) => Self::KeySwitch32(
                 KS32AtomicPatternNoiseSquashingKey::new(ks32_cks, noise_squashing_private_key),
             ),
+        }
+    }
+
+    pub fn glwe_size(&self) -> GlweSize {
+        match self {
+            Self::Standard(std_nsk) => std_nsk.bootstrapping_key().glwe_size(),
+            Self::KeySwitch32(ks32_nsk) => ks32_nsk.bootstrapping_key().glwe_size(),
+        }
+    }
+
+    pub fn polynomial_size(&self) -> PolynomialSize {
+        match self {
+            Self::Standard(std_nsk) => std_nsk.bootstrapping_key().polynomial_size(),
+            Self::KeySwitch32(ks32_nsk) => ks32_nsk.bootstrapping_key().polynomial_size(),
         }
     }
 }
