@@ -7,7 +7,8 @@
 # - Pre-releases (e.g. 1.4.0-alpha.1) never become "latest".
 # - A version older than the newest stable one published (a backport) is left alone.
 # - Packages are handled independently: a package missing a previous release
-#   still gets the tag if the version is its newest stable one.
+#   still gets the tag if the version is its newest stable one, and a failure on
+#   a package does not stop the next ones (the script still exits with an error).
 #
 # Tags are set with npm trusted publishing (OIDC). It requires npm >= 11.21.0
 # (or >= 12.2.0) and the "Allow npm dist-tag" permission on the trusted
@@ -19,6 +20,8 @@ set -euo pipefail
 REGISTRY="https://registry.npmjs.org"
 # Stable version: three numbers, no pre-release suffix.
 STABLE_VERSION_REGEX='^[0-9]+\.[0-9]+\.[0-9]+$'
+# Pre-release version: a stable version, a hyphen and dot-separated identifiers.
+PRERELEASE_VERSION_REGEX='^[0-9]+\.[0-9]+\.[0-9]+-[0-9A-Za-z.-]+$'
 DIST_TAG_ATTEMPTS=5
 DIST_TAG_RETRY_DELAY_SECONDS=10
 
@@ -37,10 +40,17 @@ fi
 VERSION="$1"
 shift
 
-if [[ ! "${VERSION}" =~ ${STABLE_VERSION_REGEX} ]]; then
+if [[ "${VERSION}" =~ ${PRERELEASE_VERSION_REGEX} ]]; then
     echo "${VERSION} is a pre-release: 'latest' is left untouched"
     exit 0
 fi
+if [[ ! "${VERSION}" =~ ${STABLE_VERSION_REGEX} ]]; then
+    echo "Invalid version '${VERSION}': expected X.Y.Z or X.Y.Z-<pre-release>" >&2
+    exit 2
+fi
+
+METADATA_FILE="$(mktemp)"
+trap 'rm -f "${METADATA_FILE}"' EXIT
 
 # Print the newest stable version published for a package, nothing if the
 # package has no stable version or does not exist yet.
@@ -49,25 +59,29 @@ fi
 # wrapped by Safe-Chain, which hides recently published versions and prints
 # notices on stdout.
 newest_published_stable() {
-    local package="$1" response http_code metadata
-    # On a network error curl exits non-zero and the status code is 000, reported below.
-    response="$(curl --silent --show-error --location \
-        --retry 5 --retry-all-errors \
+    local package="$1" http_code curl_exit_code=0
+    # curl leaves the file as it is when a transfer fails before any output.
+    : > "${METADATA_FILE}"
+    # The response body goes to a file because curl resets a file before retrying,
+    # but cannot take back what a failed attempt already wrote to stdout.
+    http_code="$(curl --silent --show-error --location \
+        --retry 5 --retry-all-errors --max-time 30 \
         --header "Accept: application/vnd.npm.install-v1+json" \
-        --write-out "\n%{http_code}" \
-        "${REGISTRY}/${package}")" || true
-    http_code="${response##*$'\n'}"
-    metadata="${response%$'\n'*}"
-    case "${http_code}" in
-        200) ;;
-        404) return 0 ;;
-        *)
-            echo "Failed to fetch the versions of ${package} from ${REGISTRY} (HTTP ${http_code}):" >&2
-            echo "${metadata}" >&2
-            return 1
-            ;;
-    esac
-    jq -r '.versions | keys[]' <<< "${metadata}" |
+        --output "${METADATA_FILE}" \
+        --write-out "%{http_code}" \
+        "${REGISTRY}/${package}")" || curl_exit_code=$?
+    # A failed transfer is an error whatever the status code: the body may be cut.
+    if ((curl_exit_code != 0)) || [[ "${http_code}" != 200 && "${http_code}" != 404 ]]; then
+        echo "Failed to fetch the versions of ${package} from ${REGISTRY}" \
+            "(HTTP ${http_code}, curl exit code ${curl_exit_code}):" >&2
+        cat "${METADATA_FILE}" >&2
+        echo >&2
+        return 1
+    fi
+    if [[ "${http_code}" == 404 ]]; then
+        return 0
+    fi
+    jq -r '.versions | keys[]' "${METADATA_FILE}" |
         { grep -E "${STABLE_VERSION_REGEX}" || true; } |
         sort -V |
         tail -n 1
@@ -89,8 +103,12 @@ dist_tag_add_latest() {
     return 1
 }
 
+failed_packages=()
 for package in "$@"; do
-    published="$(newest_published_stable "${package}")"
+    if ! published="$(newest_published_stable "${package}")"; then
+        failed_packages+=("${package}")
+        continue
+    fi
     # Stable versions are plain numbers: version sort orders them like semver.
     newest="$(printf '%s\n' "${VERSION}" "${published}" | sort -V | tail -n 1)"
     if [[ "${newest}" != "${VERSION}" ]]; then
@@ -100,7 +118,12 @@ for package in "$@"; do
 
     if [[ "${DRY_RUN}" == true ]]; then
         echo "[dry-run] would tag ${package}@${VERSION} as latest (newest published stable: ${published:-none})"
-    else
-        dist_tag_add_latest "${package}@${VERSION}"
+    elif ! dist_tag_add_latest "${package}@${VERSION}"; then
+        failed_packages+=("${package}")
     fi
 done
+
+if ((${#failed_packages[@]} > 0)); then
+    echo "Failed to handle the 'latest' tag of: ${failed_packages[*]}" >&2
+    exit 1
+fi
