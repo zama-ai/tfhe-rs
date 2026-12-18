@@ -181,3 +181,29 @@ fn fhe_type_shape_matches_variant_names() {
         assert_eq!(shape, expected, "wrong shape for {name}");
     }
 }
+
+#[test]
+fn fhe_types_do_not_reuse_retired_discriminants() {
+    use crate::FheTypes;
+    use strum::IntoEnumIterator;
+
+    // Discriminants of removed types: data tagged with them must not be read back as another type
+    let retired = [
+        // Uint2, Uint6, Uint10, Uint12, Uint14, Int2
+        12..=17,
+        // Int6
+        19..=19,
+        // Int10, Int12, Int14
+        21..=23,
+        // Uint24..=Uint248 and Int24..=Int248 by steps of 8, except powers of two and 160
+        34..=83,
+    ];
+
+    for fhe_type in FheTypes::iter() {
+        let discriminant = fhe_type as i32;
+        assert!(
+            !retired.iter().any(|range| range.contains(&discriminant)),
+            "{fhe_type:?} uses the retired discriminant {discriminant}"
+        );
+    }
+}
