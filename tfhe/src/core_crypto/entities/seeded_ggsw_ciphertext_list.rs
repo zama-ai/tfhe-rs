@@ -7,7 +7,7 @@ use crate::core_crypto::commons::generators::{
     EncryptionRandomGeneratorForkConfig, MaskRandomGeneratorForkConfig,
 };
 use crate::core_crypto::commons::math::random::{
-    CompressionSeed, DefaultRandomGenerator, Distribution, RandomGenerable,
+    CompressionSeed, DefaultRandomGenerator, Distribution, RandomGenerable, Uniform,
 };
 use crate::core_crypto::commons::parameters::*;
 use crate::core_crypto::commons::traits::*;
@@ -519,8 +519,9 @@ impl<Scalar: UnsignedInteger> From<&LweBootstrapKeyConformanceParams<Scalar>>
     }
 }
 
-impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> ParameterSetConformant
-    for SeededGgswCiphertextList<C>
+impl<Scalar, C: Container<Element = Scalar>> ParameterSetConformant for SeededGgswCiphertextList<C>
+where
+    Scalar: UnsignedInteger + RandomGenerable<Uniform, CustomModulus = Scalar>,
 {
     type ParameterSet = GgswCiphertextListConformanceParams<Scalar>;
 
@@ -531,7 +532,7 @@ impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> ParameterSetConfor
             polynomial_size,
             decomp_base_log,
             decomp_level_count,
-            compression_seed: _,
+            compression_seed,
             ciphertext_modulus,
         } = self;
 
@@ -557,5 +558,13 @@ impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> ParameterSetConfor
             && glwe_size == expected_glwe_size
             && polynomial_size == expected_polynomial_size
             && ciphertext_modulus == expected_ciphertext_modulus
+            && compression_seed
+                .inner
+                .remaining_bytes()
+                .is_some_and(|remaining| {
+                    // ok to call decompression_fork_config because we checked all the other field
+                    // before
+                    remaining.0 >= self.decompression_fork_config(Uniform).byte_count().0 as u128
+                })
     }
 }
