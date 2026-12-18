@@ -1605,12 +1605,9 @@ macro_rules! define_scalar_ops {
                         },
                         #[cfg(feature = "gpu")]
                         InternalServerKey::Cuda(cuda_key) => {
-                            use crate::integer::gpu::ciphertext::CudaSignedRadixCiphertext;
                             let streams = &cuda_key.streams;
-                                let mut result: CudaSignedRadixCiphertext = cuda_key.pbs_key().create_trivial_radix(
-                                    lhs, rhs.ciphertext.on_gpu(streams).ciphertext.info.blocks.len(), streams);
-                                cuda_key.pbs_key().sub_assign(&mut result, &*rhs.ciphertext.on_gpu(streams), streams);
-                                SignedRadixCiphertext::Cuda(result)
+                            let result = cuda_key.pbs_key().left_scalar_sub(lhs, &*rhs.ciphertext.on_gpu(streams), streams);
+                            SignedRadixCiphertext::Cuda(result)
                         }
                         #[cfg(feature = "hpu")]
                         InternalServerKey::Hpu(_device) => {
