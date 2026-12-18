@@ -7,7 +7,7 @@ use crate::core_crypto::commons::generators::{
     EncryptionRandomGeneratorForkConfig, MaskRandomGeneratorForkConfig,
 };
 use crate::core_crypto::commons::math::random::{
-    CompressionSeed, DefaultRandomGenerator, Distribution, RandomGenerable,
+    CompressionSeed, DefaultRandomGenerator, Distribution, RandomGenerable, Uniform,
 };
 use crate::core_crypto::commons::parameters::*;
 use crate::core_crypto::commons::traits::*;
@@ -453,8 +453,10 @@ impl<Scalar: UnsignedInteger> SeededLweMultiBitBootstrapKeyOwned<Scalar> {
     }
 }
 
-impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> ParameterSetConformant
+impl<Scalar, C: Container<Element = Scalar>> ParameterSetConformant
     for SeededLweMultiBitBootstrapKey<C>
+where
+    Scalar: UnsignedInteger + RandomGenerable<Uniform, CustomModulus = Scalar>,
 {
     type ParameterSet = MultiBitBootstrapKeyConformanceParams<Scalar>;
 

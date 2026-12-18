@@ -1,4 +1,6 @@
+use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::backward_compatibility::commons::math::random::CompressionSeedVersions;
+use crate::core_crypto::commons::generators::MaskRandomGeneratorForkConfig;
 use crate::core_crypto::commons::math::random::{
     Distribution, Gaussian, RandomGenerable, Uniform, UniformBinary, UniformTernary,
 };
@@ -21,6 +23,18 @@ use tfhe_versionable::Versionize;
 /// New type to manage seeds used for compressed/seeded types.
 pub struct CompressionSeed {
     pub inner: AesCtrParams,
+}
+
+/// A seed is conformant if it can generate enough bytes to decompress the entity it belongs to,
+/// as described by the entity decompression fork configuration.
+impl ParameterSetConformant for CompressionSeed {
+    type ParameterSet = MaskRandomGeneratorForkConfig;
+
+    fn is_conformant(&self, decompression_fork_config: &MaskRandomGeneratorForkConfig) -> bool {
+        self.inner.remaining_bytes().is_some_and(|remaining| {
+            remaining.0 >= decompression_fork_config.byte_count().0 as u128
+        })
+    }
 }
 
 impl From<Seed> for CompressionSeed {

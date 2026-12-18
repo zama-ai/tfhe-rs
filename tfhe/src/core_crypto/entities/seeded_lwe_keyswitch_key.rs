@@ -3,7 +3,10 @@
 use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::algorithms::*;
 use crate::core_crypto::backward_compatibility::entities::seeded_lwe_keyswitch_key::SeededLweKeyswitchKeyVersions;
-use crate::core_crypto::commons::math::random::{CompressionSeed, DefaultRandomGenerator};
+use crate::core_crypto::commons::generators::MaskRandomGeneratorForkConfig;
+use crate::core_crypto::commons::math::random::{
+    CompressionSeed, DefaultRandomGenerator, Distribution, RandomGenerable, Uniform,
+};
 use crate::core_crypto::commons::parameters::*;
 use crate::core_crypto::commons::traits::*;
 use crate::core_crypto::entities::*;
@@ -293,6 +296,19 @@ impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> SeededLweKeyswitch
     pub fn ciphertext_modulus(&self) -> CiphertextModulus<C::Element> {
         self.ciphertext_modulus
     }
+
+    /// Mask generator fork configuration consumed when decompressing this key.
+    pub fn decompression_fork_config<MaskDistribution>(
+        &self,
+        mask_distribution: MaskDistribution,
+    ) -> MaskRandomGeneratorForkConfig
+    where
+        MaskDistribution: Distribution,
+        Scalar: RandomGenerable<MaskDistribution, CustomModulus = Scalar>,
+    {
+        self.as_seeded_lwe_ciphertext_list()
+            .decompression_fork_config(mask_distribution)
+    }
 }
 
 impl<Scalar: UnsignedInteger, C: ContainerMut<Element = Scalar>> SeededLweKeyswitchKey<C> {
@@ -427,8 +443,9 @@ impl<Scalar: UnsignedInteger, C: ContainerMut<Element = Scalar>> ContiguousEntit
         Self: 'this;
 }
 
-impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> ParameterSetConformant
-    for SeededLweKeyswitchKey<C>
+impl<Scalar, C: Container<Element = Scalar>> ParameterSetConformant for SeededLweKeyswitchKey<C>
+where
+    Scalar: UnsignedInteger + RandomGenerable<Uniform, CustomModulus = Scalar>,
 {
     type ParameterSet = LweKeyswitchKeyConformanceParams<Scalar>;
 
@@ -439,7 +456,7 @@ impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> ParameterSetConfor
             decomp_level_count,
             output_lwe_size,
             ciphertext_modulus,
-            compression_seed: _,
+            compression_seed,
         } = self;
 
         *ciphertext_modulus == parameter_set.ciphertext_modulus
@@ -451,5 +468,7 @@ impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> ParameterSetConfor
             && *decomp_base_log == parameter_set.decomp_base_log
             && *decomp_level_count == parameter_set.decomp_level_count
             && *output_lwe_size == parameter_set.output_lwe_size
+            // ok to call decompression_fork_config because we checked all the other field before
+            && compression_seed.is_conformant(&self.decompression_fork_config(Uniform))
     }
 }
