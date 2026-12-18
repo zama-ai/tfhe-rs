@@ -187,19 +187,9 @@ impl CompressionPrivateKeys {
                     pbs_params.ciphertext_modulus(),
                 );
 
-                let thread_count = ShortintEngine::get_thread_count_for_multi_bit_pbs(
-                    pbs_params.lwe_dimension(),
-                    pbs_params.glwe_dimension(),
-                    pbs_params.polynomial_size(),
-                    pbs_params.pbs_base_log(),
-                    pbs_params.pbs_level(),
-                    multi_bit_compression_parameters.decompression_grouping_factor,
-                );
-
                 DecompressionKey {
                     bsk: ShortintBootstrappingKey::MultiBit {
                         fourier_bsk: multi_bit_blind_rotate_key,
-                        thread_count,
                         deterministic_execution: true,
                     },
                     lwe_per_glwe: multi_bit_compression_parameters.lwe_per_glwe,

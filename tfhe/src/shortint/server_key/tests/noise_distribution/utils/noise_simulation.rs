@@ -1009,7 +1009,6 @@ impl ServerKey {
                     ),
                     ShortintBootstrappingKey::MultiBit {
                         fourier_bsk,
-                        thread_count: _,
                         deterministic_execution: _,
                     } => {
                         NoiseSimulationModulusSwitchConfig::MultiBit(fourier_bsk.grouping_factor())
@@ -1400,7 +1399,6 @@ impl<C: Container<Element = u64>>
                     }
                     ShortintBootstrappingKey::MultiBit {
                         fourier_bsk,
-                        thread_count,
                         deterministic_execution: _,
                     } => match input {
                         DynModSwitchedLwe::MultiBitModSwitchedLwe(input) => {
@@ -1413,7 +1411,12 @@ impl<C: Container<Element = u64>>
                                     output,
                                     &accumulator.acc,
                                     // let's not cause headaches and force deterministic execution
-                                    &mut (*thread_count, true),
+                                    &mut (
+                                        ShortintEngine::get_thread_count_for_multi_bit_bsk(
+                                            fourier_bsk,
+                                        ),
+                                        true,
+                                    ),
                                 ),
                                 _ => panic!(
                                     "ShortintBootstrappingKey::MultiBit \
@@ -1467,7 +1470,6 @@ impl<C: Container<Element = u64>> LweMultiBitFftBootstrap<DynLwe, DynLwe, Lookup
                     }
                     ShortintBootstrappingKey::MultiBit {
                         fourier_bsk,
-                        thread_count,
                         deterministic_execution: _,
                     } => match (input, output) {
                         (DynLwe::U64(input), DynLwe::U64(output)) => fourier_bsk
@@ -1476,7 +1478,10 @@ impl<C: Container<Element = u64>> LweMultiBitFftBootstrap<DynLwe, DynLwe, Lookup
                                 output,
                                 &accumulator.acc,
                                 // let's not cause headaches and force deterministic execution
-                                &mut (*thread_count, true),
+                                &mut (
+                                    ShortintEngine::get_thread_count_for_multi_bit_bsk(fourier_bsk),
+                                    true,
+                                ),
                             ),
                         _ => {
                             panic!("AtomicPatternServerKey::MultiBit only supports DynLwe::U64")
@@ -1581,7 +1586,6 @@ impl NoiseSquashingKey {
                 ),
                 Shortint128BootstrappingKey::MultiBit {
                     bsk,
-                    thread_count: _,
                     deterministic_execution: _,
                 } => NoiseSimulationModulusSwitchConfig::MultiBit(bsk.grouping_factor()),
             },
@@ -1939,12 +1943,12 @@ where
                     }
                     Shortint128BootstrappingKey::MultiBit {
                         bsk,
-                        thread_count,
                         deterministic_execution: _,
                     } => match input {
                         DynStandardMultiBitModulusSwitchedCt::U64(input) => {
                             // This just to satisfy the fact side resources are mutable
-                            let mut thread_count = *thread_count;
+                            let mut thread_count =
+                                ShortintEngine::get_thread_count_for_multi_bit_bsk_128(bsk);
                             bsk.as_view().lwe_multi_bit_fft_128_blind_rotate(
                                 input,
                                 output,
@@ -1966,12 +1970,12 @@ where
                     }
                     Shortint128BootstrappingKey::MultiBit {
                         bsk,
-                        thread_count,
                         deterministic_execution: _,
                     } => match input {
                         DynStandardMultiBitModulusSwitchedCt::U32(input) => {
                             // This just to satisfy the fact side resources are mutable
-                            let mut thread_count = *thread_count;
+                            let mut thread_count =
+                                ShortintEngine::get_thread_count_for_multi_bit_bsk_128(bsk);
                             bsk.as_view().lwe_multi_bit_fft_128_blind_rotate(
                                 input,
                                 output,
@@ -2263,7 +2267,6 @@ impl LweMultiBitFftBootstrap<DynLwe, DynLwe, LookupTable<Vec<u64>>> for Decompre
         match &self.bsk {
             ShortintBootstrappingKey::MultiBit {
                 fourier_bsk,
-                thread_count,
                 deterministic_execution: _,
             } => match (input, output) {
                 (DynLwe::U64(input), DynLwe::U64(output)) => fourier_bsk
@@ -2272,7 +2275,10 @@ impl LweMultiBitFftBootstrap<DynLwe, DynLwe, LookupTable<Vec<u64>>> for Decompre
                         output,
                         &accumulator.acc,
                         // Force execution to be deterministic to save on headaches
-                        &mut (*thread_count, true),
+                        &mut (
+                            ShortintEngine::get_thread_count_for_multi_bit_bsk(fourier_bsk),
+                            true,
+                        ),
                     ),
                 _ => panic!("DecompressionKey only supports DynLwe::U64 for noise simulation"),
             },
@@ -2915,7 +2921,6 @@ impl NoiseSimulationLweMultiBitFourierBsk {
             ShortintBootstrappingKey::Classic { .. } => false,
             ShortintBootstrappingKey::MultiBit {
                 fourier_bsk,
-                thread_count: _,
                 deterministic_execution: _,
             } => self.matches_actual_bsk(fourier_bsk),
         }

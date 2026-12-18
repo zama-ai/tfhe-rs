@@ -14,6 +14,7 @@ use crate::shortint::server_key::{ShortintBootstrappingKey, ShortintCompressedBo
 use crate::shortint::{
     CiphertextModulus, ClientKey, CompressedServerKey, PBSParameters, ServerKey,
 };
+use tfhe_fft::c64;
 
 impl ShortintEngine {
     pub(crate) fn new_server_key(&mut self, cks: &ClientKey) -> ServerKey {
@@ -77,6 +78,32 @@ impl ShortintEngine {
                 grouping_factor.0
             )),
         }
+    }
+
+    pub(crate) fn get_thread_count_for_multi_bit_bsk<C: Container<Element = c64>>(
+        bsk: &FourierLweMultiBitBootstrapKey<C>,
+    ) -> ThreadCount {
+        Self::get_thread_count_for_multi_bit_pbs(
+            bsk.input_lwe_dimension(),
+            bsk.glwe_size().to_glwe_dimension(),
+            bsk.polynomial_size(),
+            bsk.decomposition_base_log(),
+            bsk.decomposition_level_count(),
+            bsk.grouping_factor(),
+        )
+    }
+
+    pub(crate) fn get_thread_count_for_multi_bit_bsk_128<C: Container<Element = f64>>(
+        bsk: &Fourier128LweMultiBitBootstrapKey<C>,
+    ) -> ThreadCount {
+        Self::get_thread_count_for_multi_bit_pbs(
+            bsk.input_lwe_dimension(),
+            bsk.glwe_size().to_glwe_dimension(),
+            bsk.polynomial_size(),
+            bsk.decomposition_base_log(),
+            bsk.decomposition_level_count(),
+            bsk.grouping_factor(),
+        )
     }
 
     pub fn new_bootstrapping_key_ks32<
@@ -156,17 +183,8 @@ impl ShortintEngine {
                     pbs_params.ciphertext_modulus,
                 );
 
-                let thread_count = Self::get_thread_count_for_multi_bit_pbs(
-                    pbs_params.lwe_dimension,
-                    pbs_params.glwe_dimension,
-                    pbs_params.polynomial_size,
-                    pbs_params.pbs_base_log,
-                    pbs_params.pbs_level,
-                    pbs_params.grouping_factor,
-                );
                 ShortintBootstrappingKey::MultiBit {
                     fourier_bsk,
-                    thread_count,
                     deterministic_execution: pbs_params.deterministic_execution,
                 }
             }

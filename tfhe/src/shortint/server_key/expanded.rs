@@ -19,7 +19,6 @@ where
     },
     MultiBit {
         bsk: LweMultiBitBootstrapKey<Vec<Scalar>>,
-        thread_count: ThreadCount,
         deterministic_execution: bool,
     },
 }
@@ -69,7 +68,6 @@ where
             }
             Self::MultiBit {
                 bsk,
-                thread_count,
                 deterministic_execution,
             } => {
                 let mut fourier_bsk = FourierLweMultiBitBootstrapKeyOwned::new(
@@ -83,7 +81,6 @@ where
                 par_convert_standard_lwe_multi_bit_bootstrap_key_to_fourier(&bsk, &mut fourier_bsk);
                 ShortintBootstrappingKey::MultiBit {
                     fourier_bsk,
-                    thread_count,
                     deterministic_execution,
                 }
             }
@@ -116,7 +113,6 @@ where
             }
             Self::MultiBit {
                 bsk,
-                thread_count,
                 deterministic_execution,
             } => {
                 let mut fourier_bsk = Fourier128LweMultiBitBootstrapKey::new(
@@ -135,7 +131,6 @@ where
 
                 Shortint128BootstrappingKey::MultiBit {
                     bsk: fourier_bsk,
-                    thread_count,
                     deterministic_execution,
                 }
             }

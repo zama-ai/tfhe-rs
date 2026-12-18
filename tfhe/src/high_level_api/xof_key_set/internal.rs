@@ -841,18 +841,8 @@ impl crate::shortint::oprf::CompressedOprfServerKey {
                     par_decompress_seeded_lwe_multi_bit_bootstrap_key_to_new_with_pre_seeded_generator(
                         seeded_bsk, generator,
                     );
-                let thread_count =
-                    crate::shortint::engine::ShortintEngine::get_thread_count_for_multi_bit_pbs(
-                        seeded_bsk.input_lwe_dimension(),
-                        seeded_bsk.glwe_size().to_glwe_dimension(),
-                        seeded_bsk.polynomial_size(),
-                        seeded_bsk.decomposition_base_log(),
-                        seeded_bsk.decomposition_level_count(),
-                        seeded_bsk.grouping_factor(),
-                    );
                 ExpandedOprfBootstrappingKey::MultiBit {
                     bsk,
-                    thread_count,
                     deterministic_execution: true,
                 }
             }
@@ -1165,19 +1155,8 @@ where
                     generator,
                 );
 
-                let thread_count =
-                    crate::shortint::engine::ShortintEngine::get_thread_count_for_multi_bit_pbs(
-                        lwe_secret_key.lwe_dimension(),
-                        params.glwe_dimension,
-                        params.polynomial_size,
-                        params.decomp_base_log,
-                        params.decomp_level_count,
-                        params.grouping_factor,
-                    );
-
                 Self::MultiBit {
                     bsk,
-                    thread_count,
                     deterministic_execution: true,
                 }
             }
@@ -1461,19 +1440,8 @@ where
                         mask_generator
                     );
 
-                let thread_count =
-                    crate::shortint::engine::ShortintEngine::get_thread_count_for_multi_bit_pbs(
-                        seeded_bsk.input_lwe_dimension(),
-                        seeded_bsk.glwe_size().to_glwe_dimension(),
-                        seeded_bsk.polynomial_size(),
-                        seeded_bsk.decomposition_base_log(),
-                        seeded_bsk.decomposition_level_count(),
-                        seeded_bsk.grouping_factor(),
-                    );
-
                 ShortintExpandedBootstrappingKey::MultiBit {
                     bsk: core_bsk,
-                    thread_count,
                     deterministic_execution: true,
                 }
             }
@@ -1531,7 +1499,6 @@ where
             }
             Self::MultiBit {
                 bsk,
-                thread_count,
                 deterministic_execution: _,
             } => {
                 let core_bsk = par_decompress_seeded_lwe_multi_bit_bootstrap_key_to_new_with_pre_seeded_generator(
@@ -1541,7 +1508,6 @@ where
 
                 ShortintExpandedBootstrappingKey::MultiBit {
                     bsk: core_bsk,
-                    thread_count: *thread_count,
                     deterministic_execution: true,
                 }
             }
@@ -1562,7 +1528,6 @@ where
             }
             Self::MultiBit {
                 bsk,
-                thread_count: _,
                 deterministic_execution: _,
             } => {
                 mask_generator.skip(bsk.decompression_fork_config(Uniform).byte_count());

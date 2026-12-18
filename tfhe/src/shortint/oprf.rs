@@ -287,7 +287,6 @@ pub enum OprfBootstrappingKey<C: Container<Element = c64>> {
     },
     MultiBit {
         fourier_bsk: FourierLweMultiBitBootstrapKey<C>,
-        thread_count: ThreadCount,
         deterministic_execution: bool,
     },
 }
@@ -346,11 +345,9 @@ impl OprfBootstrappingKeyOwned {
             Self::Classic { bsk } => OprfBootstrappingKeyView::Classic { bsk: bsk.as_view() },
             Self::MultiBit {
                 fourier_bsk,
-                thread_count,
                 deterministic_execution,
             } => OprfBootstrappingKeyView::MultiBit {
                 fourier_bsk: fourier_bsk.as_view(),
-                thread_count: *thread_count,
                 deterministic_execution: *deterministic_execution,
             },
         }
@@ -369,7 +366,6 @@ impl ParameterSetConformant for OprfBootstrappingKeyOwned {
             (
                 Self::MultiBit {
                     fourier_bsk,
-                    thread_count: _,
                     deterministic_execution: _,
                 },
                 PbsTypeConformanceParams::MultiBit { .. },
@@ -392,7 +388,6 @@ pub enum ExpandedOprfBootstrappingKey {
     },
     MultiBit {
         bsk: LweMultiBitBootstrapKeyOwned<u64>,
-        thread_count: ThreadCount,
         deterministic_execution: bool,
     },
 }
@@ -413,7 +408,6 @@ impl ExpandedOprfBootstrappingKey {
             }
             Self::MultiBit {
                 bsk,
-                thread_count,
                 deterministic_execution,
             } => {
                 let mut fourier_bsk = FourierLweMultiBitBootstrapKey::new(
@@ -429,7 +423,6 @@ impl ExpandedOprfBootstrappingKey {
 
                 OprfBootstrappingKey::MultiBit {
                     fourier_bsk,
-                    thread_count: *thread_count,
                     deterministic_execution: *deterministic_execution,
                 }
             }
@@ -491,18 +484,8 @@ impl CompressedOprfBootstrappingKey {
                     .as_view()
                     .par_decompress_into_lwe_multi_bit_bootstrap_key();
 
-                let thread_count = ShortintEngine::get_thread_count_for_multi_bit_pbs(
-                    core_bsk.input_lwe_dimension(),
-                    core_bsk.glwe_size().to_glwe_dimension(),
-                    core_bsk.polynomial_size(),
-                    core_bsk.decomposition_base_log(),
-                    core_bsk.decomposition_level_count(),
-                    core_bsk.grouping_factor(),
-                );
-
                 ExpandedOprfBootstrappingKey::MultiBit {
                     bsk: core_bsk,
-                    thread_count,
                     deterministic_execution: *deterministic_execution,
                 }
             }
@@ -719,17 +702,8 @@ impl ShortintEngine {
                     pbs_params.ciphertext_modulus,
                 );
 
-                let thread_count = Self::get_thread_count_for_multi_bit_pbs(
-                    pbs_params.lwe_dimension,
-                    pbs_params.glwe_dimension,
-                    pbs_params.polynomial_size,
-                    pbs_params.pbs_base_log,
-                    pbs_params.pbs_level,
-                    pbs_params.grouping_factor,
-                );
                 OprfBootstrappingKey::MultiBit {
                     fourier_bsk,
-                    thread_count,
                     deterministic_execution: pbs_params.deterministic_execution,
                 }
             }
@@ -1662,7 +1636,6 @@ impl<C: Container<Element = c64> + Sync> OprfBootstrappingKey<C> {
                     }
                     Self::MultiBit {
                         fourier_bsk,
-                        thread_count,
                         deterministic_execution,
                     } => {
                         let seeded_multi_bit = PrfMultiBitSeededModulusSwitched::from_raw_parts(
@@ -1674,7 +1647,6 @@ impl<C: Container<Element = c64> + Sync> OprfBootstrappingKey<C> {
                             &seeded_multi_bit,
                             &mut acc,
                             fourier_bsk,
-                            *thread_count,
                             *deterministic_execution,
                         );
                     }

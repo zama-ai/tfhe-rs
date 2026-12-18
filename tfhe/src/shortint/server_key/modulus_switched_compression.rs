@@ -12,6 +12,7 @@ use crate::shortint::atomic_pattern::AtomicPattern;
 use crate::shortint::ciphertext::{
     CompressedModulusSwitchedCiphertext, InternalCompressedModulusSwitchedCiphertext,
 };
+use crate::shortint::engine::ShortintEngine;
 use crate::shortint::server_key::{
     apply_standard_blind_rotate, GenericServerKey, LookupTableOwned,
 };
@@ -86,7 +87,6 @@ cannot decompress with a Classic bootstrapping key"
         }
         ShortintBootstrappingKey::MultiBit {
             fourier_bsk,
-            thread_count,
             deterministic_execution: _,
         } => {
             let ct = match &compressed_ct.compressed_modulus_switched_lwe_ciphertext {
@@ -99,11 +99,13 @@ cannot decompress with a MultiBit bootstrapping key"
                 }
             };
 
+            let thread_count = ShortintEngine::get_thread_count_for_multi_bit_bsk(fourier_bsk);
+
             multi_bit_deterministic_blind_rotate_assign(
                 &ct,
                 &mut local_accumulator,
                 fourier_bsk,
-                *thread_count,
+                thread_count,
             );
         }
     }

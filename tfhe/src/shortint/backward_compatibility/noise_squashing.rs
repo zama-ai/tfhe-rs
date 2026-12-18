@@ -166,12 +166,12 @@ pub enum Shortint128BootstrappingKeyV0 {
     },
 }
 
-impl<Scalar: UnsignedInteger> Upgrade<Shortint128BootstrappingKey<Scalar>>
+impl<Scalar: UnsignedInteger> Upgrade<Shortint128BootstrappingKeyV1<Scalar>>
     for Shortint128BootstrappingKeyV0
 {
     type Error = Error;
 
-    fn upgrade(self) -> Result<Shortint128BootstrappingKey<Scalar>, Self::Error> {
+    fn upgrade(self) -> Result<Shortint128BootstrappingKeyV1<Scalar>, Self::Error> {
         if TypeId::of::<Scalar>() == TypeId::of::<u64>() {
             Ok(match self {
                 Self::Classic {
@@ -181,7 +181,7 @@ impl<Scalar: UnsignedInteger> Upgrade<Shortint128BootstrappingKey<Scalar>>
                     let noise_reduction_key =
                         Box::new(modulus_switch_noise_reduction_key) as Box<dyn Any>;
 
-                    Shortint128BootstrappingKey::Classic {
+                    Shortint128BootstrappingKeyV1::Classic {
                         bsk,
                         modulus_switch_noise_reduction_key: *noise_reduction_key
                             .downcast::<ModulusSwitchConfiguration<Scalar>>()
@@ -192,7 +192,7 @@ impl<Scalar: UnsignedInteger> Upgrade<Shortint128BootstrappingKey<Scalar>>
                     bsk,
                     thread_count,
                     deterministic_execution,
-                } => Shortint128BootstrappingKey::MultiBit {
+                } => Shortint128BootstrappingKeyV1::MultiBit {
                     bsk,
                     thread_count,
                     deterministic_execution,
@@ -208,13 +208,57 @@ impl<Scalar: UnsignedInteger> Upgrade<Shortint128BootstrappingKey<Scalar>>
     }
 }
 
+#[derive(Version)]
+pub enum Shortint128BootstrappingKeyV1<Scalar>
+where
+    Scalar: UnsignedInteger,
+{
+    Classic {
+        bsk: Fourier128LweBootstrapKeyOwned,
+        modulus_switch_noise_reduction_key: ModulusSwitchConfiguration<Scalar>,
+    },
+    MultiBit {
+        bsk: Fourier128LweMultiBitBootstrapKeyOwned,
+        thread_count: ThreadCount,
+        deterministic_execution: bool,
+    },
+}
+
+impl<Scalar: UnsignedInteger> Upgrade<Shortint128BootstrappingKey<Scalar>>
+    for Shortint128BootstrappingKeyV1<Scalar>
+{
+    type Error = Infallible;
+
+    fn upgrade(self) -> Result<Shortint128BootstrappingKey<Scalar>, Self::Error> {
+        Ok(match self {
+            Self::Classic {
+                bsk,
+                modulus_switch_noise_reduction_key,
+            } => Shortint128BootstrappingKey::Classic {
+                bsk,
+                modulus_switch_noise_reduction_key,
+            },
+            // The thread count is recomputed from the key when it is used
+            Self::MultiBit {
+                bsk,
+                thread_count: _,
+                deterministic_execution,
+            } => Shortint128BootstrappingKey::MultiBit {
+                bsk,
+                deterministic_execution,
+            },
+        })
+    }
+}
+
 #[derive(VersionsDispatch)]
 pub enum Shortint128BootstrappingKeyVersions<Scalar>
 where
     Scalar: UnsignedInteger,
 {
     V0(Shortint128BootstrappingKeyV0),
-    V1(Shortint128BootstrappingKey<Scalar>),
+    V1(Shortint128BootstrappingKeyV1<Scalar>),
+    V2(Shortint128BootstrappingKey<Scalar>),
 }
 
 #[derive(Version)]
@@ -230,12 +274,12 @@ pub enum CompressedShortint128BootstrappingKeyV0 {
     },
 }
 
-impl<Scalar: UnsignedInteger> Upgrade<CompressedShortint128BootstrappingKey<Scalar>>
+impl<Scalar: UnsignedInteger> Upgrade<CompressedShortint128BootstrappingKeyV1<Scalar>>
     for CompressedShortint128BootstrappingKeyV0
 {
     type Error = Error;
 
-    fn upgrade(self) -> Result<CompressedShortint128BootstrappingKey<Scalar>, Self::Error> {
+    fn upgrade(self) -> Result<CompressedShortint128BootstrappingKeyV1<Scalar>, Self::Error> {
         if TypeId::of::<Scalar>() == TypeId::of::<u64>() {
             Ok(match self {
                 Self::Classic {
@@ -245,7 +289,7 @@ impl<Scalar: UnsignedInteger> Upgrade<CompressedShortint128BootstrappingKey<Scal
                     let noise_reduction_key =
                         Box::new(modulus_switch_noise_reduction_key) as Box<dyn Any>;
 
-                    CompressedShortint128BootstrappingKey::Classic {
+                    CompressedShortint128BootstrappingKeyV1::Classic {
                         bsk,
                         modulus_switch_noise_reduction_key: *noise_reduction_key
                             .downcast::<CompressedModulusSwitchConfiguration<Scalar>>()
@@ -256,7 +300,7 @@ impl<Scalar: UnsignedInteger> Upgrade<CompressedShortint128BootstrappingKey<Scal
                     bsk,
                     thread_count,
                     deterministic_execution,
-                } => CompressedShortint128BootstrappingKey::MultiBit {
+                } => CompressedShortint128BootstrappingKeyV1::MultiBit {
                     bsk,
                     thread_count,
                     deterministic_execution,
@@ -272,13 +316,57 @@ drift mitigation key coefficients"
     }
 }
 
+#[derive(Version)]
+pub enum CompressedShortint128BootstrappingKeyV1<Scalar>
+where
+    Scalar: UnsignedInteger,
+{
+    Classic {
+        bsk: SeededLweBootstrapKeyOwned<u128>,
+        modulus_switch_noise_reduction_key: CompressedModulusSwitchConfiguration<Scalar>,
+    },
+    MultiBit {
+        bsk: SeededLweMultiBitBootstrapKeyOwned<u128>,
+        thread_count: ThreadCount,
+        deterministic_execution: bool,
+    },
+}
+
+impl<Scalar: UnsignedInteger> Upgrade<CompressedShortint128BootstrappingKey<Scalar>>
+    for CompressedShortint128BootstrappingKeyV1<Scalar>
+{
+    type Error = Infallible;
+
+    fn upgrade(self) -> Result<CompressedShortint128BootstrappingKey<Scalar>, Self::Error> {
+        Ok(match self {
+            Self::Classic {
+                bsk,
+                modulus_switch_noise_reduction_key,
+            } => CompressedShortint128BootstrappingKey::Classic {
+                bsk,
+                modulus_switch_noise_reduction_key,
+            },
+            // The thread count is recomputed from the key when it is used
+            Self::MultiBit {
+                bsk,
+                thread_count: _,
+                deterministic_execution,
+            } => CompressedShortint128BootstrappingKey::MultiBit {
+                bsk,
+                deterministic_execution,
+            },
+        })
+    }
+}
+
 #[derive(VersionsDispatch)]
 pub enum CompressedShortint128BootstrappingKeyVersions<Scalar>
 where
     Scalar: UnsignedInteger,
 {
     V0(CompressedShortint128BootstrappingKeyV0),
-    V1(CompressedShortint128BootstrappingKey<Scalar>),
+    V1(CompressedShortint128BootstrappingKeyV1<Scalar>),
+    V2(CompressedShortint128BootstrappingKey<Scalar>),
 }
 
 #[derive(Version)]
