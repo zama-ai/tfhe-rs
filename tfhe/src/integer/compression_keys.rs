@@ -1,5 +1,6 @@
 use super::ClientKey;
 use crate::conformance::ParameterSetConformant;
+use crate::core_crypto::prelude::{GlweSize, PolynomialSize};
 use crate::integer::backward_compatibility::list_compression::*;
 use crate::named::Named;
 use serde::{Deserialize, Serialize};
@@ -133,6 +134,19 @@ impl DecompressionKey {
 
     pub fn from_raw_parts(key: crate::shortint::list_compression::DecompressionKey) -> Self {
         Self { key }
+    }
+
+    /// Returns the GLWE size of the decompression bootstrapping key, i.e. the size of the GLWE
+    /// produced by its blind rotation (not of the packed GLWE being decompressed).
+    pub fn out_glwe_size(&self) -> GlweSize {
+        self.key.out_glwe_size()
+    }
+
+    /// Returns the polynomial size of the decompression bootstrapping key, i.e. the polynomial
+    /// size of the GLWE produced by its blind rotation (not of the packed GLWE being
+    /// decompressed).
+    pub fn out_polynomial_size(&self) -> PolynomialSize {
+        self.key.out_polynomial_size()
     }
 }
 
