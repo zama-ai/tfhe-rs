@@ -314,6 +314,7 @@ mod test {
     use tfhe_versionable::{Unversionize, Upgrade, Versionize};
 
     use super::*;
+    use crate::core_crypto::prelude::{ContiguousEntityContainer, LweCiphertextList};
     use crate::shortint::atomic_pattern::AtomicPatternServerKey;
     use crate::shortint::backward_compatibility::atomic_pattern::KS32AtomicPatternServerKeyV0;
     use crate::shortint::keycache::KEY_CACHE;
@@ -365,6 +366,44 @@ mod test {
         assert!(!classic_key.is_conformant(&ONE_HOT_PARAMS));
         assert!(!one_hot_key.is_conformant(&CLASSIC_PARAMS));
         assert!(!one_hot_key.is_conformant(&other_packing_degree_params));
+    }
+
+    // Test that the keyswitch of a list gives, for both kinds of keyswitch key, the keyswitch of
+    // each ciphertext alone
+    #[test]
+    fn test_ks32_keyswitch_list_matches_the_keyswitch_of_each_ciphertext() {
+        for params in [CLASSIC_PARAMS, ONE_HOT_PARAMS] {
+            let keys = KEY_CACHE.get_from_param(params);
+            let key = ks32_server_key(params);
+            let key_switching_key = &key.key_switching_key;
+
+            let cts: Vec<_> = (0..5).map(|msg| keys.client_key().encrypt(msg)).collect();
+            let input_list = LweCiphertextList::from_container(
+                cts.iter()
+                    .flat_map(|ct| ct.ct.as_ref().iter().copied())
+                    .collect::<Vec<_>>(),
+                cts[0].ct.lwe_size(),
+                cts[0].ct.ciphertext_modulus(),
+            );
+            let mut output_list = LweCiphertextList::new(
+                0u32,
+                key.intermediate_lwe_dimension().to_lwe_size(),
+                input_list.lwe_ciphertext_count(),
+                key.intermediate_ciphertext_modulus(),
+            );
+
+            key_switching_key.keyswitch_list(&input_list, &mut output_list);
+
+            let mut output = LweCiphertext::new(
+                0u32,
+                key.intermediate_lwe_dimension().to_lwe_size(),
+                key.intermediate_ciphertext_modulus(),
+            );
+            for (ct, output_of_list) in cts.iter().zip(output_list.iter()) {
+                key_switching_key.keyswitch(&ct.ct, &mut output);
+                assert_eq!(output_of_list.as_ref(), output.as_ref(), "{params:?}");
+            }
+        }
     }
 
     // Test that a key with a one-hot keyswitch key goes through versioned serialization unchanged

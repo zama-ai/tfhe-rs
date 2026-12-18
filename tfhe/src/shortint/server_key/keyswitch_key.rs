@@ -6,12 +6,13 @@ use tfhe_versionable::Versionize;
 
 use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::prelude::{
-    keyswitch_lwe_ciphertext_with_scalar_change, one_hot_keyswitch_lwe_ciphertext, CastFrom,
-    CastInto, CiphertextModulus, Container, ContainerMut, DecompositionBaseLog,
-    DecompositionLevelCount, LweCiphertext, LweDimension, LweKeyswitchKeyConformanceParams,
-    LweKeyswitchKeyOwned, LweOneHotKeyswitchKeyConformanceParams, LweOneHotKeyswitchKeyOwned,
-    LweSize, SeededLweKeyswitchKeyOwned, SeededLweOneHotKeyswitchKeyOwned, UnsignedInteger,
-    UnsignedTorus,
+    keyswitch_lwe_ciphertext_with_scalar_change, one_hot_keyswitch_lwe_ciphertext,
+    one_hot_keyswitch_lwe_ciphertext_list, CastFrom, CastInto, CiphertextModulus, Container,
+    ContainerMut, ContiguousEntityContainer, ContiguousEntityContainerMut, DecompositionBaseLog,
+    DecompositionLevelCount, LweCiphertext, LweCiphertextList, LweDimension,
+    LweKeyswitchKeyConformanceParams, LweKeyswitchKeyOwned, LweOneHotKeyswitchKeyConformanceParams,
+    LweOneHotKeyswitchKeyOwned, LweSize, SeededLweKeyswitchKeyOwned,
+    SeededLweOneHotKeyswitchKeyOwned, UnsignedInteger, UnsignedTorus,
 };
 use crate::shortint::backward_compatibility::server_key::keyswitch_key::{
     ShortintCompressedKeyswitchKeyVersions, ShortintKeyswitchKeyVersions,
@@ -103,6 +104,50 @@ impl<Scalar: UnsignedInteger> ShortintKeyswitchKey<Scalar> {
         match self {
             Self::Classic(ksk) => keyswitch_lwe_ciphertext_with_scalar_change(ksk, input, output),
             Self::OneHot(ksk) => one_hot_keyswitch_lwe_ciphertext(ksk, input, output),
+        }
+    }
+
+    /// Keyswitch each ciphertext of `input_list` to the ciphertext of the same index of
+    /// `output_list`, with the output of [`Self::keyswitch`] for that ciphertext.
+    ///
+    /// A one-hot key keyswitches the list with
+    /// [`one_hot_keyswitch_lwe_ciphertext_list`], which reads each GLWE ciphertext of the key once
+    /// for a group of ciphertexts; a classic key keyswitches the ciphertexts one after the other.
+    /// The list is keyswitched on the calling thread.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the lists do not have the same number of ciphertexts, or for the inputs on which
+    /// [`Self::keyswitch`] panics.
+    pub fn keyswitch_list<InputScalar, InputCont, OutputCont>(
+        &self,
+        input_list: &LweCiphertextList<InputCont>,
+        output_list: &mut LweCiphertextList<OutputCont>,
+    ) where
+        InputScalar: UnsignedInteger + CastInto<Scalar> + CastInto<usize>,
+        Scalar: CastFrom<InputScalar>,
+        InputCont: Container<Element = InputScalar>,
+        OutputCont: ContainerMut<Element = Scalar>,
+    {
+        assert_eq!(
+            input_list.lwe_ciphertext_count(),
+            output_list.lwe_ciphertext_count(),
+            "Mismatched LweCiphertextCount. \
+            input LweCiphertextList LweCiphertextCount: {:?}, \
+            output LweCiphertextList LweCiphertextCount {:?}.",
+            input_list.lwe_ciphertext_count(),
+            output_list.lwe_ciphertext_count(),
+        );
+
+        match self {
+            Self::Classic(ksk) => {
+                for (input, mut output) in input_list.iter().zip(output_list.iter_mut()) {
+                    keyswitch_lwe_ciphertext_with_scalar_change(ksk, &input, &mut output);
+                }
+            }
+            Self::OneHot(ksk) => {
+                one_hot_keyswitch_lwe_ciphertext_list(ksk, input_list, output_list)
+            }
         }
     }
 }
