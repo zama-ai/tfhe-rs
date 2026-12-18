@@ -18,6 +18,7 @@ use crate::integer::block_decomposition::{
 use crate::integer::ciphertext::boolean_value::BooleanBlock;
 use crate::integer::compression_keys::{CompressionKey, CompressionPrivateKeys, DecompressionKey};
 use crate::integer::encryption::encrypt_words_radix_impl;
+use crate::integer::parameters::validate_radix_moduli;
 use crate::shortint::ciphertext::Degree;
 use crate::shortint::parameters::CompressionParameters;
 use crate::shortint::{AtomicPatternParameters, Ciphertext, ClientKey as ShortintClientKey};
@@ -36,9 +37,11 @@ pub struct ClientKey {
     pub(crate) key: ShortintClientKey,
 }
 
-impl From<ShortintClientKey> for ClientKey {
-    fn from(key: ShortintClientKey) -> Self {
-        Self { key }
+impl TryFrom<ShortintClientKey> for ClientKey {
+    type Error = crate::Error;
+
+    fn try_from(key: ShortintClientKey) -> crate::Result<Self> {
+        Self::from_raw_parts(key)
     }
 }
 
@@ -69,7 +72,11 @@ impl<'key> From<&'key ClientKey> for SecretEncryptionKeyView<'key> {
 }
 
 impl ClientKey {
-    /// Creates a Client Key.
+    /// Creates a radix client key.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the message and carry moduli differ.
     ///
     /// # Example
     ///
@@ -86,9 +93,22 @@ impl ClientKey {
     where
         P: Into<AtomicPatternParameters>,
     {
-        Self {
+        Self::try_new(parameter_set).expect("Invalid radix parameters")
+    }
+
+    /// Creates a radix client key, returning an error if the message and carry moduli differ.
+    pub fn try_new<P>(parameter_set: P) -> crate::Result<Self>
+    where
+        P: Into<AtomicPatternParameters>,
+    {
+        let parameter_set = parameter_set.into();
+        validate_radix_moduli(
+            parameter_set.message_modulus(),
+            parameter_set.carry_modulus(),
+        )?;
+        Ok(Self {
             key: ShortintClientKey::new(parameter_set),
-        }
+        })
     }
 
     /// Deconstruct a [`ClientKey`] into its constituents.
@@ -112,6 +132,10 @@ impl ClientKey {
 
     /// Construct a [`ClientKey`] from its constituents.
     ///
+    /// # Errors
+    ///
+    /// Returns an error if the message and carry moduli differ.
+    ///
     /// # Example
     ///
     /// ```rust
@@ -125,10 +149,12 @@ impl ClientKey {
     ///
     /// let key = cks.into_raw_parts();
     ///
-    /// let cks = ClientKey::from_raw_parts(key);
+    /// let cks = ClientKey::from_raw_parts(key).unwrap();
     /// ```
-    pub fn from_raw_parts(key: ShortintClientKey) -> Self {
-        Self { key }
+    pub fn from_raw_parts(key: ShortintClientKey) -> crate::Result<Self> {
+        let params = key.parameters();
+        validate_radix_moduli(params.message_modulus(), params.carry_modulus())?;
+        Ok(Self { key })
     }
 
     pub fn parameters(&self) -> AtomicPatternParameters {

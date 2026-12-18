@@ -82,7 +82,7 @@ impl crate::integer::ClientKey {
         params: AtomicPatternParameters,
         max_norm_hwt: NormalizedHammingWeightBound,
         secret_generator: &mut SecretRandomGenerator<G>,
-    ) -> Self
+    ) -> crate::Result<Self>
     where
         G: ByteRandomGenerator,
     {
@@ -149,7 +149,7 @@ impl crate::integer::ClientKey {
             }
         };
 
-        Self { key: shortint_ck }
+        Self::from_raw_parts(shortint_ck)
     }
 }
 
@@ -326,7 +326,7 @@ impl ClientKey {
             config.inner.block_parameters,
             max_norm_hwt,
             secret_generator,
-        );
+        )?;
 
         let integer_compression_private_key = config.inner.compression_parameters.map(|params| {
             crate::integer::compression_keys::CompressionPrivateKeys::generate_with_pre_seeded_generator(params, max_norm_hwt, secret_generator)

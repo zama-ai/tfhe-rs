@@ -63,10 +63,18 @@ impl RadixClientKey {
     where
         P: Into<AtomicPatternParameters>,
     {
-        Self {
-            key: ClientKey::new(parameters.into()),
+        Self::try_new(parameters, num_blocks).expect("Invalid radix parameters")
+    }
+
+    /// Creates a radix client key, returning an error if the message and carry moduli differ.
+    pub fn try_new<P>(parameters: P, num_blocks: usize) -> crate::Result<Self>
+    where
+        P: Into<AtomicPatternParameters>,
+    {
+        Ok(Self {
+            key: ClientKey::try_new(parameters)?,
             num_blocks,
-        }
+        })
     }
 
     pub fn encrypt<T: DecomposableInto<u64> + UnsignedNumeric>(
