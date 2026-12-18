@@ -5,7 +5,10 @@ use tfhe_versionable::Versionize;
 use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::algorithms::*;
 use crate::core_crypto::backward_compatibility::entities::seeded_lwe_ciphertext::SeededLweCiphertextVersions;
-use crate::core_crypto::commons::math::random::{CompressionSeed, DefaultRandomGenerator};
+use crate::core_crypto::commons::generators::MaskRandomGeneratorForkConfig;
+use crate::core_crypto::commons::math::random::{
+    CompressionSeed, DefaultRandomGenerator, RandomGenerable, Uniform,
+};
 use crate::core_crypto::commons::parameters::*;
 use crate::core_crypto::commons::traits::*;
 use crate::core_crypto::entities::*;
@@ -21,22 +24,40 @@ pub struct SeededLweCiphertext<Scalar: UnsignedInteger> {
     ciphertext_modulus: CiphertextModulus<Scalar>,
 }
 
-impl<T: UnsignedInteger> ParameterSetConformant for SeededLweCiphertext<T> {
+impl<T: UnsignedInteger + RandomGenerable<Uniform, CustomModulus = T>> ParameterSetConformant
+    for SeededLweCiphertext<T>
+{
     type ParameterSet = LweCiphertextConformanceParams<T>;
 
     fn is_conformant(&self, lwe_ct_parameters: &LweCiphertextConformanceParams<T>) -> bool {
         let Self {
             data,
             lwe_size,
-            compression_seed: _,
+            compression_seed,
             ciphertext_modulus,
         } = self;
 
-        check_encrypted_content_respects_mod::<T, &[T]>(
+        let shape_is_conformant = check_encrypted_content_respects_mod::<T, &[T]>(
             &std::slice::from_ref(data),
             lwe_ct_parameters.ct_modulus,
         ) && *lwe_size == lwe_ct_parameters.lwe_dim.to_lwe_size()
-            && *ciphertext_modulus == lwe_ct_parameters.ct_modulus
+            && *ciphertext_modulus == lwe_ct_parameters.ct_modulus;
+
+        // Only computed once the shape is known to match the trusted parameters
+        shape_is_conformant && {
+            let decompression_byte_count = MaskRandomGeneratorForkConfig::new(
+                1,
+                lwe_ciphertext_encryption_mask_sample_count(lwe_size.to_lwe_dimension()),
+                Uniform,
+                ciphertext_modulus.get_custom_modulus_as_optional_scalar(),
+            )
+            .byte_count();
+
+            compression_seed
+                .inner
+                .remaining_bytes()
+                .is_some_and(|remaining| remaining.0 >= decompression_byte_count.0 as u128)
+        }
     }
 }
 

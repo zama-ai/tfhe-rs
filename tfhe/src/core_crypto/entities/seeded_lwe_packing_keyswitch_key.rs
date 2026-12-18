@@ -5,7 +5,7 @@ use crate::core_crypto::algorithms::*;
 use crate::core_crypto::backward_compatibility::entities::seeded_lwe_packing_keyswitch_key::SeededLwePackingKeyswitchKeyVersions;
 use crate::core_crypto::commons::generators::{MaskRandomGenerator, MaskRandomGeneratorForkConfig};
 use crate::core_crypto::commons::math::random::{
-    CompressionSeed, DefaultRandomGenerator, Distribution, RandomGenerable,
+    CompressionSeed, DefaultRandomGenerator, Distribution, RandomGenerable, Uniform,
 };
 use crate::core_crypto::commons::parameters::*;
 use crate::core_crypto::commons::traits::*;
@@ -520,8 +520,10 @@ impl<Scalar: UnsignedInteger, C: ContainerMut<Element = Scalar>> ContiguousEntit
         Self: 'this;
 }
 
-impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> ParameterSetConformant
+impl<Scalar, C: Container<Element = Scalar>> ParameterSetConformant
     for SeededLwePackingKeyswitchKey<C>
+where
+    Scalar: UnsignedInteger + RandomGenerable<Uniform, CustomModulus = Scalar>,
 {
     type ParameterSet = LwePackingKeyswitchKeyConformanceParams<Scalar>;
 
@@ -533,7 +535,7 @@ impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> ParameterSetConfor
             output_glwe_size,
             output_polynomial_size,
             ciphertext_modulus,
-            compression_seed: _,
+            compression_seed,
         } = self;
 
         let LwePackingKeyswitchKeyConformanceParams {
@@ -557,5 +559,13 @@ impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> ParameterSetConfor
             && output_glwe_size == expected_output_glwe_size
             && output_polynomial_size == expected_output_polynomial_size
             && ciphertext_modulus == expected_ciphertext_modulus
+            && compression_seed
+                .inner
+                .remaining_bytes()
+                .is_some_and(|remaining| {
+                    // ok to call decompression_fork_config because we checked all the other field
+                    // before
+                    remaining.0 >= self.decompression_fork_config(Uniform).byte_count().0 as u128
+                })
     }
 }
