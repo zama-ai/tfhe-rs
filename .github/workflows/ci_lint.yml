@@ -57,6 +57,14 @@ jobs:
         run: |
           make check_workflows_setup_just
 
+      - name: Check just recipes
+        run: |
+          make check_just_recipes
+
+      - name: Check just files format
+        run: |
+          just checks check_fmt_just
+
       - name: Get Zimzor version to use
         id: get_zizmor
         run: |

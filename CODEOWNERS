@@ -21,6 +21,13 @@
 
 /utils/                                 @zama-ai/tfhe-rs-devops
 /Makefile                               @zama-ai/tfhe-rs-devops
+/justfile                               @zama-ai/tfhe-rs-devops
+/just/                                  @zama-ai/tfhe-rs-devops
+# GPU and HPU specific recipes
+/just/gpu.just                          @zama-ai/gpu
+/just/gpu/                              @zama-ai/gpu
+/just/hpu.just                          @zama-ai/hardware
+/just/hpu/                              @zama-ai/hardware
 
 # GitHub related configurations, workflows and codeowners
 # and more
