@@ -1,5 +1,6 @@
 use super::*;
 use crate::conformance::ParameterSetConformant;
+use crate::core_crypto::algorithms::lwe_one_hot_keyswitch::one_hot_keyswitch_list_max_group_size;
 use crate::core_crypto::commons::math::random::{CompressionSeed, Seed};
 
 const NB_TESTS: usize = 10;
@@ -74,6 +75,28 @@ pub(super) const SHAPES: [OneHotKeyswitchShape; 5] = [
     BASE_TWO_GLWE_DIMENSION_ONE,
     ONE_LEVEL,
 ];
+
+/// Two multiples a GLWE ciphertext, four GLWE ciphertexts for the multiples of an input key
+/// element and a level
+const PACKING_DEGREE_TWO: OneHotKeyswitchShape = OneHotKeyswitchShape {
+    input_lwe_dimension: LweDimension(512),
+    output_lwe_dimension: LweDimension(256),
+    polynomial_size: PolynomialSize(2),
+    decomp_base_log: DecompositionBaseLog(4),
+    decomp_level_count: DecompositionLevelCount(3),
+};
+
+/// The shape of the keyswitch key of the shortint parameters
+/// `V1_9_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_SECURITY_160_2M128`, from the LWE secret
+/// key of a GLWE secret key of dimension 2 and polynomial size 2048: 32 GLWE ciphertexts for the
+/// multiples of an input key element and a level, 1.14 GB at 32 bits
+const KS32_ONE_HOT_SECURITY_160: OneHotKeyswitchShape = OneHotKeyswitchShape {
+    input_lwe_dimension: LweDimension(4096),
+    output_lwe_dimension: LweDimension(1056),
+    polynomial_size: PolynomialSize(32),
+    decomp_base_log: DecompositionBaseLog(11),
+    decomp_level_count: DecompositionLevelCount(2),
+};
 
 /// The decomposition covers 32 bits: all the bits of a u32
 pub(super) const THIRTY_TWO_DECOMPOSED_BITS: OneHotKeyswitchShape = OneHotKeyswitchShape {
@@ -372,6 +395,201 @@ fn test_lwe_encrypt_one_hot_ks_switch_scalar_decrypt_custom_mod() {
             classic_keyswitch_body_with_scalar_change,
         );
     }
+}
+
+/// Keyswitch lists of encryptions of messages, of 0, 1, an odd number of ciphertexts and more than
+/// one group of [`one_hot_keyswitch_lwe_ciphertext_list`], check each output bit for bit against
+/// the keyswitch of its input alone, then decrypt it
+fn lwe_encrypt_one_hot_ks_list_decrypt<InputScalar, OutputScalar>(
+    shape: OneHotKeyswitchShape,
+    input_ciphertext_modulus: CiphertextModulus<InputScalar>,
+    output_ciphertext_modulus: CiphertextModulus<OutputScalar>,
+) where
+    InputScalar: UnsignedTorus + CastFrom<u64> + CastInto<OutputScalar> + CastInto<usize> + Sync,
+    OutputScalar: UnsignedTorus + CastFrom<u64> + CastFrom<usize> + Send + Sync,
+{
+    let input_noise_distribution =
+        DynamicDistribution::<InputScalar>::new_gaussian_from_std_dev(INPUT_NOISE_STD_DEV);
+    let ks_noise_distribution =
+        DynamicDistribution::<OutputScalar>::new_gaussian_from_std_dev(KS_NOISE_STD_DEV);
+
+    let msg_modulus = 1u64 << MESSAGE_MODULUS_LOG;
+    let input_delta =
+        get_encoding_with_padding(input_ciphertext_modulus) / InputScalar::cast_from(msg_modulus);
+    let output_msg_modulus = OutputScalar::cast_from(msg_modulus);
+    let output_delta = get_encoding_with_padding(output_ciphertext_modulus) / output_msg_modulus;
+
+    let mut rsc = TestResources::new();
+
+    let input_lwe_sk = allocate_and_generate_new_binary_lwe_secret_key::<InputScalar, _>(
+        shape.input_lwe_dimension,
+        &mut rsc.secret_random_generator,
+    );
+    let output_lwe_sk = allocate_and_generate_new_binary_lwe_secret_key::<OutputScalar, _>(
+        shape.output_lwe_dimension,
+        &mut rsc.secret_random_generator,
+    );
+
+    let ksk = par_allocate_and_generate_new_lwe_one_hot_keyswitch_key(
+        &input_lwe_sk,
+        &output_lwe_sk,
+        shape.decomp_base_log,
+        shape.decomp_level_count,
+        shape.polynomial_size,
+        ks_noise_distribution,
+        output_ciphertext_modulus,
+        &mut rsc.encryption_random_generator,
+    );
+
+    let output_lwe_size = shape.output_lwe_dimension.to_lwe_size();
+    let max_group_size = one_hot_keyswitch_list_max_group_size::<OutputScalar>(output_lwe_size);
+
+    for ciphertext_count in [0, 1, 7, max_group_size + 3] {
+        let msgs: Vec<u64> = (0..ciphertext_count as u64)
+            .map(|index| index % msg_modulus)
+            .collect();
+        let plaintext_list = PlaintextList::from_container(
+            msgs.iter()
+                .map(|&msg| InputScalar::cast_from(msg) * input_delta)
+                .collect::<Vec<_>>(),
+        );
+
+        let mut input_lwe_list = LweCiphertextList::new(
+            InputScalar::ZERO,
+            shape.input_lwe_dimension.to_lwe_size(),
+            LweCiphertextCount(ciphertext_count),
+            input_ciphertext_modulus,
+        );
+        // An empty list has no ciphertext to encrypt
+        if ciphertext_count != 0 {
+            encrypt_lwe_ciphertext_list(
+                &input_lwe_sk,
+                &mut input_lwe_list,
+                &plaintext_list,
+                input_noise_distribution,
+                &mut rsc.encryption_random_generator,
+            );
+        }
+
+        // The keyswitch overwrites the outputs
+        let mut output_lwe_list = LweCiphertextList::new(
+            OutputScalar::MAX,
+            output_lwe_size,
+            LweCiphertextCount(ciphertext_count),
+            output_ciphertext_modulus,
+        );
+
+        one_hot_keyswitch_lwe_ciphertext_list(&ksk, &input_lwe_list, &mut output_lwe_list);
+
+        let mut output_ct = LweCiphertext::new(
+            OutputScalar::ZERO,
+            output_lwe_size,
+            output_ciphertext_modulus,
+        );
+
+        for ((input_ct, output_ct_of_list), &msg) in input_lwe_list
+            .iter()
+            .zip(output_lwe_list.iter())
+            .zip(msgs.iter())
+        {
+            one_hot_keyswitch_lwe_ciphertext(&ksk, &input_ct, &mut output_ct);
+            assert_eq!(
+                output_ct_of_list.as_ref(),
+                output_ct.as_ref(),
+                "{shape:?}, {ciphertext_count} ciphertexts"
+            );
+
+            assert!(check_encrypted_content_respects_mod(
+                &output_ct_of_list,
+                output_ciphertext_modulus
+            ));
+
+            let decrypted = decrypt_lwe_ciphertext(&output_lwe_sk, &output_ct_of_list);
+
+            let decoded = round_decode(decrypted.0, output_delta) % output_msg_modulus;
+
+            assert_eq!(decoded, OutputScalar::cast_from(msg), "{shape:?}");
+        }
+    }
+}
+
+#[test]
+fn test_lwe_encrypt_one_hot_ks_list_decrypt_native_mod() {
+    for shape in SHAPES.into_iter().chain([PACKING_DEGREE_TWO]) {
+        lwe_encrypt_one_hot_ks_list_decrypt::<u64, u64>(
+            shape,
+            CiphertextModulus::new_native(),
+            CiphertextModulus::new_native(),
+        );
+    }
+}
+
+#[test]
+fn test_lwe_encrypt_one_hot_ks_list_switch_mod_decrypt_custom_mod() {
+    for shape in SHAPES.into_iter().chain([PACKING_DEGREE_TWO]) {
+        lwe_encrypt_one_hot_ks_list_decrypt::<u64, u64>(
+            shape,
+            CiphertextModulus::try_new_power_of_2(48).unwrap(),
+            CiphertextModulus::try_new_power_of_2(32).unwrap(),
+        );
+    }
+}
+
+#[test]
+fn test_lwe_encrypt_one_hot_ks_list_switch_scalar_decrypt_native_mod() {
+    for shape in SHAPES
+        .into_iter()
+        .chain([PACKING_DEGREE_TWO, THIRTY_TWO_DECOMPOSED_BITS])
+    {
+        lwe_encrypt_one_hot_ks_list_decrypt::<u64, u32>(
+            shape,
+            CiphertextModulus::new_native(),
+            CiphertextModulus::new_native(),
+        );
+    }
+}
+
+#[test]
+fn test_lwe_encrypt_one_hot_ks_list_switch_scalar_decrypt_custom_mod() {
+    for shape in SHAPES.into_iter().chain([PACKING_DEGREE_TWO]) {
+        lwe_encrypt_one_hot_ks_list_decrypt::<u64, u32>(
+            shape,
+            CiphertextModulus::try_new_power_of_2(48).unwrap(),
+            CiphertextModulus::try_new_power_of_2(24).unwrap(),
+        );
+    }
+}
+
+/// The keyswitch of the KeySwitch32 atomic pattern with a key of 1.14 GB
+#[test]
+fn test_lwe_encrypt_one_hot_ks_list_switch_scalar_decrypt_ks32_one_hot_security_160() {
+    lwe_encrypt_one_hot_ks_list_decrypt::<u64, u32>(
+        KS32_ONE_HOT_SECURITY_160,
+        CiphertextModulus::new_native(),
+        CiphertextModulus::new_native(),
+    );
+}
+
+#[test]
+#[should_panic(expected = "Mismatched LweCiphertextCount")]
+fn test_one_hot_keyswitch_list_of_mismatched_counts_panics() {
+    let shape = FOUR_TABLES_A_GLWE_PADDED;
+    let ciphertext_modulus = CiphertextModulus::<u64>::new_native();
+    let ksk = new_key(shape, ciphertext_modulus);
+    let input_list = LweCiphertextList::new(
+        0u64,
+        shape.input_lwe_dimension.to_lwe_size(),
+        LweCiphertextCount(2),
+        ciphertext_modulus,
+    );
+    let mut output_list = LweCiphertextList::new(
+        0u64,
+        shape.output_lwe_dimension.to_lwe_size(),
+        LweCiphertextCount(3),
+        ciphertext_modulus,
+    );
+
+    one_hot_keyswitch_lwe_ciphertext_list(&ksk, &input_list, &mut output_list);
 }
 
 /// `SignedDecomposer` cannot decompose all the bits of the input scalar
