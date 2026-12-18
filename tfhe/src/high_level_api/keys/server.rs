@@ -26,7 +26,7 @@ use crate::integer::parameters::IntegerCompactCiphertextListExpansionMode;
 use crate::integer::public_key::compact::CompactPublicKey;
 use crate::named::Named;
 use crate::prelude::Tagged;
-use crate::shortint::MessageModulus;
+use crate::shortint::{MessageModulus, OprfKeyChoice};
 use crate::transciphering::{CompressedTranscipheringServerKey, TranscipheringServerKey};
 #[cfg(feature = "gpu")]
 use crate::GpuIndex;
@@ -169,13 +169,18 @@ impl ServerKey {
 
     /// Returns an OPRF key reference for pseudo-random generation.
     ///
-    /// If a dedicated OPRF key was generated, it is used.
+    /// With [`OprfKeyChoice::Auto`], the dedicated OPRF key is used if it was generated.
     /// Otherwise, falls back to the compute server key's bootstrapping key.
-    pub(in crate::high_level_api) fn oprf_key(&self) -> OprfServerKeyView<'_> {
-        self.key.oprf_key.as_ref().map_or_else(
-            || self.pbs_key().as_oprf_key_view(),
-            |dedicated| dedicated.as_view(),
-        )
+    pub(in crate::high_level_api) fn oprf_key(
+        &self,
+        key_choice: OprfKeyChoice,
+    ) -> OprfServerKeyView<'_> {
+        match (key_choice, self.key.oprf_key.as_ref()) {
+            (OprfKeyChoice::Auto, Some(dedicated)) => dedicated.as_view(),
+            (OprfKeyChoice::Auto, None) | (OprfKeyChoice::ComputeKey, _) => {
+                self.pbs_key().as_oprf_key_view()
+            }
+        }
     }
 
     #[cfg(feature = "strings")]
@@ -666,15 +671,18 @@ impl CudaServerKey {
         })
     }
 
-    pub(crate) fn oprf_key(&self) -> crate::integer::gpu::CudaOprfServerKeyView<'_> {
-        self.key.oprf_key.as_ref().map_or_else(
-            || {
+    pub(crate) fn oprf_key(
+        &self,
+        key_choice: OprfKeyChoice,
+    ) -> crate::integer::gpu::CudaOprfServerKeyView<'_> {
+        match (key_choice, self.key.oprf_key.as_ref()) {
+            (OprfKeyChoice::Auto, Some(dedicated)) => dedicated.as_view(),
+            (OprfKeyChoice::Auto, None) | (OprfKeyChoice::ComputeKey, _) => {
                 crate::integer::gpu::GenericCudaOprfServerKey::from_borrowed_bsk(
                     &self.key.key.bootstrapping_key,
                 )
-            },
-            |dedicated| dedicated.as_view(),
-        )
+            }
+        }
     }
 
     pub fn gpu_indexes(&self) -> &[GpuIndex] {

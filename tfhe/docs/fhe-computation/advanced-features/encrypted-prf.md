@@ -36,7 +36,7 @@ For powers of 2 specifically there are two methods on `FheUint` and `FheInt` (ba
 
 All the methods above take a seed as input, which can be either a `Seed` (any `u128` value) or a byte slice (e.g. `&[u8]`, `&Vec<u8>`).
 They rely on the use of the usual server key.
-The output is reproducible, i.e., the function is deterministic from the inputs: assuming the same hardware, seed, server key and [OPRF version](#oprf-versions), this function outputs the same random encrypted value.
+The output is reproducible, i.e., the function is deterministic from the inputs: assuming the same hardware, seed, server key, [OPRF version](#oprf-versions) and [OPRF key choice](#oprf-key-choice), this function outputs the same random encrypted value.
 
 ### OPRF versions
 
@@ -61,6 +61,32 @@ pub fn main() {
     // DANGER: Static Seed(0) given as an example only
     // use proper seeding strategy depending on use case
     let seed = VersionedOprfSeed::new(Seed(0), OprfVersion::V1_9);
+    let ct_res = FheUint8::generate_oblivious_pseudo_random(seed);
+    let _dec_result: u8 = ct_res.decrypt(&client_key);
+}
+```
+
+### OPRF key choice
+
+The plaintexts also depend on the key used for the bootstrap.
+By default, the dedicated OPRF key of the server key is used if it has one (see `ConfigBuilder::use_dedicated_oprf_key`), otherwise the bootstrapping key of the compute key is used.
+Adding a dedicated OPRF key to an existing key set therefore changes the output of the existing seeds.
+To keep reproducing the outputs of the key set without a dedicated OPRF key, select the compute key with `OprfKeyChoice::ComputeKey`:
+
+```rust
+use tfhe::prelude::FheDecrypt;
+use tfhe::{generate_keys, set_server_key, ConfigBuilder, FheUint8, OprfKeyChoice, OprfVersion, Seed, VersionedOprfSeed};
+
+pub fn main() {
+    let config = ConfigBuilder::default().build();
+    let (client_key, server_key) = generate_keys(config);
+
+    set_server_key(server_key);
+
+    // DANGER: Static Seed(0) given as an example only
+    // use proper seeding strategy depending on use case
+    let seed = VersionedOprfSeed::new(Seed(0), OprfVersion::V1_9)
+        .with_key_choice(OprfKeyChoice::ComputeKey);
     let ct_res = FheUint8::generate_oblivious_pseudo_random(seed);
     let _dec_result: u8 = ct_res.decrypt(&client_key);
 }

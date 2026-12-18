@@ -42,6 +42,9 @@ use tfhe_fft::c64;
 /// A seed also selects the [`OprfVersion`] used to derive the PRF output. All the seed types above
 /// use the latest version, which may change in a future release. Wrap the seed in a
 /// [`VersionedOprfSeed`] to pin the version.
+///
+/// A seed also selects the [`OprfKeyChoice`] used by the high-level API. All the seed types above
+/// use [`OprfKeyChoice::Auto`].
 pub trait OprfSeed {
     type Bytes: AsRef<[u8]>;
 
@@ -50,6 +53,11 @@ pub trait OprfSeed {
     /// The [`OprfVersion`] used to derive the PRF output from this seed.
     fn version(&self) -> OprfVersion {
         OprfVersion::LATEST
+    }
+
+    /// The [`OprfKeyChoice`] used by the high-level API to derive the PRF output from this seed.
+    fn key_choice(&self) -> OprfKeyChoice {
+        OprfKeyChoice::Auto
     }
 
     /// Converts the seed into bytes while keeping its [`OprfVersion`].
@@ -61,9 +69,11 @@ pub trait OprfSeed {
         Self: Sized,
     {
         let version = self.version();
+        let key_choice = self.key_choice();
         VersionedOprfSeed {
             seed: self.into_bytes(),
             version,
+            key_choice,
         }
     }
 
@@ -73,9 +83,11 @@ pub trait OprfSeed {
         Self: Sized,
     {
         let version = self.version();
+        let key_choice = self.key_choice();
         VersionedOprfSeed {
             seed: self.into_vec(),
             version,
+            key_choice,
         }
     }
 
@@ -154,7 +166,27 @@ impl OprfVersion {
     pub(crate) const LATEST: Self = Self::V1_9;
 }
 
-/// An [`OprfSeed`] that pins the [`OprfVersion`] used to derive the PRF output.
+/// Selects the key used by the high-level API to derive the PRF output.
+///
+/// The PRF output depends on the key: the same seed gives different plaintexts with the dedicated
+/// OPRF key and with the compute key. The shortint and integer APIs take the OPRF key as a
+/// parameter and ignore this choice.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum OprfKeyChoice {
+    /// The dedicated OPRF key of the server key if it has one, otherwise the compute key.
+    #[default]
+    Auto,
+    /// The bootstrapping key of the compute key, even if the server key has a dedicated OPRF
+    /// key.
+    ///
+    /// This reproduces the output of a server key generated without a dedicated OPRF key, e.g.
+    /// after a dedicated OPRF key has been added to an existing key set.
+    ComputeKey,
+}
+
+/// An [`OprfSeed`] that pins the [`OprfVersion`] and the [`OprfKeyChoice`] used to derive the PRF
+/// output.
 ///
 /// # Example
 ///
@@ -170,11 +202,21 @@ impl OprfVersion {
 pub struct VersionedOprfSeed<S> {
     pub seed: S,
     pub version: OprfVersion,
+    pub key_choice: OprfKeyChoice,
 }
 
 impl<S: OprfSeed> VersionedOprfSeed<S> {
+    /// Creates a seed using [`OprfKeyChoice::Auto`].
     pub fn new(seed: S, version: OprfVersion) -> Self {
-        Self { seed, version }
+        Self {
+            seed,
+            version,
+            key_choice: OprfKeyChoice::Auto,
+        }
+    }
+
+    pub fn with_key_choice(self, key_choice: OprfKeyChoice) -> Self {
+        Self { key_choice, ..self }
     }
 }
 
@@ -191,6 +233,10 @@ impl<S: OprfSeed> OprfSeed for VersionedOprfSeed<S> {
 
     fn version(&self) -> OprfVersion {
         self.version
+    }
+
+    fn key_choice(&self) -> OprfKeyChoice {
+        self.key_choice
     }
 }
 
@@ -827,6 +873,7 @@ impl<C: Container<Element = c64> + Sync> GenericOprfServerKey<C> {
         let VersionedOprfSeed {
             seed: seed_bytes,
             version,
+            key_choice: _,
         } = seed.into_versioned_bytes();
 
         self.inner.generate_pseudo_random_bits_chunks(
@@ -872,6 +919,7 @@ impl<C: Container<Element = c64> + Sync> GenericOprfServerKey<C> {
         let VersionedOprfSeed {
             seed: prf_seed,
             version,
+            key_choice: _,
         } = prf_seed.into_versioned_bytes();
 
         self.inner
@@ -924,6 +972,7 @@ impl<C: Container<Element = c64> + Sync> GenericOprfServerKey<C> {
         let VersionedOprfSeed {
             seed: seed_bytes,
             version,
+            key_choice: _,
         } = seed.into_versioned_bytes();
 
         self.inner.generate_pseudo_random_bits_single_chunk(
@@ -1839,6 +1888,7 @@ pub mod test_utils {
         let VersionedOprfSeed {
             seed: seed_bytes,
             version,
+            key_choice: _,
         } = seed.into_versioned_bytes();
 
         let (seeded_chunks, _rle_info) = create_random_from_seed_modulus_switched(

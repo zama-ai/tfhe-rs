@@ -9,6 +9,8 @@ use crate::integer::gpu::ciphertext::boolean_value::CudaBooleanBlock;
 #[cfg(feature = "gpu")]
 use crate::integer::gpu::ciphertext::CudaUnsignedRadixCiphertext;
 use crate::integer::BooleanBlock;
+#[cfg(feature = "gpu")]
+use crate::shortint::OprfKeyChoice;
 use crate::shortint::OprfSeed;
 
 impl FheBool {
@@ -38,7 +40,7 @@ impl FheBool {
                 let sk = &key.pbs_key().key;
 
                 let ct = key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .generate_oblivious_pseudo_random_bits_single_chunk(seed, 1, sk)
                     .into_iter()
                     .next()
@@ -54,7 +56,7 @@ impl FheBool {
                 let streams = &cuda_key.streams;
                 // 1 block with 1 bit of data is a boolean
                 let d_ct: CudaUnsignedRadixCiphertext = cuda_key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_unsigned_integer_bounded(
                         seed,
                         1,
@@ -98,7 +100,7 @@ impl FheBool {
             if let InternalServerKey::Cuda(cuda_key) = key {
                 // The GPU path generates a bounded radix of 1 block
                 cuda_key
-                    .oprf_key()
+                    .oprf_key(OprfKeyChoice::Auto)
                     .get_par_generate_oblivious_pseudo_random_unsigned_integer_bounded_size_on_gpu(
                         1,
                         cuda_key.pbs_key(),
@@ -173,7 +175,7 @@ impl FheBool {
 
                 // 1 block with 1 bit of data is a boolean
                 let ct_wrapped = key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_unsigned_integer_bounded_and_re_randomize(
                         seed,
                         1,
@@ -198,7 +200,7 @@ impl FheBool {
 
                 // 1 block with 1 bit of data is a boolean
                 let d_ct: CudaUnsignedRadixCiphertext = cuda_key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_unsigned_integer_bounded_and_re_randomize(
                         seed,
                         1,
@@ -278,39 +280,88 @@ mod test {
         }
     }
 
+    /// With [`OprfKeyChoice::ComputeKey`], a server key with a dedicated OPRF key must give the
+    /// same output as the same server key without it.
+    #[test]
+    fn test_oprf_boolean_compute_key_choice() {
+        use crate::shortint::oprf::test::all_oprf_versions;
+        use crate::{OprfKeyChoice, VersionedOprfSeed};
+
+        let client_key = crate::ClientKey::generate(
+            crate::ConfigBuilder::default()
+                .use_dedicated_oprf_key(true)
+                .build(),
+        );
+        let with_oprf_key = crate::ServerKey::new(&client_key);
+        assert!(with_oprf_key.has_oprf_key());
+
+        let (a, b, c, d, e, f, g, _oprf_key, h, i) = with_oprf_key.clone().into_raw_parts();
+        let without_oprf_key = crate::ServerKey::from_raw_parts(a, b, c, d, e, f, g, None, h, i);
+
+        let generate = |version, key_choice| -> Vec<bool> {
+            (0..64u128)
+                .map(|seed| {
+                    let seed = VersionedOprfSeed::new(crate::Seed(seed), version)
+                        .with_key_choice(key_choice);
+                    FheBool::generate_oblivious_pseudo_random(seed).decrypt(&client_key)
+                })
+                .collect()
+        };
+
+        for version in all_oprf_versions() {
+            crate::set_server_key(without_oprf_key.clone());
+            let expected = generate(version, OprfKeyChoice::Auto);
+
+            crate::set_server_key(with_oprf_key.clone());
+            assert_eq!(
+                generate(version, OprfKeyChoice::ComputeKey),
+                expected,
+                "{version:?}"
+            );
+            assert_ne!(
+                generate(version, OprfKeyChoice::Auto),
+                expected,
+                "{version:?}"
+            );
+        }
+    }
+
     #[cfg(feature = "gpu")]
     mod gpu {
         use super::*;
         use crate::shortint::oprf::test::all_oprf_versions;
         use crate::VersionedOprfSeed;
 
-        /// The CPU and the GPU must use the version of a `VersionedOprfSeed` the same way. Many
-        /// seeds are compared so that a GPU ignoring the version cannot match the CPU by chance.
+        /// The CPU and the GPU must use the version and key choice of a `VersionedOprfSeed` the
+        /// same way. Many seeds are compared so that a GPU ignoring them cannot match the CPU by
+        /// chance.
         #[test]
         fn test_oprf_boolean_versions_match_cpu() {
             let client_key = crate::ClientKey::generate(crate::ConfigBuilder::default().build());
             let compressed_server_key = crate::CompressedServerKey::new(&client_key);
 
-            let generate = |version| -> Vec<bool> {
+            let generate = |version, key_choice| -> Vec<bool> {
                 (0..64u128)
                     .map(|seed| {
-                        FheBool::generate_oblivious_pseudo_random(VersionedOprfSeed::new(
-                            crate::Seed(seed),
-                            version,
-                        ))
+                        FheBool::generate_oblivious_pseudo_random(
+                            VersionedOprfSeed::new(crate::Seed(seed), version)
+                                .with_key_choice(key_choice),
+                        )
                         .decrypt(&client_key)
                     })
                     .collect()
             };
 
             for version in all_oprf_versions() {
-                crate::set_server_key(compressed_server_key.decompress());
-                let cpu_result = generate(version);
+                for key_choice in [OprfKeyChoice::Auto, OprfKeyChoice::ComputeKey] {
+                    crate::set_server_key(compressed_server_key.decompress());
+                    let cpu_result = generate(version, key_choice);
 
-                crate::set_server_key(compressed_server_key.decompress_to_gpu());
-                let gpu_result = generate(version);
+                    crate::set_server_key(compressed_server_key.decompress_to_gpu());
+                    let gpu_result = generate(version, key_choice);
 
-                assert_eq!(cpu_result, gpu_result, "{version:?}");
+                    assert_eq!(cpu_result, gpu_result, "{version:?} {key_choice:?}");
+                }
             }
         }
 
