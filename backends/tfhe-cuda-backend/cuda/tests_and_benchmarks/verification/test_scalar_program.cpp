@@ -19,7 +19,7 @@ namespace {
 // Small accumulators: N = 32, 2 coefficients per box of Z_16, delta = 2^59.
 // 0x9000: functions v / 4 and v % 4 on inputs < 8, the second at offset 16.
 // 0xa000: v % 4 on inputs < 16.
-const char *const kTrace[] = {
+const char *const TEST_TRACE[] = {
     "#0 BEGIN origin=begin label=test_op buf0=[0x1000,0x1100] "
     "buf1=[0x2000,0x2100] args=[0x4,0x4] "
     "meta_in=[0x1000:3/1,0x1100:3/1,0x2000:3/1,0x2100:3/1]",
@@ -62,7 +62,7 @@ const char *const kTrace[] = {
 // Tables over Z_32. Inputs 16..31 have the padding bit set and read the
 // negated body (negacyclic); T1 is read 16 coefficients further than T0.
 // Comment columns are compared modulo whitespace.
-const char *const kExpected[] = {
+const char *const TEST_EXPECTED[] = {
     "; scalar program of test_op args=[]",
     "; values in Z_32: p = 16 (message x carry) plus the padding bit",
     "; inputs: 2 2 block(s), outputs: 2 block(s)",
@@ -107,7 +107,7 @@ std::vector<std::string> normalized_lines(std::string const &text) {
 
 int main() {
   std::vector<TraceRecord> records;
-  for (auto const *line : kTrace)
+  for (auto const *line : TEST_TRACE)
     records.push_back(parse_record(line));
   Interpreter interpreter(std::move(records));
 
@@ -124,7 +124,7 @@ int main() {
   }
 
   auto got = normalized_lines(scalar_program(interpreter));
-  std::vector<std::string> expected(std::begin(kExpected), std::end(kExpected));
+  std::vector<std::string> expected(std::begin(TEST_EXPECTED), std::end(TEST_EXPECTED));
   for (size_t i = 0; i < std::max(got.size(), expected.size()); i++) {
     auto const &g = i < got.size() ? got[i] : std::string("(missing)");
     auto const &e = i < expected.size() ? expected[i] : std::string("(none)");

@@ -42,9 +42,11 @@ namespace detail {
 // `text`, padded to the comment column, then "; #<seq> <kind>".
 inline void append_instruction(std::string &out, std::string const &text,
                                uint64_t seq, Kernel kernel) {
-  constexpr size_t kCommentColumn = 40;
+  constexpr size_t SCALAR_PROGRAM_COMMENT_COLUMN = 40;
   out += text;
-  out.append(text.size() < kCommentColumn ? kCommentColumn - text.size() : 1,
+  out.append(text.size() < SCALAR_PROGRAM_COMMENT_COLUMN
+                 ? SCALAR_PROGRAM_COMMENT_COLUMN - text.size()
+                 : 1,
              ' ');
   out += "; #" + std::to_string(seq) + " " + kernel_name(kernel) + "\n";
 }
