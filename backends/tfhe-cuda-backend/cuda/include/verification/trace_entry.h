@@ -31,6 +31,32 @@ uint32_t cuda_verification_trace_add_and_propagate_single_carry_64(
 uint32_t cuda_verification_trace_cmux_64(const char *out_dir,
                                          uint32_t gpu_index,
                                          uint32_t num_blocks);
+
+/// @brief Records host_bitop, the bitwise op of two radix ciphertexts, with
+/// the GPU default 2_2 parameters, for op in {AND, OR, XOR}: three traces
+/// written to out_dir/bitop_b<n>_<op>.trace.
+///
+/// Keys and inputs are zero: the recorded algorithm does not depend on data.
+///
+/// @param out_dir     Existing directory the traces are written to
+/// @param num_blocks  Blocks of each operand
+/// @return the number of traces written
+uint32_t cuda_verification_trace_bitop_64(const char *out_dir,
+                                          uint32_t gpu_index,
+                                          uint32_t num_blocks);
+
+/// @brief Records host_boolean_bitop, the bitwise op of two boolean blocks,
+/// with the GPU default 2_2 parameters, for op in {AND, OR, XOR} x lhs degree
+/// in {0, 1} x rhs degree in {0, 1}: twelve traces written to
+/// out_dir/boolean_bitop_<op>_deg<l>_deg<r>.trace. The degrees are public
+/// parameters here because the op skips its PBS when one of them is 0.
+///
+/// Keys and inputs are zero: the recorded algorithm does not depend on data.
+///
+/// @param out_dir  Existing directory the traces are written to
+/// @return the number of traces written
+uint32_t cuda_verification_trace_boolean_bitop_64(const char *out_dir,
+                                                  uint32_t gpu_index);
 }
 
 #endif // CUDA_VERIFICATION_TRACE_ENTRY_H
