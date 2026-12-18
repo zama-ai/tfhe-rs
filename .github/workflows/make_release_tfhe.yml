@@ -32,10 +32,6 @@ on:
         description: "Push node js package"
         type: boolean
         default: true
-      npm_latest_tag:
-        description: "Set NPM tag as latest"
-        type: boolean
-        default: false
 
 env:
   NPM_TAG: ""
@@ -87,19 +83,16 @@ jobs:
           echo "NODE_VERSION=$(make node_version)" >> "${GITHUB_ENV}"
 
       - name: Create NPM version tag
-        env:
-          NPM_LATEST_TAG: ${{ inputs.npm_latest_tag }}
         run: |
-          if [[ "${NPM_LATEST_TAG}" == "true" ]]; then
-            echo "NPM_TAG=latest" >> "${GITHUB_ENV}"
-          else
-            # We need to explicitly set a tag or npm will try to apply "latest",
-            # which would fail in case of a backport.
-            VERSION="$(cargo metadata --no-deps --format-version 1 \
-              --manifest-path tfhe/Cargo.toml \
-              | jq -er '.packages[] | select(.name == "tfhe") | .version')"
-            echo "NPM_TAG=release-${VERSION%.*}" >> "${GITHUB_ENV}"
-          fi
+          VERSION="$(cargo metadata --no-deps --format-version 1 \
+            --manifest-path tfhe/Cargo.toml \
+            | jq -er '.packages[] | select(.name == "tfhe") | .version')"
+          echo "PACKAGE_VERSION=${VERSION}" >> "${GITHUB_ENV}"
+          # Packages are always published under the tag of their major and minor version, never
+          # directly as "latest", which would also move "latest" to a backport.
+          # "latest" is set once the packages are published.
+          # Only major and minor are kept: 1.4.0-alpha.1 goes to release-1.4.
+          echo "NPM_TAG=release-$(cut -d. -f1-2 <<< "${VERSION}")" >> "${GITHUB_ENV}"
 
       - name: Build web package
         if: ${{ inputs.push_web_package }}
@@ -194,6 +187,20 @@ jobs:
           dry-run: ${{ inputs.dry_run }}
           tag: ${{ env.NPM_TAG }}
           provenance: true
+
+      - name: Tag newest stable release as latest
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+          PACKAGES: >-
+            ${{ inputs.push_web_package && 'tfhe' || '' }}
+            ${{ inputs.push_web_compat_package && 'tfhe-compat' || '' }}
+            ${{ inputs.push_web_client_package && 'tfhe-client' || '' }}
+            ${{ inputs.push_web_compat_client_package && 'tfhe-client-compat' || '' }}
+            ${{ inputs.push_node_package && 'node-tfhe' || '' }}
+        # DRY_RUN may be empty and PACKAGES is a list, so neither can be double quoted.
+        run: |
+          # shellcheck disable=SC2086
+          ./ci/npm_dist_tag_latest.sh ${DRY_RUN} "${PACKAGE_VERSION}" ${PACKAGES}
 
       - name: Slack Notification
         if: ${{ failure() }}
