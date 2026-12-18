@@ -25,7 +25,7 @@ use crate::shortint::server_key::tests::noise_distribution::utils::noise_simulat
     DynLwe, NoiseSimulationLwe, NoiseSimulationLweKeyswitchKey, NoiseSimulationModulusSwitchConfig,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::to_json::{
-    TestJsonRecorder, TestKind,
+    Layer, TestJsonRecorder, TestKind, TestedAtomicPattern,
 };
 use crate::shortint::server_key::tests::noise_distribution::utils::{
     mean_and_variance_check, noise_check, normality_check, pfail_check, update_ap_params_for_pfail,
@@ -35,18 +35,17 @@ use crate::shortint::server_key::tests::noise_distribution::{
     should_run_short_pfail_tests_debug, should_use_single_key_debug,
 };
 use crate::shortint::ClientKey;
-use crate::this_function_name;
 use itertools::Itertools;
 use rayon::prelude::*;
 
 /// Test function to verify that the noise checking tools match the actual atomic patterns
 /// implemented in shortint
 fn sanity_check_encrypt_dp_ks_pbs_gpu(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedAtomicPattern::EncryptDpKsPbs,
         TestKind::Sanity,
     );
     let block_params = meta_params.compute_parameters;
@@ -352,11 +351,11 @@ fn encrypt_dp_ks_any_ms_pfail_helper_gpu(
 
 /// GPU version of the noise checking test
 fn noise_check_encrypt_dp_ks_ms_noise_gpu(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedAtomicPattern::EncryptDpKsMs,
         TestKind::Noise,
     );
     let params = meta_params.compute_parameters;
@@ -487,11 +486,11 @@ create_gpu_parameterized_stringified_test!(noise_check_encrypt_dp_ks_ms_noise_gp
 });
 
 fn noise_check_encrypt_dp_ks_ms_pfail_gpu(meta_params: MetaParameters, filename_suffix: &str) {
-    let function_name = this_function_name!();
     let recorder = TestJsonRecorder::new_gpu(
         &meta_params,
         filename_suffix,
-        function_name.as_str(),
+        Layer::Integer,
+        TestedAtomicPattern::EncryptDpKsMs,
         TestKind::Pfail,
     );
     let mut ap_params = meta_params.compute_parameters;
