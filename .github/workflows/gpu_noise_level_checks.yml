@@ -15,7 +15,7 @@ env:
   IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
   CHECKOUT_TOKEN: ${{ secrets.REPO_CHECKOUT_TOKEN || secrets.GITHUB_TOKEN }}
   GPU_FEATURE: gpu-debug-noise-check
-  FAST_TESTS: TRUE
+  FAST_TESTS: "TRUE"
   # Secrets will be available only to zama-ai organization members
   SECRETS_AVAILABLE: ${{ secrets.JOB_SECRET != '' }}
 
@@ -63,6 +63,7 @@ jobs:
               - tfhe/src/shortint/parameters/**
               - .github/workflows/gpu_noise_level_checks.yml
               - scripts/integer-tests.sh
+              - scripts/test_filtering.py
               - '.github/actions/gpu_setup/action.yml'
               - ci/slab.toml
 

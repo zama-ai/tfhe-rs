@@ -1,8 +1,5 @@
 # Run signed and unsigned integer GPU classic tests in parallel on a 2xH100 machine.
-# Restricted to message_2_carry_2 params (FAST_TESTS=TRUE): the full classical
-# param sweep is already covered on cron by gpu_4090_tests (make test_gpu ->
-# test_integer_gpu --all-but-noise, every 2 days), so there's no need to pay
-# for it again on every approval.
+# Runs every classic param set, including the slow tests left out of the fast tests.
 name: gpu_integer_classic_tests_h100_2gpu_par
 
 env:
@@ -10,7 +7,6 @@ env:
   RUSTFLAGS: "-C target-cpu=native"
   RUST_BACKTRACE: "full"
   RUST_MIN_STACK: "8388608"
-  FAST_TESTS: TRUE
   IS_PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
   CHECKOUT_TOKEN: ${{ secrets.REPO_CHECKOUT_TOKEN || secrets.GITHUB_TOKEN }}
   # Secrets will be available only to zama-ai organization members
@@ -62,6 +58,7 @@ jobs:
               - tfhe/src/c_api/**
               - '.github/workflows/gpu_integer_classic_tests_h100_2gpu_par.yml'
               - scripts/integer-tests.sh
+              - scripts/test_filtering.py
               - '.github/actions/gpu_setup/action.yml'
               - ci/slab.toml
 
