@@ -575,7 +575,7 @@ pub fn load_metadata_from_str(data: &str) -> Vec<Testcase> {
 }
 
 /// Parse a version number where only the major/minor is provided
-fn major_minor_parse(vers: &str) -> Version {
+pub(crate) fn major_minor_parse(vers: &str) -> Version {
     Version::parse(&format!("{}.0", vers)).unwrap()
 }
 
