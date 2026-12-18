@@ -71,14 +71,14 @@ newest_published_stable() {
         --write-out "%{http_code}" \
         "${REGISTRY}/${package}")" || curl_exit_code=$?
     # A failed transfer is an error whatever the status code: the body may be cut.
-    if ((curl_exit_code != 0)) || [[ "${http_code}" != 200 && "${http_code}" != 404 ]]; then
+    if [[ "${curl_exit_code}" != "0" || ("${http_code}" != "200" && "${http_code}" != "404") ]]; then
         echo "Failed to fetch the versions of ${package} from ${REGISTRY}" \
             "(HTTP ${http_code}, curl exit code ${curl_exit_code}):" >&2
         cat "${METADATA_FILE}" >&2
         echo >&2
         return 1
     fi
-    if [[ "${http_code}" == 404 ]]; then
+    if [[ "${http_code}" == "404" ]]; then
         return 0
     fi
     jq -r '.versions | keys[]' "${METADATA_FILE}" |
@@ -116,14 +116,14 @@ for package in "$@"; do
         continue
     fi
 
-    if [[ "${DRY_RUN}" == true ]]; then
+    if [[ "${DRY_RUN}" == "true" ]]; then
         echo "[dry-run] would tag ${package}@${VERSION} as latest (newest published stable: ${published:-none})"
     elif ! dist_tag_add_latest "${package}@${VERSION}"; then
         failed_packages+=("${package}")
     fi
 done
 
-if ((${#failed_packages[@]} > 0)); then
+if [[ "${#failed_packages[@]}" -gt 0 ]]; then
     echo "Failed to handle the 'latest' tag of: ${failed_packages[*]}" >&2
     exit 1
 fi
