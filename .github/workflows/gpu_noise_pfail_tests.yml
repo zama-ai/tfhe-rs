@@ -1,0 +1,335 @@
+# Run the GPU integer noise and pfail tests on demand, for one atomic pattern (or all of them),
+# one kind of test (noise, pfail or both) and one parameters set (or all of them) on a single H100.
+# Ticking the run_all_production checkbox ignores those selections and runs the production tests
+# instead: every noise test, then every pfail test, with the production parameters set.
+# Tests run one at a time, noise first, and the first failure stops the run.
+# The tests live in tfhe/src/integer/gpu/server_key/radix/tests_noise_distribution; the
+# sanity checks declared next to them are deliberately not run here.
+# Tests are selected by name with cargo nextest filters built from the inputs. Once the tests
+# are built, a selection matching no test fails the run before anything is executed.
+# Keep the pattern and params options below in sync with the test modules and with the
+# parameters of their `create_gpu_parameterized_stringified_test!` declarations.
+name: gpu_noise_pfail_tests
+
+run-name: ${{ inputs.run_all_production && 'all production tests' || format('{0} / {1} / {2}', inputs.pattern, inputs.test_kind, inputs.params) }} (${{ inputs.platform }})
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-C target-cpu=native"
+  RUST_BACKTRACE: "full"
+  RUST_MIN_STACK: "8388608"
+  CHECKOUT_TOKEN: ${{ secrets.REPO_CHECKOUT_TOKEN || secrets.GITHUB_TOKEN }}
+  # Secrets will be available only to zama-ai organization members
+  SECRETS_AVAILABLE: ${{ secrets.JOB_SECRET != '' }}
+  TESTS_DIR: tfhe/src/integer/gpu/server_key/radix/tests_noise_distribution
+  TESTS_MODULE: integer::gpu::server_key::radix::tests_noise_distribution
+  # Parameters set of the run_all_production checkbox
+  PRODUCTION_PARAMS: TEST_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128
+
+on:
+  workflow_dispatch:
+    inputs:
+      pattern:
+        description: "Atomic pattern (test module), or all of them"
+        required: true
+        type: choice
+        options:
+          - br_dp_ks_ms
+          - br_dp_packingks_ms
+          - br_rerand_dp_ks_ms
+          - cpk_ks_ms
+          - dp_ks_ms
+          - dp_ks_pbs_128_packingks
+          - all
+      test_kind:
+        description: "Tests to run"
+        required: true
+        type: choice
+        default: both
+        options:
+          - noise
+          - pfail
+          - both
+      params:
+        description: "Parameters set, must exist for the selected pattern and tests"
+        required: true
+        type: choice
+        default: all
+        options:
+          - all
+          - TEST_LEGACY_RERAND_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128
+          - TEST_META_PARAM_CPU_2_2_KS_PBS_GAUSSIAN_2M128
+          - TEST_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128
+          - TEST_META_PARAM_GPU_2_2_MULTI_BIT_GROUP_4_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128
+      platform:
+        description: "GPU platform"
+        required: true
+        type: choice
+        default: 1xH100
+        options:
+          - 1xH100
+      run_all_production:
+        description: "Run all production tests: every noise test then every pfail test with TEST_META_PARAM_CPU_2_2_KS_PBS_PKE_TO_SMALL_ZKV2_TUNIFORM_2M128 (the selections above are ignored)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# zizmor: ignore[concurrency-limits] only Zama organization members can trigger this workflow, each run gets its own instance
+
+jobs:
+  parse-inputs:
+    name: gpu_noise_pfail_tests/parse-inputs
+    runs-on: ubuntu-latest
+    outputs:
+      selection: ${{ steps.resolve.outputs.selection }}
+      noise_filter: ${{ steps.resolve.outputs.noise_filter }}
+      pfail_filter: ${{ steps.resolve.outputs.pfail_filter }}
+      backend: ${{ steps.resolve.outputs.backend }}
+      profile: ${{ steps.resolve.outputs.profile }}
+    steps:
+      - name: Build tests filters and resolve platform
+        id: resolve
+        env:
+          INPUTS_PATTERN: ${{ inputs.pattern }}
+          INPUTS_TEST_KIND: ${{ inputs.test_kind }}
+          INPUTS_PARAMS: ${{ inputs.params }}
+          INPUTS_PLATFORM: ${{ inputs.platform }}
+          INPUTS_RUN_ALL_PRODUCTION: ${{ inputs.run_all_production }}
+        run: |
+          if [[ "${INPUTS_RUN_ALL_PRODUCTION}" == "true" ]]; then
+            echo "::notice::run_all_production is set, the pattern, tests and parameters selections are ignored"
+            pattern="all"
+            test_kind="both"
+            params="${PRODUCTION_PARAMS}"
+            selection="production"
+          else
+            pattern="${INPUTS_PATTERN}"
+            test_kind="${INPUTS_TEST_KIND}"
+            params="${INPUTS_PARAMS}"
+            selection="${pattern}_${test_kind}_${params}"
+          fi
+
+          # The pattern and the parameters are inserted in a regex
+          if [[ ! "${pattern}" =~ ^[A-Za-z0-9_]+$ || ! "${params}" =~ ^[A-Za-z0-9_]+$ ]]; then
+            echo "::error::the pattern and the parameters must be identifiers"
+            exit 1
+          fi
+          if [[ "${pattern}" == "all" ]]; then
+            pattern="[^:]+"
+          fi
+          if [[ "${params}" == "all" ]]; then
+            params="[a-z0-9_]+"
+          fi
+
+          # create_gpu_parameterized_stringified_test! names a test
+          # test_gpu_<function>_<parameters lowercased>. Noise test functions are named
+          # noise_check_*_noise[_gpu] and pfail ones noise_check_*_pfail[_gpu]; the sanity
+          # checks, named sanity_check_*, match neither filter.
+          test_filter() {
+            echo "test(/^${TESTS_MODULE}::${pattern}::test_gpu_noise_check_[a-z0-9_]+_${1}(_gpu)?_${params,,}\$/)"
+          }
+          case "${test_kind}" in
+            noise | pfail)
+              echo "${test_kind}_filter=$(test_filter "${test_kind}")" >> "${GITHUB_OUTPUT}"
+              ;;
+            both)
+              echo "noise_filter=$(test_filter noise)" >> "${GITHUB_OUTPUT}"
+              echo "pfail_filter=$(test_filter pfail)" >> "${GITHUB_OUTPUT}"
+              ;;
+            *)
+              echo "::error::unknown kind of tests"
+              exit 1
+              ;;
+          esac
+
+          case "${INPUTS_PLATFORM}" in
+            1xH100)
+              backend="terraform"
+              profile="generic-1or2-h100"
+              ;;
+            *)
+              echo "::error::unknown platform"
+              exit 1
+              ;;
+          esac
+
+          {
+            echo "selection=${selection}"
+            echo "backend=${backend}"
+            echo "profile=${profile}"
+          } >> "${GITHUB_OUTPUT}"
+          cat "${GITHUB_OUTPUT}"
+
+  setup-instance:
+    name: gpu_noise_pfail_tests/setup-instance
+    needs: parse-inputs
+    uses: ./.github/workflows/slab_setup.yml
+    with:
+      backend: ${{ needs.parse-inputs.outputs.backend }}
+      profile: ${{ needs.parse-inputs.outputs.profile }}
+    permissions:
+      contents: read
+      id-token: write # Needed to join the Slab tailnet via OIDC
+    secrets:
+      SLAB_ACTION_TOKEN: ${{ secrets.SLAB_ACTION_TOKEN }}
+      SLAB_BASE_URL: ${{ secrets.SLAB_BASE_URL }}
+      JOB_SECRET: ${{ secrets.JOB_SECRET }}
+      TS_SLAB_OAUTH_CLIENT_ID: ${{ secrets.TS_SLAB_OAUTH_CLIENT_ID }}
+      TS_SLAB_OAUTH_AUDIENCE: ${{ secrets.TS_SLAB_OAUTH_AUDIENCE }}
+
+  noise-pfail-tests:
+    name: gpu_noise_pfail_tests/noise-pfail-tests
+    needs: [parse-inputs, setup-instance]
+    runs-on: ${{ needs.setup-instance.outputs.runner-name }}
+    timeout-minutes: 4320 # 72 hours, the pfail tests are long and a production run chains several of them
+    strategy:
+      fail-fast: false
+      # explicit include-based build matrix, of known valid options
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            cuda: "12.8 12.2"
+            gcc: 12
+    env:
+      NOISE_FILTER: ${{ needs.parse-inputs.outputs.noise_filter }}
+      PFAIL_FILTER: ${{ needs.parse-inputs.outputs.pfail_filter }}
+      # Every nextest call uses the same build options so the tests are built once
+      NEXTEST_BUILD_ARGS: --cargo-profile release --package tfhe --lib --features=shortint,integer,gpu
+      # The tests sample on one CUDA stream per thread; raise the hardware work queues per
+      # device from the default 8 to the maximum so those streams actually run concurrently.
+      CUDA_DEVICE_MAX_CONNECTIONS: "32"
+    steps:
+      - name: Checkout tfhe-rs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+          token: ${{ env.CHECKOUT_TOKEN }}
+
+      - name: Setup cloud GPU machine dependencies
+        uses: ./.github/actions/gpu_setup
+        with:
+          cuda-version: ${{ matrix.cuda }}
+          gcc-version: ${{ matrix.gcc }}
+          cloud-provider: ${{ needs.setup-instance.outputs.cloud-provider }}
+
+      - name: Install latest stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # zizmor: ignore[stale-action-refs] this action doesn't create releases
+        with:
+          toolchain: stable
+
+      - name: Enable nvidia multi-process service
+        run: |
+          nvidia-cuda-mps-control -d
+
+      - name: Install cargo nextest
+        run: |
+          make install_cargo_nextest
+
+      - name: Build GPU tests and check the selection
+        env:
+          RUN_ALL_PRODUCTION: ${{ inputs.run_all_production }}
+        run: |
+          set -o pipefail
+          read -ra build_args <<< "${NEXTEST_BUILD_ARGS}"
+          # One module per atomic pattern
+          pattern_count=$(find "${TESTS_DIR}" -maxdepth 1 -name '*.rs' ! -name mod.rs | wc -l)
+          for filter in "${NOISE_FILTER}" "${PFAIL_FILTER}"; do
+            if [[ -z "${filter}" ]]; then
+              continue
+            fi
+            selected=$(cargo nextest list "${build_args[@]}" -E "${filter}" --message-format json \
+              | jq -r '."rust-suites"[].testcases | to_entries[] | select(.value."filter-match".status == "matches") | .key')
+            count=$(grep -c . <<< "${selected}" || true)
+            echo "${filter} selects ${count} test(s):"
+            echo "${selected}"
+            if [[ "${count}" -eq 0 ]]; then
+              echo "::error::no test for the selected pattern, tests and parameters: ${filter}"
+              exit 1
+            fi
+            if [[ "${RUN_ALL_PRODUCTION}" == "true" && "${count}" -ne "${pattern_count}" ]]; then
+              echo "::error::expected one production test per pattern (${pattern_count}), got ${count}: ${filter}"
+              exit 1
+            fi
+          done
+
+      # Noise tests first as they are faster; a failure stops the run so pfail tests are skipped.
+      - name: Run noise tests
+        if: ${{ env.NOISE_FILTER != '' }}
+        run: |
+          read -ra build_args <<< "${NEXTEST_BUILD_ARGS}"
+          cargo nextest run "${build_args[@]}" --profile gpu-noise-pfail --no-capture -E "${NOISE_FILTER}"
+
+      - name: Run pfail tests
+        if: ${{ env.PFAIL_FILTER != '' }}
+        run: |
+          read -ra build_args <<< "${NEXTEST_BUILD_ARGS}"
+          cargo nextest run "${build_args[@]}" --profile gpu-noise-pfail --no-capture -E "${PFAIL_FILTER}"
+
+      - name: Prepare tests results for upload
+        if: ${{ !cancelled() }}
+        run: |
+          # The tests name their JSON files after the test path, which contains "::",
+          # a character actions/upload-artifact rejects.
+          mkdir -p tests_results_upload
+          shopt -s nullglob
+          for file in tfhe/tests_results/*.json; do
+            cp "${file}" "tests_results_upload/$(basename "${file}" | sed 's/::/__/g')"
+          done
+          ls -l tests_results_upload
+
+      - name: Upload tests results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tests_results_${{ needs.parse-inputs.outputs.selection }}
+          path: tests_results_upload/
+          if-no-files-found: warn
+
+  slack-notify:
+    name: gpu_noise_pfail_tests/slack-notify
+    needs: [parse-inputs, setup-instance, noise-pfail-tests]
+    runs-on: ubuntu-latest
+    if: ${{ always() && needs.noise-pfail-tests.result != 'skipped' && failure() }}
+    continue-on-error: true
+    steps:
+      - name: Checkout notification action
+        if: env.SECRETS_AVAILABLE == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+          token: ${{ env.CHECKOUT_TOKEN }}
+          sparse-checkout: .github/actions/slack_notify
+
+      - name: Send message
+        if: env.SECRETS_AVAILABLE == 'true'
+        uses: ./.github/actions/slack_notify
+        with:
+          status: ${{ needs.noise-pfail-tests.result }}
+          message: "GPU noise/pfail tests (${{ needs.parse-inputs.outputs.selection }}, ${{ inputs.platform }}) finished with status: ${{ needs.noise-pfail-tests.result }}."
+          slack-webhook: ${{ secrets.SLACK_WEBHOOK }}
+          slack-channel: ${{ secrets.SLACK_CHANNEL }}
+          slack-username: ${{ secrets.BOT_USERNAME }}
+
+  teardown-instance:
+    name: gpu_noise_pfail_tests/teardown-instance
+    if: ${{ always() && needs.setup-instance.outputs.runner-name != '' }}
+    needs: [setup-instance, noise-pfail-tests]
+    uses: ./.github/workflows/slab_teardown.yml
+    with:
+      runner-name: ${{ needs.setup-instance.outputs.runner-name }}
+      notification-context: gpu-noise-pfail-tests
+    permissions:
+      contents: read
+      id-token: write # Needed to join the Slab tailnet via OIDC
+    secrets:
+      SLAB_ACTION_TOKEN: ${{ secrets.SLAB_ACTION_TOKEN }}
+      SLAB_BASE_URL: ${{ secrets.SLAB_BASE_URL }}
+      JOB_SECRET: ${{ secrets.JOB_SECRET }}
+      SLACK_CHANNEL: ${{ secrets.SLACK_CHANNEL }}
+      BOT_USERNAME: ${{ secrets.BOT_USERNAME }}
+      SLACK_WEBHOOK: ${{ secrets.SLACK_WEBHOOK }}
+      TS_SLAB_OAUTH_CLIENT_ID: ${{ secrets.TS_SLAB_OAUTH_CLIENT_ID }}
+      TS_SLAB_OAUTH_AUDIENCE: ${{ secrets.TS_SLAB_OAUTH_AUDIENCE }}
