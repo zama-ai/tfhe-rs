@@ -1,6 +1,6 @@
 #ifndef FAST_KREYVIUM_UTILITIES_H
 #define FAST_KREYVIUM_UTILITIES_H
-#include "../integer/integer_utilities.h"
+#include "integer/integer_utilities.h"
 
 // FastKreyvium specific constants
 // The batch size is set to 64 to allow efficient parallel processing of 64

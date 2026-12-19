@@ -141,6 +141,11 @@ if(TFHE_CUDA_EXPERIMENTAL_PBS)
   add_definitions(-DTFHE_CUDA_EXPERIMENTAL_PBS)
 endif()
 
+if(TFHE_CUDA_EXPERIMENTAL_TRANSCIPHERING)
+  message(STATUS "Experimental transciphering primitives are enabled")
+  add_definitions(-DTFHE_CUDA_EXPERIMENTAL_TRANSCIPHERING)
+endif()
+
 if(VERIFICATION_TRACE)
   message(STATUS "Integer verification trace is enabled")
   add_definitions(-DVERIFICATION_TRACE)

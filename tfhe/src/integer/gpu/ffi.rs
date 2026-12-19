@@ -6939,6 +6939,7 @@ pub(crate) unsafe fn cuda_backend_expand<T: UnsignedInteger, KST: UnsignedIntege
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[allow(unused_variables)]
 pub(crate) unsafe fn cuda_backend_unchecked_aes_ctr_encrypt<T: UnsignedInteger>(
     streams: &CudaStreams,
     output: &mut CudaRadixCiphertext,
@@ -6953,6 +6954,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_aes_ctr_encrypt<T: UnsignedInteger>(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     let bsk_params = bsk.params_ffi();
     let mut output_degrees = output.info.blocks.iter().map(|b| b.degree.0).collect();
     let mut output_noise_levels = output.info.blocks.iter().map(|b| b.noise_level.0).collect();
@@ -7011,6 +7016,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_aes_ctr_encrypt<T: UnsignedInteger>(
     cleanup_cuda_integer_aes_ctr_encrypt_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
 
     update_noise_degree(output, &cuda_ffi_output);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -7019,6 +7025,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_aes_ctr_encrypt<T: UnsignedInteger>(
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[allow(unused_variables)]
 pub(crate) unsafe fn cuda_backend_unchecked_aes_ctr_256_encrypt<T: UnsignedInteger>(
     streams: &CudaStreams,
     output: &mut CudaRadixCiphertext,
@@ -7033,6 +7040,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_aes_ctr_256_encrypt<T: UnsignedInteg
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     let bsk_params = bsk.params_ffi();
     let mut output_degrees = output.info.blocks.iter().map(|b| b.degree.0).collect();
     let mut output_noise_levels = output.info.blocks.iter().map(|b| b.noise_level.0).collect();
@@ -7091,9 +7102,11 @@ pub(crate) unsafe fn cuda_backend_unchecked_aes_ctr_256_encrypt<T: UnsignedInteg
     cleanup_cuda_integer_aes_ctr_256_encrypt_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
 
     update_noise_degree(output, &cuda_ffi_output);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(unused_variables)]
 pub(crate) fn cuda_backend_get_aes_ctr_encrypt_size_on_gpu(
     streams: &CudaStreams,
     num_aes_inputs: u32,
@@ -7103,6 +7116,10 @@ pub(crate) fn cuda_backend_get_aes_ctr_encrypt_size_on_gpu(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) -> u64 {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     let bsk_params = bsk.params_ffi();
 
     let mut mem_ptr: *mut i8 = std::ptr::null_mut();
@@ -7125,6 +7142,7 @@ pub(crate) fn cuda_backend_get_aes_ctr_encrypt_size_on_gpu(
     };
 
     size
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -7133,6 +7151,7 @@ pub(crate) fn cuda_backend_get_aes_ctr_encrypt_size_on_gpu(
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[allow(unused_variables)]
 pub(crate) unsafe fn cuda_backend_aes_key_expansion<T: UnsignedInteger>(
     streams: &CudaStreams,
     expanded_keys: &mut CudaRadixCiphertext,
@@ -7143,6 +7162,10 @@ pub(crate) unsafe fn cuda_backend_aes_key_expansion<T: UnsignedInteger>(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     let bsk_params = bsk.params_ffi();
     let mut expanded_keys_degrees = expanded_keys
         .info
@@ -7189,9 +7212,11 @@ pub(crate) unsafe fn cuda_backend_aes_key_expansion<T: UnsignedInteger>(
     cleanup_cuda_integer_key_expansion_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
 
     update_noise_degree(expanded_keys, &cuda_ffi_expanded_keys);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(unused_variables)]
 pub(crate) fn cuda_backend_get_aes_key_expansion_size_on_gpu(
     streams: &CudaStreams,
     message_modulus: MessageModulus,
@@ -7199,6 +7224,10 @@ pub(crate) fn cuda_backend_get_aes_key_expansion_size_on_gpu(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) -> u64 {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     let bsk_params = bsk.params_ffi();
 
     let mut mem_ptr: *mut i8 = std::ptr::null_mut();
@@ -7219,6 +7248,7 @@ pub(crate) fn cuda_backend_get_aes_key_expansion_size_on_gpu(
     };
 
     size
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -7227,6 +7257,7 @@ pub(crate) fn cuda_backend_get_aes_key_expansion_size_on_gpu(
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[allow(unused_variables)]
 pub(crate) unsafe fn cuda_backend_aes_key_expansion_256<T: UnsignedInteger>(
     streams: &CudaStreams,
     expanded_keys: &mut CudaRadixCiphertext,
@@ -7237,6 +7268,10 @@ pub(crate) unsafe fn cuda_backend_aes_key_expansion_256<T: UnsignedInteger>(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     let bsk_params = bsk.params_ffi();
     let mut expanded_keys_degrees = expanded_keys
         .info
@@ -7283,9 +7318,11 @@ pub(crate) unsafe fn cuda_backend_aes_key_expansion_256<T: UnsignedInteger>(
     cleanup_cuda_integer_key_expansion_256_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
 
     update_noise_degree(expanded_keys, &cuda_ffi_expanded_keys);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(unused_variables)]
 pub(crate) fn cuda_backend_get_aes_key_expansion_256_size_on_gpu(
     streams: &CudaStreams,
     message_modulus: MessageModulus,
@@ -7293,6 +7330,10 @@ pub(crate) fn cuda_backend_get_aes_key_expansion_256_size_on_gpu(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) -> u64 {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     let bsk_params = bsk.params_ffi();
 
     let mut mem_ptr: *mut i8 = std::ptr::null_mut();
@@ -7313,6 +7354,7 @@ pub(crate) fn cuda_backend_get_aes_key_expansion_256_size_on_gpu(
     };
 
     size
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -10144,7 +10186,7 @@ const FAST_KREYVIUM_REQUIRED_CARRY_MODULUS: u64 = 1;
 const FAST_KREYVIUM_KEY_BITS: usize = 128;
 const FAST_KREYVIUM_REGISTER_A_BITS: usize = 93;
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
@@ -10163,6 +10205,10 @@ pub(crate) unsafe fn cuda_backend_trivium_init<T: UnsignedInteger>(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     assert_eq!(message_modulus.0, TRIVIUM_REQUIRED_MESSAGE_MODULUS);
     assert_eq!(carry_modulus.0, TRIVIUM_REQUIRED_CARRY_MODULUS);
 
@@ -10256,9 +10302,10 @@ pub(crate) unsafe fn cuda_backend_trivium_init<T: UnsignedInteger>(
     update_noise_degree(a, &ffi_a);
     update_noise_degree(b, &ffi_b);
     update_noise_degree(c, &ffi_c);
+    }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
@@ -10277,6 +10324,10 @@ pub(crate) unsafe fn cuda_backend_trivium_step<T: UnsignedInteger>(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     assert_eq!(message_modulus.0, TRIVIUM_REQUIRED_MESSAGE_MODULUS);
     assert_eq!(carry_modulus.0, TRIVIUM_REQUIRED_CARRY_MODULUS);
 
@@ -10357,9 +10408,10 @@ pub(crate) unsafe fn cuda_backend_trivium_step<T: UnsignedInteger>(
     update_noise_degree(a, &ffi_a);
     update_noise_degree(b, &ffi_b);
     update_noise_degree(c, &ffi_c);
+    }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
@@ -10382,6 +10434,10 @@ pub(crate) unsafe fn cuda_backend_kreyvium_init<T: UnsignedInteger>(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     assert_eq!(message_modulus.0, TRIVIUM_REQUIRED_MESSAGE_MODULUS);
     assert_eq!(carry_modulus.0, TRIVIUM_REQUIRED_CARRY_MODULUS);
 
@@ -10504,9 +10560,10 @@ pub(crate) unsafe fn cuda_backend_kreyvium_init<T: UnsignedInteger>(
     update_noise_degree(c, &ffi_c);
     update_noise_degree(k_reg, &ffi_k);
     update_noise_degree(iv_reg, &ffi_iv_reg);
+    }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
@@ -10529,6 +10586,10 @@ pub(crate) unsafe fn cuda_backend_kreyvium_step<T: UnsignedInteger>(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     assert_eq!(message_modulus.0, TRIVIUM_REQUIRED_MESSAGE_MODULUS);
     assert_eq!(carry_modulus.0, TRIVIUM_REQUIRED_CARRY_MODULUS);
 
@@ -10639,9 +10700,10 @@ pub(crate) unsafe fn cuda_backend_kreyvium_step<T: UnsignedInteger>(
     update_noise_degree(c, &ffi_c);
     update_noise_degree(k_reg, &ffi_k);
     update_noise_degree(iv_reg, &ffi_iv_reg);
+    }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
@@ -10664,6 +10726,10 @@ pub(crate) unsafe fn cuda_backend_fast_kreyvium_init<T: UnsignedInteger>(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     assert_eq!(message_modulus.0, FAST_KREYVIUM_REQUIRED_MESSAGE_MODULUS);
     assert_eq!(carry_modulus.0, FAST_KREYVIUM_REQUIRED_CARRY_MODULUS);
 
@@ -10786,9 +10852,10 @@ pub(crate) unsafe fn cuda_backend_fast_kreyvium_init<T: UnsignedInteger>(
     update_noise_degree(c, &ffi_c);
     update_noise_degree(k_reg, &ffi_k);
     update_noise_degree(iv_reg, &ffi_iv_reg);
+    }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
@@ -10811,6 +10878,10 @@ pub(crate) unsafe fn cuda_backend_fast_kreyvium_step<T: UnsignedInteger>(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     assert_eq!(message_modulus.0, FAST_KREYVIUM_REQUIRED_MESSAGE_MODULUS);
     assert_eq!(carry_modulus.0, FAST_KREYVIUM_REQUIRED_CARRY_MODULUS);
 
@@ -10921,6 +10992,7 @@ pub(crate) unsafe fn cuda_backend_fast_kreyvium_step<T: UnsignedInteger>(
     update_noise_degree(c, &ffi_c);
     update_noise_degree(k_reg, &ffi_k);
     update_noise_degree(iv_reg, &ffi_iv_reg);
+    }
 }
 
 /// # Safety
@@ -11182,7 +11254,7 @@ pub(crate) unsafe fn cuda_backend_oprf_bitonic_shuffle<T: UnsignedInteger>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
@@ -11204,6 +11276,10 @@ pub(crate) unsafe fn cuda_backend_prince_key_prep<T: UnsignedInteger>(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     let bsk_params = bsk.params_ffi();
 
     let mut key_bits_first_degrees = key_bits_first
@@ -11328,9 +11404,10 @@ pub(crate) unsafe fn cuda_backend_prince_key_prep<T: UnsignedInteger>(
     update_noise_degree(key_bits_second, &cuda_ffi_key_bits_second);
     update_noise_degree(kap_bw_first, &cuda_ffi_kap_bw_first);
     update_noise_degree(kap_bw_second, &cuda_ffi_kap_bw_second);
+    }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, unused_variables)]
 /// # Safety
 ///
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
@@ -11357,6 +11434,10 @@ pub(crate) unsafe fn cuda_backend_prince<T: UnsignedInteger>(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     let bsk_params = bsk.params_ffi();
 
     let mut output_degrees = output.info.blocks.iter().map(|b| b.degree.0).collect();
@@ -11491,8 +11572,10 @@ pub(crate) unsafe fn cuda_backend_prince<T: UnsignedInteger>(
     cleanup_cuda_integer_prince_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
 
     update_noise_degree(output, &cuda_ffi_output);
+    }
 }
 
+#[allow(unused_variables)]
 pub(crate) fn cuda_backend_get_prince_key_prep_size_on_gpu(
     streams: &CudaStreams,
     message_modulus: MessageModulus,
@@ -11500,6 +11583,10 @@ pub(crate) fn cuda_backend_get_prince_key_prep_size_on_gpu(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) -> u64 {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     let bsk_params = bsk.params_ffi();
 
     let mut mem_ptr: *mut i8 = std::ptr::null_mut();
@@ -11518,8 +11605,10 @@ pub(crate) fn cuda_backend_get_prince_key_prep_size_on_gpu(
         cleanup_cuda_integer_prince_key_prep_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr))
     };
     size
+    }
 }
 
+#[allow(unused_variables)]
 pub(crate) fn cuda_backend_get_prince_size_on_gpu(
     streams: &CudaStreams,
     num_prince_inputs: u32,
@@ -11529,6 +11618,10 @@ pub(crate) fn cuda_backend_get_prince_size_on_gpu(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) -> u64 {
+    #[cfg(not(feature = "gpu-experimental-transciphering"))]
+    panic!("transciphering disabled: rebuild with the gpu-experimental-transciphering feature");
+    #[cfg(feature = "gpu-experimental-transciphering")]
+    {
     let bsk_params = bsk.params_ffi();
 
     let mut mem_ptr: *mut i8 = std::ptr::null_mut();
@@ -11547,4 +11640,5 @@ pub(crate) fn cuda_backend_get_prince_size_on_gpu(
     };
     unsafe { cleanup_cuda_integer_prince_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr)) };
     size
+    }
 }

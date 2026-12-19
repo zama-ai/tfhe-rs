@@ -1,12 +1,12 @@
 #ifndef FAST_KREYVIUM_CUH
 #define FAST_KREYVIUM_CUH
 
-#include "../../include/kreyvium/fast_kreyvium_utilities.h"
-#include "../integer/integer.cuh"
-#include "../integer/radix_ciphertext.cuh"
-#include "../integer/scalar_addition.cuh"
-#include "../integer/scalar_mul.cuh"
-#include "../linearalgebra/addition.cuh"
+#include "kreyvium/fast_kreyvium_utilities.h"
+#include "integer/integer.cuh"
+#include "integer/radix_ciphertext.cuh"
+#include "integer/scalar_addition.cuh"
+#include "integer/scalar_mul.cuh"
+#include "linearalgebra/addition.cuh"
 #include "kreyvium_common.cuh"
 
 template <typename Torus>

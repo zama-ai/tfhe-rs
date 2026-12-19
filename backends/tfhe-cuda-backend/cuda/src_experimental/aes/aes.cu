@@ -1,4 +1,4 @@
-#include "../../include/aes/aes.h"
+#include "aes/aes.h"
 #include "aes.cuh"
 
 /// @brief Allocates the scratch of cuda_integer_aes_ctr_encrypt_64_async and
