@@ -786,6 +786,7 @@ name = "corpusgen"
 version = "0.1.0"
 dependencies = [
  "fuzz-utils",
+ "rand 0.8.6",
  "tfhe",
 ]
 
@@ -1575,6 +1576,14 @@ dependencies = [
 
 [[package]]
 name = "harness-cuda-compute"
+version = "0.1.0"
+dependencies = [
+ "fuzz-utils",
+ "tfhe",
+]
+
+[[package]]
+name = "harness-cuda-verify"
 version = "0.1.0"
 dependencies = [
  "fuzz-utils",
