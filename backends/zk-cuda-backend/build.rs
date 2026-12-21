@@ -40,6 +40,17 @@ fn main() {
             cmake_config.define("TFHE_CUDA_COMMON_CHECK_CUDA_DIR", &check_cuda_dir);
         }
 
+        // Fuzz-harness short-circuit for g{1,2}_msm_managed_wrapper. Auto-enabled under AFL
+        // (same trigger as tfhe-cuda-backend's TFHE_CUDA_FUZZING) and also settable manually
+        // via ZK_CUDA_FUZZ_STUBS=1 for reproducing AFL crashes without instrumentation.
+        println!("cargo::rerun-if-env-changed=AFL_CXX");
+        println!("cargo::rerun-if-env-changed=ZK_CUDA_FUZZ_STUBS");
+        let fuzz_stubs = std::env::var("AFL_CXX").is_ok()
+            || std::env::var("ZK_CUDA_FUZZ_STUBS").as_deref() == Ok("1");
+        if fuzz_stubs {
+            cmake_config.define("ZK_CUDA_FUZZ_STUBS", "ON");
+        }
+
         let dest = cmake_config.build();
 
         // cmake crate installs to dest/lib subdirectory

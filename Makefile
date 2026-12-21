@@ -776,21 +776,26 @@ fuzz_run: install_cargo_afl check_fuzz_system_config
 
 .PHONY: fuzz_postcampaign # Postprocess a finished campaign: save crashes, minimize corpus, write summary.md
 fuzz_postcampaign: install_cargo_afl
-	cd utils/fuzz && ./postcampaign.sh
+	cd utils/fuzz && RUST_MIN_STACK=8388608 ./postcampaign.sh
 
-.PHONY: fuzz_clean # Remove all artifacts produced by a campaign (keeps corpus/ and aux_data/)
+.PHONY: fuzz_clean # Remove all artifacts produced by a campaign, regular + big-corpus variants (keeps corpus/, corpus_big/, aux_data/, aux_data_big/)
 fuzz_clean:
-	rm -rf utils/fuzz/sync_dir utils/fuzz/stored_corpus utils/fuzz/stored_crashes utils/fuzz/summary.md
+	rm -rf utils/fuzz/sync_dir utils/fuzz/stored_corpus utils/fuzz/stored_crashes utils/fuzz/summary.md \
+		utils/fuzz/sync_dir_big utils/fuzz/stored_corpus_big utils/fuzz/stored_crashes_big
 
-.PHONY: fuzz_clean_all # Also wipe seed corpus and generated aux data (keys/CRS); next run must re-seed
+.PHONY: fuzz_clean_all # Also wipe seed corpus and generated aux data (keys/CRS), regular + big-corpus variants; next run must re-seed
 fuzz_clean_all: fuzz_clean
-	rm -rf utils/fuzz/corpus utils/fuzz/aux_data
+	rm -rf utils/fuzz/corpus utils/fuzz/aux_data utils/fuzz/corpus_big utils/fuzz/aux_data_big
 
-.PHONY: fuzz_gpu_postcampaign # Postprocess a finished GPU campaign: save crashes, minimize corpus, write summary.md
+.PHONY: fuzz_gpu_postcampaign # Postprocess a finished GPU campaign: save crashes, minimize corpus, write summary.md. BIG_CORPUS=1 processes the big-corpus campaign instead.
 fuzz_gpu_postcampaign: install_cargo_afl
-	cd utils/fuzz && ./postcampaign.sh --gpu
+	cd utils/fuzz && RUST_MIN_STACK=8388608 ./postcampaign.sh --gpu \
+		$(if $(BIG_CORPUS),--sync-dir $(CURDIR)/utils/fuzz/sync_dir_big \
+			--out $(CURDIR)/utils/fuzz/stored_corpus_big \
+			--crashes-out $(CURDIR)/utils/fuzz/stored_crashes_big \
+			--aux-dir $(CURDIR)/utils/fuzz/aux_data_big)
 
-.PHONY: fuzz_gpu_precampaign # Build GPU AFL harness and seed GPU corpus (corpus gen runs on CPU)
+.PHONY: fuzz_gpu_precampaign # Build GPU AFL harnesses and seed BOTH the regular + big corpora with matching aux data (corpus gen runs on CPU)
 fuzz_gpu_precampaign: install_cargo_afl
 	cd utils/fuzz && ./build.sh --gpu --corpusgen
 
@@ -798,9 +803,14 @@ fuzz_gpu_precampaign: install_cargo_afl
 fuzz_gpu_build: install_cargo_afl
 	cd utils/fuzz && ./build.sh --gpu
 
-.PHONY: fuzz_gpu_run # Run GPU AFL harness: 2 instances per GPU, auto-detected via nvidia-smi
+.PHONY: fuzz_gpu_run # Run GPU AFL harnesses (cuda_compute + cuda_verify). FUZZ_GPU_HARNESS=compute|verify restricts to one. BIG_CORPUS=1 runs against the big corpus + matching aux_data_big instead.
 fuzz_gpu_run: check_fuzz_system_config
-	cd utils/fuzz && ./run.sh --gpu $(if $(FUZZ_DURATION_SECONDS),--duration-seconds $(FUZZ_DURATION_SECONDS))
+	cd utils/fuzz && ./run.sh --gpu \
+		$(if $(FUZZ_DURATION_SECONDS),--duration-seconds $(FUZZ_DURATION_SECONDS)) \
+		$(if $(FUZZ_GPU_HARNESS),--harness $(FUZZ_GPU_HARNESS)) \
+		$(if $(BIG_CORPUS),--corpus-dir $(CURDIR)/utils/fuzz/corpus_big \
+			--sync-dir $(CURDIR)/utils/fuzz/sync_dir_big \
+			--aux-dir $(CURDIR)/utils/fuzz/aux_data_big)
 
 .PHONY: fuzz_gpu_reproduce # Reproduce GPU crashes from a CI artifact: GPU_FUZZ_ARTIFACT=<unpacked-artifact-dir>
 fuzz_gpu_reproduce:

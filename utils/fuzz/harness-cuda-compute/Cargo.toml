@@ -10,7 +10,7 @@ path = "src/main.rs"
 required-features = ["gpu"]
 
 [features]
-gpu = ["tfhe/gpu", "fuzz-utils/gpu"]
+gpu = ["tfhe/gpu-zk", "fuzz-utils/gpu"]
 
 [dependencies]
 tfhe = { path = "../../../tfhe", features = ["zk-pok", "integer"] }
