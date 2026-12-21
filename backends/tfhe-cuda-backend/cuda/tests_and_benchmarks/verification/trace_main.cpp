@@ -43,6 +43,10 @@ int main(int argc, char **argv) {
   written = cuda_verification_trace_boolean_bitop_64(out_dir, gpu_index);
   std::printf("boolean_bitop: %u traces written to %s\n", written, out_dir);
 
+  written =
+      cuda_verification_trace_scalar_bitop_64(out_dir, gpu_index, num_blocks);
+  std::printf("scalar_bitop: %u traces written to %s\n", written, out_dir);
+
   written = cuda_verification_trace_full_propagation_64(out_dir, gpu_index,
                                                         num_blocks);
   std::printf("full_propagation: %u traces written to %s\n", written, out_dir);
