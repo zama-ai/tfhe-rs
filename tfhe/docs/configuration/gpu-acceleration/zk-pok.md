@@ -44,6 +44,8 @@ GPU acceleration is manifested in different ways depending on the operation.
 
 If the `gpu-zk` feature is active, the compute-intensive parts of proof generation and verification are offloaded to the GPU, producing proofs bitwise compatible with the CPU implementation. This is supported only for the PKE v2 scheme, which is selected by default with current parameters.
 
+For verification to run on the GPU, the `ProvenCompactCiphertextList` must already live in GPU memory when `verify_and_expand` is called. Freshly built lists live on the CPU by default; deserialized lists too. Call [`ProvenCompactCiphertextList::move_to_current_device`](https://docs.rs/tfhe/latest/tfhe/struct.ProvenCompactCiphertextList.html#method.move_to_current_device) after setting the GPU server key to move the list onto the active GPU — subsequent `verify_and_expand` calls will then run verification (and expansion) on that GPU. Without this move, verification falls back to the CPU even when `gpu-zk` is enabled.
+
 When multiple GPUs are available, ZK operations automatically distribute work across them.
 
 ### Compact ciphertext expansion
@@ -99,6 +101,11 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     let result = {
         set_server_key(gpu_server_key);
 
+        // Move the proven list to the active GPU so verification runs on GPU
+        // (without this, verification would run on CPU even with `gpu-zk`).
+        let mut proven_compact_list = proven_compact_list;
+        proven_compact_list.move_to_current_device()?;
+
         // Verify the proofs and expand the ciphertexts
         let expander =
             proven_compact_list.verify_and_expand(&crs, &public_key, metadata)?;
@@ -117,7 +124,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 {% hint style="info" %}
-When built with `--features=gpu-zk`, the `build_with_proof_packed` and `verify_and_expand` calls in this same code will automatically use the GPU for proof generation, verification, and ciphertext expansion. If built with `--features=gpu`, only ciphertext expansion will be accelerated by the GPU. No code changes are required.
+When built with `--features=gpu-zk`, `build_with_proof_packed` runs proof generation on GPU automatically, and `verify_and_expand` runs verification on GPU **if the list has been moved to GPU** (via `move_to_current_device`). If built with `--features=gpu`, only ciphertext expansion is accelerated by the GPU.
 {% endhint %}
 
 ## Benchmark

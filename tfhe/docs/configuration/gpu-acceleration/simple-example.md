@@ -14,7 +14,7 @@ This example only performs an addition, but most FHE operations are supported on
 
 ## API elements discussed in this document
 
-- [`tfhe::ConfigBuilder::default()`](https://doc.rust-lang.org/nightly/core/default/trait.Default.html#tymethod.default): Instantiates the default cryptographic parameters. When the `"gpu"` feature is activated, the default parameters are GPU specific, which achieves optimal performance on GPU
+- [`tfhe::ConfigBuilder::default()`](https://doc.rust-lang.org/nightly/core/default/trait.Default.html#tymethod.default): Instantiates the default cryptographic parameters. With only the `"gpu"` feature enabled, these are the same classic PBS parameters used on CPU; a GPU-tuned multi-bit variant can be selected by additionally enabling the `"gpu-experimental-pbs"` feature.
 - [`tfhe::ServerKey::decompress_to_gpu`](https://docs.rs/tfhe/latest/tfhe/struct.CompressedServerKey.html#method.decompress_to_gpu):  decompresses a compressed ServerKey and copies it to all available GPUs
 - [`tfhe::set_server_key`](https://docs.rs/tfhe/latest/tfhe/fn.set_server_key.html): sets the current server key. When this is a GPU key, this function activates execution of integer operations on all GPUs assigned to this key.  
 
@@ -53,7 +53,7 @@ fn main() {
 }
 ```
 
-When the `"gpu"` feature is activated, calling: `let config = ConfigBuilder::default().build();` instantiates [cryptographic parameters that are different from the CPU ones](run-on-gpu.md#gpu-tfhe-rs-features). 
+With only the `"gpu"` feature enabled, calling `let config = ConfigBuilder::default().build();` instantiates [the same classic PBS parameters as the CPU backend](run-on-gpu.md#gpu-tfhe-rs-parameter-sets). 
 
 ## Breakdown of the GPU TFHE-rs program
 
@@ -65,9 +65,9 @@ the server-side must call `decompress_to_gpu` to enable GPU-execution for the en
     let gpu_key = compressed_server_key.decompress_to_gpu();
 ```
 Once the key is decompressed to GPU and set with `set_server_key`, operations on ciphertexts execute on the GPU. In the example above:
-- `compressed_server_key` is a [`CompressedServerKey`](https://docs.rs/tfhe/latest/tfhe/struct.CompressedServerKey.html), stored on CPU. The client-side should ensure this key is generated with [GPU cryptographic parameters](run-on-gpu.md#gpu-tfhe-rs-features).
+- `compressed_server_key` is a [`CompressedServerKey`](https://docs.rs/tfhe/latest/tfhe/struct.CompressedServerKey.html), stored on CPU. See [parameter configuration](run-on-gpu.md#gpu-tfhe-rs-parameter-sets) for the default and the optional GPU-tuned variant.
 - `gpu_key` is the [`CudaServerKey`](https://docs.rs/tfhe/latest/tfhe/struct.CudaServerKey.html) corresponding to `compressed_server_key` and is stored on the GPU assigned to it.
-- [`set_server_key`](https://docs.rs/tfhe/latest/tfhe/fn.set_server_key.html) sets either a CPU or GPU key. In this example, `compressed_server_key` and `gpu_key` have GPU cryptographic parameters. A GPU server key can enable automatic parallelization on multiple GPUs.
+- [`set_server_key`](https://docs.rs/tfhe/latest/tfhe/fn.set_server_key.html) sets either a CPU or GPU key. A GPU server key can enable automatic parallelization on multiple GPUs.
 
 ### Encryption
 
@@ -110,4 +110,4 @@ Finally, the client decrypts the results using:
 
 In order to improve operation throughput, you can use multiple GPUs with fine-grained GPU scheduling, as detailed on the following page:
 
-{% content-ref url="./multi_gpu.md" %} Multi-GPU usage {% endcontent-ref %}
+{% content-ref url="./multi-gpu.md" %} Multi-GPU usage {% endcontent-ref %}
