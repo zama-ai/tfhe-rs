@@ -64,6 +64,16 @@ uint32_t cuda_verification_trace_bitop_64(const char *out_dir,
 uint32_t cuda_verification_trace_boolean_bitop_64(const char *out_dir,
                                                   uint32_t gpu_index);
 
+/// @brief Records host_scalar_bitop (ciphertext op clear scalar, 2_2
+/// parameters) for op in {AND, OR, XOR} x k in [0, num_blocks] clear blocks,
+/// which pick the LUTs: out_dir/scalar_bitop_b<n>_<op>_clear<k>.trace.
+/// @param out_dir     Existing directory the traces are written to
+/// @param num_blocks  Blocks of the ciphertext
+/// @return the number of traces written
+uint32_t cuda_verification_trace_scalar_bitop_64(const char *out_dir,
+                                                 uint32_t gpu_index,
+                                                 uint32_t num_blocks);
+
 /// @brief Records host_full_propagate_inplace on num_blocks blocks with the
 /// GPU default 2_2 parameters, for (degree, noise level) of the input blocks
 /// in {(3, 1), (3, 2), (6, 2), (15, 5)}: four traces written to

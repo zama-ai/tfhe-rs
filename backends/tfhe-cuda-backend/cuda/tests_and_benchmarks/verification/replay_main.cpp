@@ -87,26 +87,52 @@ void reference_cmux(OpInfo const &, Values const &in, Values &out) {
 }
 
 // BITOP_TYPE (integer/integer.h), kept here for the same reason.
-enum { BITAND = 0, BITOR = 1, BITXOR = 2 };
+enum {
+  BITAND = 0,
+  BITOR = 1,
+  BITXOR = 2,
+  SCALAR_BITAND = 3,
+  SCALAR_BITOR = 4,
+  SCALAR_BITXOR = 5
+};
+
+/// One block of a bitwise op, a scalar variant or not. Block-wise is enough:
+/// the inputs are clean, so a block holds no carry to mix into the message
+/// bits.
+uint64_t bitop_block(uint64_t op_type, uint64_t a, uint64_t b) {
+  switch (op_type) {
+  case BITAND:
+  case SCALAR_BITAND:
+    return a & b;
+  case BITOR:
+  case SCALAR_BITOR:
+    return a | b;
+  default:
+    return a ^ b;
+  }
+}
 
 /// bitop and boolean_bitop. Op args {op_type, ...}, inputs {lhs, rhs}, outputs
-/// {lhs}. Block-wise: the inputs are clean, so a block holds no carry to mix
-/// into the message bits.
+/// {lhs}.
 void reference_bitop(OpInfo const &op, Values const &in, Values &out) {
   auto const &a = in.at(0), &b = in.at(1);
   out.resize(1);
   out[0].resize(a.size());
+  for (size_t i = 0; i < a.size(); i++)
+    out[0][i] = bitop_block(op.args.at(0), a[i], b[i]);
+}
+
+/// scalar_bitop. Op args {op_type, clear blocks...}, inputs {ct}, outputs
+/// {ct}. The clear blocks are the low digits of the scalar, its other digits
+/// are zero.
+void reference_scalar_bitop(OpInfo const &op, Values const &in, Values &out) {
+  auto const &a = in.at(0);
+  size_t num_clear_blocks = op.args.size() - 1;
+  out.resize(1);
+  out[0].resize(a.size());
   for (size_t i = 0; i < a.size(); i++) {
-    switch (op.args.at(0)) {
-    case BITAND:
-      out[0][i] = a[i] & b[i];
-      break;
-    case BITOR:
-      out[0][i] = a[i] | b[i];
-      break;
-    default:
-      out[0][i] = a[i] ^ b[i];
-    }
+    uint64_t clear = i < num_clear_blocks ? op.args[1 + i] : 0;
+    out[0][i] = bitop_block(op.args.at(0), a[i], clear);
   }
 }
 
@@ -135,6 +161,7 @@ const std::map<std::string, Reference> REPLAY_REFERENCES = {
     {"cmux", reference_cmux},
     {"bitop", reference_bitop},
     {"boolean_bitop", reference_bitop},
+    {"scalar_bitop", reference_scalar_bitop},
     {"full_propagation", reference_full_propagation},
 };
 
