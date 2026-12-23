@@ -5,6 +5,10 @@ This document explains how to use the one-time pad functionality to encrypt user
 Transciphering is the process of encrypting an input with a symmetric cipher, encrypting the symmetric key under LWE, and then running the cipher's decryption algorithm homomorphically. The result is the same input encrypted under LWE, ready for FHE computations.
 Using the [encrypted PRF](encrypted-prf.md), the key can be generated directly in FHE, then decrypted by a threshold KMS that re-encrypts it under a key held by the user. That way, only the user can see the clear key: neither the server nor the KMS parties learn it.
 
+{% hint style="info" %}
+This feature is available on GPU. See [GPU acceleration / Transciphering](../../configuration/gpu-acceleration/transciphering.md) for setup and an example.
+{% endhint %}
+
 The main advantages are that the inputs are smaller (most symmetric ciphers add no size overhead to the ciphertext), and that the end user never manipulates LWE ciphertexts. This removes the need for zero-knowledge proofs, since the user cannot submit a malformed LWE ciphertext in this setup.
 
 The one-time pad is a simple cipher where the key (or pad) is at least as long as the value being sent. At encryption time, the user XORs the input with the pad, and the server XORs it again with the encrypted pad. This is secure as long as the pad bits are random and never reused for two different inputs.
