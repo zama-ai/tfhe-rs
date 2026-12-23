@@ -171,8 +171,17 @@ def filter_gpu_integer_tests(input_args):
 
     filter_expression = ["test(/^integer::gpu::.*/)"]
 
+    # Transciphering tests (aes, aes256, prince, kreyvium, trivium) compile only
+    # under gpu-experimental-transciphering, but are parameterized over both the
+    # multi-bit and single-bit PBS param sets.
+    gpu_transciphering_paths = (
+        "/^integer::gpu::server_key::radix::tests_unsigned::"
+        "test_(aes|aes256|prince|kreyvium|trivium)::/"
+    )
     if input_args.multi_bit:
-        filter_expression.append("test(~_multi_bit)")
+        filter_expression.append(
+            f"(test(~_multi_bit) or test({gpu_transciphering_paths}))"
+        )
     else:
         filter_expression.append("not test(~_multi_bit)")
 

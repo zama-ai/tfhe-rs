@@ -1,6 +1,8 @@
 mod modulus_switch_compression;
 pub(crate) mod test_add;
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) mod test_aes;
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) mod test_aes256;
 #[cfg(feature = "gpu")]
 pub(crate) mod test_bitonic_shuffle;
@@ -13,13 +15,13 @@ pub(crate) mod test_count_zeros_ones;
 pub(crate) mod test_div_mod;
 mod test_dot_prod;
 pub(crate) mod test_ilog2;
-#[cfg(feature = "gpu")]
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) mod test_kreyvium;
 pub(crate) mod test_kv_store;
 pub(crate) mod test_mul;
 pub(crate) mod test_neg;
 pub(crate) mod test_oprf;
-#[cfg(feature = "gpu")]
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) mod test_prince;
 pub(crate) mod test_rotate;
 pub(crate) mod test_scalar_add;
@@ -35,7 +37,7 @@ pub(crate) mod test_shift;
 pub(crate) mod test_slice;
 pub(crate) mod test_sub;
 pub(crate) mod test_sum;
-#[cfg(feature = "gpu")]
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) mod test_trivium;
 pub(crate) mod test_vector_comparisons;
 pub(crate) mod test_vector_find;
