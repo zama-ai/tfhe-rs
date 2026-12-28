@@ -150,6 +150,11 @@ impl CompressedCiphertextList {
         self.packed_list.message_modulus()
     }
 
+    /// Returns the underlying list of packed shortint Ciphertexts
+    pub fn packed_list(&self) -> &ShortintCompressedCiphertextList {
+        &self.packed_list
+    }
+
     /// Kind and range of the ciphertexts of the item at `index`, or None if `index` is out of
     /// bounds
     fn block_range(&self, index: usize) -> crate::Result<Option<(DataKind, Range<usize>)>> {

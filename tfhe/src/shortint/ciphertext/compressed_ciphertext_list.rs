@@ -54,6 +54,34 @@ impl CompressedCiphertextList {
         self.meta.as_ref().map(|meta| meta.message_modulus)
     }
 
+    /// Returns the carry modulus of the Ciphertexts in the list, or None if the list is empty
+    pub fn carry_modulus(&self) -> Option<CarryModulus> {
+        self.meta.as_ref().map(|meta| meta.carry_modulus)
+    }
+
+    /// Returns the modulus of the Ciphertexts before compression, or None if the list is empty
+    pub fn ciphertext_modulus(&self) -> Option<CiphertextModulus<u64>> {
+        self.meta.as_ref().map(|meta| meta.ciphertext_modulus)
+    }
+
+    /// Returns the atomic pattern of the Ciphertexts in the list, or None if the list is empty
+    pub fn atomic_pattern(&self) -> Option<AtomicPatternKind> {
+        self.meta.as_ref().map(|meta| meta.atomic_pattern)
+    }
+
+    /// Returns how many Ciphertexts each packed GLWE holds at most, or None if the list is empty
+    pub fn lwe_per_glwe(&self) -> Option<NonZeroLweCiphertextCount> {
+        self.meta.as_ref().map(|meta| meta.lwe_per_glwe)
+    }
+
+    /// Returns the packed GLWE ciphertexts, under the compression key.
+    ///
+    /// The Ciphertext at index `i` of the list is the coefficient `i % lwe_per_glwe` of the body
+    /// of the GLWE at index `i / lwe_per_glwe`.
+    pub fn packed_glwe_ciphertexts(&self) -> &[CompressedModulusSwitchedGlweCiphertext<u64>] {
+        &self.modulus_switched_glwe_ciphertext_list
+    }
+
     /// Returns how many u64 are needed to store the packed elements
     #[cfg(all(test, feature = "gpu"))]
     pub(crate) fn flat_len(&self) -> usize {
