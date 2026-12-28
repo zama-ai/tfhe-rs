@@ -3,8 +3,8 @@
 
 #include "integer/oprf.cuh"
 #include "integer/rerand.cuh"
-#include "integer/shuffle_utilities.h"
-#include "radix_ciphertext.cuh"
+#include "ops/shuffle_utilities.h"
+#include "integer/radix_ciphertext.cuh"
 
 /**
  * @brief GPU kernel that pair-packs adjacent blocks within each row as

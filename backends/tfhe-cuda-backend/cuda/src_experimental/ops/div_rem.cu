@@ -1,4 +1,4 @@
-#include "integer/div_rem.cuh"
+#include "div_rem.cuh"
 
 uint64_t scratch_cuda_integer_div_rem_64_async(
     CudaStreamsFFI streams, bool is_signed, int8_t **mem_ptr,

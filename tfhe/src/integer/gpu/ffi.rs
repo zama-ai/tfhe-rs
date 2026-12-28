@@ -27,6 +27,7 @@ use crate::shortint::{CarryModulus, MessageModulus};
 use crate::transciphering::StreamApplicationPlan;
 use crate::MatchValues;
 use itertools::Itertools;
+#[cfg(feature = "gpu-experimental-ops")]
 use rayon::prelude::*;
 use std::any::TypeId;
 use std::cmp::min;
@@ -5307,6 +5308,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_partial_sum_ciphertexts_assign<T: Un
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg(feature = "gpu-experimental-ops")]
 pub(crate) unsafe fn cuda_backend_mul_add_fixed_point_with_rescaling<T: UnsignedInteger>(
     streams: &CudaStreams,
     result: &mut CudaRadixCiphertext,
@@ -5388,6 +5390,7 @@ pub(crate) unsafe fn cuda_backend_mul_add_fixed_point_with_rescaling<T: Unsigned
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg(feature = "gpu-experimental-ops")]
 pub(crate) unsafe fn cuda_backend_mul_low_partial_sum<T: UnsignedInteger>(
     streams: &CudaStreams,
     result: &mut CudaRadixCiphertext,
@@ -5456,7 +5459,9 @@ pub(crate) unsafe fn cuda_backend_mul_low_partial_sum<T: UnsignedInteger>(
 
 /// Iterations and seed precision the CUDA backend's truncation schedule is
 /// proved for; `scratch` rejects anything else.
+#[cfg(feature = "gpu-experimental-ops")]
 pub(crate) const GOLDSCHMIDT_ITERATIONS: u32 = 3;
+#[cfg(feature = "gpu-experimental-ops")]
 pub(crate) const GOLDSCHMIDT_LUT_PRECISION: u32 = 9;
 
 #[allow(clippy::too_many_arguments)]
@@ -5472,6 +5477,7 @@ pub(crate) const GOLDSCHMIDT_LUT_PRECISION: u32 = 9;
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg(feature = "gpu-experimental-ops")]
 pub(crate) unsafe fn cuda_backend_goldschmidt_division<T: UnsignedInteger>(
     streams: &CudaStreams,
     quotient: &mut CudaRadixCiphertext,
@@ -5757,6 +5763,7 @@ pub(crate) unsafe fn cuda_backend_apply_many_univariate_lut<
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_unchecked_div_rem_assign<T: UnsignedInteger>(
     streams: &CudaStreams,
     quotient: &mut CudaRadixCiphertext,
@@ -5771,6 +5778,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_div_rem_assign<T: UnsignedInteger>(
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
     num_blocks: u32,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_unchecked_div_rem_assign requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
     assert_eq!(
         streams.gpu_indexes[0],
@@ -5883,9 +5894,11 @@ pub(crate) unsafe fn cuda_backend_unchecked_div_rem_assign<T: UnsignedInteger>(
     cleanup_cuda_integer_div_rem_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
     update_noise_degree(quotient, &cuda_ffi_quotient);
     update_noise_degree(remainder, &cuda_ffi_remainder);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) fn cuda_backend_get_div_rem_size_on_gpu(
     streams: &CudaStreams,
     is_signed: bool,
@@ -5895,6 +5908,10 @@ pub(crate) fn cuda_backend_get_div_rem_size_on_gpu(
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
     num_blocks: u32,
 ) -> u64 {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_get_div_rem_size_on_gpu requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
 
     let mut mem_ptr: *mut i8 = std::ptr::null_mut();
@@ -5915,6 +5932,7 @@ pub(crate) fn cuda_backend_get_div_rem_size_on_gpu(
         cleanup_cuda_integer_div_rem_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
     }
     size_tracker
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -7447,6 +7465,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_bitnot_assign(
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_unchecked_match_value<
     T: UnsignedInteger,
     R: CudaIntegerRadixCiphertext,
@@ -7463,6 +7482,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_match_value<
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_unchecked_match_value requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
     assert_eq!(streams.gpu_indexes[0], keyswitch_key.gpu_index(0));
@@ -7624,6 +7647,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_match_value<
         &mut lwe_array_out_boolean.0.ciphertext,
         &ffi_out_boolean_struct,
     );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -7632,6 +7656,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_match_value<
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_kv_store_get<
     T: UnsignedInteger,
     R: CudaIntegerRadixCiphertext,
@@ -7651,6 +7676,10 @@ pub(crate) unsafe fn cuda_backend_kv_store_get<
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_kv_store_get requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
 
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
@@ -7823,6 +7852,7 @@ pub(crate) unsafe fn cuda_backend_kv_store_get<
     );
 
     update_noise_degree(lwe_array_out_selectors, &ffi_out_selectors_struct);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -7831,6 +7861,7 @@ pub(crate) unsafe fn cuda_backend_kv_store_get<
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_kv_store_update<
     T: UnsignedInteger,
     Clear: DecomposableInto<u64> + CastInto<usize>,
@@ -7849,6 +7880,10 @@ pub(crate) unsafe fn cuda_backend_kv_store_update<
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_kv_store_update requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
 
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
@@ -8010,6 +8045,7 @@ pub(crate) unsafe fn cuda_backend_kv_store_update<
 
     update_noise_degree(lwe_check_out_block, &ffi_out_struct);
     update_noise_degree(lwe_array_out_values, &ffi_out_values_struct);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -8018,6 +8054,7 @@ pub(crate) unsafe fn cuda_backend_kv_store_update<
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_kv_store_map<T: UnsignedInteger>(
     streams: &CudaStreams,
     lwe_check_out_block: &mut CudaRadixCiphertext,
@@ -8032,6 +8069,10 @@ pub(crate) unsafe fn cuda_backend_kv_store_map<T: UnsignedInteger>(
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_kv_store_map requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
 
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
@@ -8180,6 +8221,7 @@ pub(crate) unsafe fn cuda_backend_kv_store_map<T: UnsignedInteger>(
 
     update_noise_degree(lwe_check_out_block, &ffi_out_struct);
     update_noise_degree(lwe_array_out_values, &ffi_out_values_struct);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -8188,6 +8230,7 @@ pub(crate) unsafe fn cuda_backend_kv_store_map<T: UnsignedInteger>(
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_kv_store_contains_key<
     T: UnsignedInteger,
     Clear: DecomposableInto<u64> + CastInto<usize>,
@@ -8202,6 +8245,10 @@ pub(crate) unsafe fn cuda_backend_kv_store_contains_key<
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_kv_store_contains_key requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
 
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
@@ -8298,6 +8345,7 @@ pub(crate) unsafe fn cuda_backend_kv_store_contains_key<
         &mut lwe_array_out_boolean.0.ciphertext,
         &ffi_out_boolean_struct,
     );
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -8306,6 +8354,7 @@ pub(crate) unsafe fn cuda_backend_kv_store_contains_key<
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) fn cuda_backend_get_unchecked_match_value_size_on_gpu<Clear>(
     streams: &CudaStreams,
     ct: &CudaRadixCiphertext,
@@ -8318,6 +8367,10 @@ pub(crate) fn cuda_backend_get_unchecked_match_value_size_on_gpu<Clear>(
 where
     Clear: UnsignedInteger + DecomposableInto<u64> + CastInto<usize> + CastInto<u64> + Sync + Send,
 {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_get_unchecked_match_value_size_on_gpu requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
     let num_input_blocks = u32::try_from(ct.d_blocks.lwe_ciphertext_count().0).unwrap();
 
@@ -8365,6 +8418,7 @@ where
     };
 
     size_tracker
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -8373,6 +8427,7 @@ where
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) fn cuda_backend_get_unchecked_match_value_or_size_on_gpu<Clear>(
     streams: &CudaStreams,
     ct: &CudaRadixCiphertext,
@@ -8386,6 +8441,10 @@ pub(crate) fn cuda_backend_get_unchecked_match_value_or_size_on_gpu<Clear>(
 where
     Clear: UnsignedInteger + DecomposableInto<u64> + CastInto<usize> + CastInto<u64> + Sync + Send,
 {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_get_unchecked_match_value_or_size_on_gpu requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
     let num_input_blocks = u32::try_from(ct.d_blocks.lwe_ciphertext_count().0).unwrap();
     let num_bits_in_message = message_modulus.0.ilog2();
@@ -8441,6 +8500,7 @@ where
     };
 
     size_tracker
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -8518,6 +8578,7 @@ pub(crate) unsafe fn cuda_backend_cast_to_unsigned<T: UnsignedInteger>(
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_unchecked_match_value_or<
     T: UnsignedInteger,
     R: CudaIntegerRadixCiphertext,
@@ -8534,6 +8595,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_match_value_or<
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_unchecked_match_value_or requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
     assert_eq!(streams.gpu_indexes[0], keyswitch_key.gpu_index(0));
@@ -8668,6 +8733,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_match_value_or<
     cleanup_cuda_unchecked_match_value_or_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
 
     update_noise_degree(lwe_array_out.as_mut(), &ffi_out_struct);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -8812,6 +8878,7 @@ pub(crate) fn cuda_backend_get_unchecked_contains_size_on_gpu(
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_unchecked_contains_clear<
     T: UnsignedInteger,
     C: CudaIntegerRadixCiphertext,
@@ -8827,6 +8894,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_contains_clear<
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_unchecked_contains_clear requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
     assert_eq!(streams.gpu_indexes[0], keyswitch_key.gpu_index(0));
@@ -8907,6 +8978,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_contains_clear<
     cleanup_cuda_unchecked_contains_clear_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
 
     update_noise_degree(&mut output.0.ciphertext, &ffi_output);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -8915,6 +8987,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_contains_clear<
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_unchecked_is_in_clears<
     T: UnsignedInteger,
     Clear: UnsignedInteger + DecomposableInto<u64> + CastInto<usize> + Sync + Send,
@@ -8929,6 +9002,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_is_in_clears<
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_unchecked_is_in_clears requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
     assert_eq!(streams.gpu_indexes[0], keyswitch_key.gpu_index(0));
@@ -8989,6 +9066,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_is_in_clears<
     cleanup_cuda_unchecked_is_in_clears_64(streams.ffi(), std::ptr::addr_of_mut!(mem_ptr));
 
     update_noise_degree(&mut output.0.ciphertext, &ffi_output);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -8997,6 +9075,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_is_in_clears<
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_unchecked_index_in_clears<
     T: UnsignedInteger,
     Clear: UnsignedInteger + DecomposableInto<u64> + CastInto<usize> + Sync + Send,
@@ -9012,6 +9091,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_index_in_clears<
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_unchecked_index_in_clears requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
     assert_eq!(streams.gpu_indexes[0], keyswitch_key.gpu_index(0));
@@ -9092,6 +9175,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_index_in_clears<
 
     update_noise_degree(index_ct, &ffi_index);
     update_noise_degree(&mut match_ct.0.ciphertext, &ffi_match);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -9100,6 +9184,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_index_in_clears<
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_unchecked_first_index_in_clears<
     T: UnsignedInteger,
     Clear: UnsignedInteger + DecomposableInto<u64> + CastInto<usize> + Hash + Sync + Send,
@@ -9115,6 +9200,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_first_index_in_clears<
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_unchecked_first_index_in_clears requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
     assert_eq!(streams.gpu_indexes[0], keyswitch_key.gpu_index(0));
@@ -9221,6 +9310,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_first_index_in_clears<
 
     update_noise_degree(index_ct, &ffi_index);
     update_noise_degree(&mut match_ct.0.ciphertext, &ffi_match);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -9229,6 +9319,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_first_index_in_clears<
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_unchecked_first_index_of_clear<
     T: UnsignedInteger,
     C: CudaIntegerRadixCiphertext,
@@ -9245,6 +9336,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_first_index_of_clear<
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_unchecked_first_index_of_clear requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
     assert_eq!(streams.gpu_indexes[0], keyswitch_key.gpu_index(0));
@@ -9345,6 +9440,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_first_index_of_clear<
 
     update_noise_degree(index_ct, &ffi_index);
     update_noise_degree(&mut match_ct.0.ciphertext, &ffi_match);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -9353,6 +9449,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_first_index_of_clear<
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_unchecked_first_index_of<
     T: UnsignedInteger,
     C: CudaIntegerRadixCiphertext,
@@ -9368,6 +9465,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_first_index_of<
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_unchecked_first_index_of requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
     assert_eq!(streams.gpu_indexes[0], keyswitch_key.gpu_index(0));
@@ -9469,6 +9570,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_first_index_of<
 
     update_noise_degree(index_ct, &ffi_index);
     update_noise_degree(&mut match_ct.0.ciphertext, &ffi_match);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -9477,6 +9579,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_first_index_of<
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_unchecked_index_of<
     T: UnsignedInteger,
     C: CudaIntegerRadixCiphertext,
@@ -9492,6 +9595,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_index_of<
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_unchecked_index_of requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
     assert_eq!(streams.gpu_indexes[0], keyswitch_key.gpu_index(0));
@@ -9593,6 +9700,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_index_of<
 
     update_noise_degree(index_ct, &ffi_index);
     update_noise_degree(&mut match_ct.0.ciphertext, &ffi_match);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -9601,6 +9709,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_index_of<
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_unchecked_index_of_clear<
     T: UnsignedInteger,
     C: CudaIntegerRadixCiphertext,
@@ -9617,6 +9726,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_index_of_clear<
     bsk: &impl CudaBootstrapKey,
     ksk_params: CudaLweKeyswitchKeyParamsFFI,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_unchecked_index_of_clear requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let bsk_params = bsk.params_ffi();
     assert_eq!(streams.gpu_indexes[0], bsk.gpu_index(0));
     assert_eq!(streams.gpu_indexes[0], keyswitch_key.gpu_index(0));
@@ -9725,6 +9838,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_index_of_clear<
 
     update_noise_degree(index_ct, &ffi_index);
     update_noise_degree(&mut match_ct.0.ciphertext, &ffi_match);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -10947,6 +11061,7 @@ pub(crate) unsafe fn cuda_backend_fast_kreyvium_step<T: UnsignedInteger>(
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
 #[allow(clippy::too_many_arguments)]
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_unchecked_bitonic_shuffle<T: UnsignedInteger>(
     streams: &CudaStreams,
     keys: &mut [&mut CudaRadixCiphertext],
@@ -10959,6 +11074,10 @@ pub(crate) unsafe fn cuda_backend_unchecked_bitonic_shuffle<T: UnsignedInteger>(
     key_num_blocks: u32,
     data_num_blocks: u32,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_unchecked_bitonic_shuffle requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let num_values = values.len();
     assert_eq!(
         keys.len(),
@@ -11050,6 +11169,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_bitonic_shuffle<T: UnsignedInteger>(
     for (v, ffi) in values.iter_mut().zip(data_ffi.iter()) {
         update_noise_degree(v, ffi);
     }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -11062,6 +11182,7 @@ pub(crate) unsafe fn cuda_backend_unchecked_bitonic_shuffle<T: UnsignedInteger>(
 /// - The data must not be moved or dropped while being used by the CUDA kernel.
 /// - This function assumes exclusive access to the passed data; violating this may lead to
 ///   undefined behavior.
+#[cfg_attr(not(feature = "gpu-experimental-ops"), allow(unused_variables))]
 pub(crate) unsafe fn cuda_backend_oprf_bitonic_shuffle<T: UnsignedInteger>(
     streams: &CudaStreams,
     values: &mut [&mut CudaRadixCiphertext],
@@ -11078,6 +11199,10 @@ pub(crate) unsafe fn cuda_backend_oprf_bitonic_shuffle<T: UnsignedInteger>(
     zero_lwes: Option<&CudaLweCompactCiphertextList<u64>>,
     rerand_keyswitch_key: Option<&CudaLweKeyswitchKey<u64>>,
 ) {
+    #[cfg(not(feature = "gpu-experimental-ops"))]
+    panic!("cuda_backend_oprf_bitonic_shuffle requires the \'gpu-experimental-ops\' Cargo feature of tfhe-cuda-backend");
+    #[cfg(feature = "gpu-experimental-ops")]
+    {
     let num_values = values.len();
     assert!(
         num_values >= 2,
@@ -11197,6 +11322,7 @@ pub(crate) unsafe fn cuda_backend_oprf_bitonic_shuffle<T: UnsignedInteger>(
 
     for (v, ffi) in values.iter_mut().zip(data_ffi.iter()) {
         update_noise_degree(v, ffi);
+    }
     }
 }
 

@@ -19,8 +19,10 @@ use tfhe_csprng::generators::DefaultRandomGenerator;
 use tfhe_csprng::seeders::{Seed, Seeder};
 
 pub(crate) mod test_erc7984;
+#[cfg(feature = "gpu-experimental-ops")]
 pub(crate) mod test_random_op_sequence;
 pub(crate) mod test_signed_erc7984;
+#[cfg(feature = "gpu-experimental-ops")]
 pub(crate) mod test_signed_random_op_sequence;
 
 /// Fisher-Yates shuffle using the seeded random number generator

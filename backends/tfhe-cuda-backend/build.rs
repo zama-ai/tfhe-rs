@@ -69,6 +69,12 @@ fn main() {
             cmake_config.define("TFHE_CUDA_EXPERIMENTAL_TRANSCIPHERING", "OFF");
         }
 
+        if cfg!(feature = "experimental-ops") {
+            cmake_config.define("TFHE_CUDA_EXPERIMENTAL_OPS", "ON");
+        } else {
+            cmake_config.define("TFHE_CUDA_EXPERIMENTAL_OPS", "OFF");
+        }
+
         if cfg!(feature = "verification-trace") {
             cmake_config.define("VERIFICATION_TRACE", "ON");
         } else {
@@ -148,7 +154,7 @@ fn main() {
             "wrapper.h",
             "cuda/include/ciphertext.h",
             "cuda/include/integer/compression/compression.h",
-            "cuda/include/integer/kv_store/kv_store.h",
+            "cuda/src_experimental/include/ops/kv_store/kv_store.h",
             "cuda/include/integer/integer.h",
             "cuda/include/integer/rerand.h",
             "cuda/src_experimental/include/aes/aes.h",

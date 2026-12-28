@@ -458,9 +458,14 @@ clippy_gpu: install_rs_check_toolchain
 		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-transciphering,pbs-stats,zk-pok \
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
-	@printf '\n\nRunning clippy_gpu with gpu + gpu-experimental-pbs + gpu-experimental-transciphering\n\n\n'
+	@printf '\n\nRunning clippy_gpu with gpu + gpu-experimental-ops\n\n\n'
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
-		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,gpu-experimental-transciphering,pbs-stats,zk-pok \
+		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-ops,pbs-stats,zk-pok \
+		--all-targets \
+		-p tfhe -- --no-deps -D warnings
+	@printf '\n\nRunning clippy_gpu with gpu + gpu-experimental-pbs + gpu-experimental-transciphering + gpu-experimental-ops\n\n\n'
+	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy \
+		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,gpu-experimental-transciphering,gpu-experimental-ops,pbs-stats,zk-pok \
 		--all-targets \
 		-p tfhe -- --no-deps -D warnings
 
@@ -471,9 +476,24 @@ check_gpu: install_rs_check_toolchain
 		--features=shortint,integer,internal-keycache,gpu,gpu-zk,pbs-stats \
 		--all-targets \
 		-p tfhe
-	@printf '\n\nRunning check_gpu with production and experimental features (gpu + gpu-experimental-pbs + gpu-experimental-transciphering)\n\n\n'
+	@printf '\n\nRunning check_gpu with gpu + gpu-experimental-pbs\n\n\n'
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" check \
-		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,gpu-experimental-transciphering,pbs-stats \
+		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,pbs-stats \
+		--all-targets \
+		-p tfhe
+	@printf '\n\nRunning check_gpu with gpu + gpu-experimental-transciphering\n\n\n'
+	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" check \
+		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-transciphering,pbs-stats \
+		--all-targets \
+		-p tfhe
+	@printf '\n\nRunning check_gpu with gpu + gpu-experimental-ops\n\n\n'
+	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" check \
+		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-ops,pbs-stats \
+		--all-targets \
+		-p tfhe
+	@printf '\n\nRunning check_gpu with gpu + gpu-experimental-pbs + gpu-experimental-transciphering + gpu-experimental-ops\n\n\n'
+	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" check \
+		--features=shortint,integer,internal-keycache,gpu,gpu-zk,gpu-experimental-pbs,gpu-experimental-transciphering,gpu-experimental-ops,pbs-stats \
 		--all-targets \
 		-p tfhe
 
@@ -1102,9 +1122,9 @@ test_integer_gpu: install_cargo_nextest
 .PHONY: test_integer_gpu_debug # Run the tests of the integer module with Debug flags for CUDA
 test_integer_gpu_debug:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile release_lto_off \
-		--features=integer,gpu-debug -vv -p tfhe -- integer::gpu::server_key:: --test-threads=1 --nocapture
+		--features=integer,gpu-debug,gpu-experimental-ops -vv -p tfhe -- integer::gpu::server_key:: --test-threads=1 --nocapture
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --doc --profile release_lto_off \
-		--features=integer,gpu-debug -p tfhe -- integer::gpu::server_key::
+		--features=integer,gpu-debug,gpu-experimental-ops -p tfhe -- integer::gpu::server_key::
 
 GPU_CHECK_MEMORY_SCRIPT=scripts/gpu/check_memory_errors.sh
 
@@ -1210,9 +1230,9 @@ test_integer_hl_test_gpu_check_warnings:
 		echo "FAILING BECAUSE CUDA COMPILATION WARNINGS WERE DETECTED: " && \
 		echo "$${WARNINGS}" && exit 1; \
 	fi
-	@printf '\n\nRunning test_integer_hl_test_gpu_check_warnings with production and experimental features (gpu-debug + gpu-experimental-pbs + gpu-experimental-transciphering)\n\n\n'
+	@printf '\n\nRunning test_integer_hl_test_gpu_check_warnings with production and experimental features (gpu-debug + gpu-experimental-pbs + gpu-experimental-transciphering + gpu-experimental-ops)\n\n\n'
 	RUSTFLAGS="$(RUSTFLAGS)" cargo build \
-		--features=integer,internal-keycache,gpu-debug,zk-pok,gpu-experimental-pbs,gpu-experimental-transciphering -vv -p tfhe &> /tmp/gpu_compile_output
+		--features=integer,internal-keycache,gpu-debug,zk-pok,gpu-experimental-pbs,gpu-experimental-transciphering,gpu-experimental-ops -vv -p tfhe &> /tmp/gpu_compile_output
 	WARNINGS=$$(cat /tmp/gpu_compile_output | grep ": warning #" | grep "\[tfhe-cuda-backend" | grep -v "inline qualifier" || true) && \
 	if [[ "$${WARNINGS}" != "" ]]; then \
 		echo "FAILING BECAUSE CUDA COMPILATION WARNINGS WERE DETECTED: " && \
@@ -1240,14 +1260,14 @@ test_integer_experimental_long_run_gpu: install_cargo_nextest
 test_integer_short_run_gpu: install_cargo_nextest
 	TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu -p tfhe -- integer::gpu::server_key::radix::tests_long_run::test_random_op_sequence::test_gpu_random_op_sequence_param_message_2_carry_2_ks_pbs_tuniform_2m128 integer::gpu::server_key::radix::tests_long_run::test_signed_random_op_sequence::test_gpu_signed_random_op_sequence_param_message_2_carry_2_ks_pbs_tuniform_2m128 --test-threads=1 --nocapture
+		--features=integer,gpu,gpu-experimental-ops -p tfhe -- integer::gpu::server_key::radix::tests_long_run::test_random_op_sequence::test_gpu_random_op_sequence_param_message_2_carry_2_ks_pbs_tuniform_2m128 integer::gpu::server_key::radix::tests_long_run::test_signed_random_op_sequence::test_gpu_signed_random_op_sequence_param_message_2_carry_2_ks_pbs_tuniform_2m128 --test-threads=1 --nocapture
 
 .PHONY: build_debug_integer_short_run_gpu # Run the long run integer tests on the gpu backend
 build_debug_integer_short_run_gpu: install_cargo_nextest
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test -vv --no-run --profile debug_lto_off \
-		--features=integer,gpu-debug-fake-multi-gpu,gpu-experimental-pbs -p tfhe
+		--features=integer,gpu-debug-fake-multi-gpu,gpu-experimental-pbs,gpu-experimental-ops -p tfhe
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile debug_lto_off \
-		--features=integer,gpu-debug-fake-multi-gpu,gpu-experimental-pbs -p tfhe -- integer::gpu::server_key::radix::tests_long_run::test_random_op_sequence::test_gpu_short_random --list
+		--features=integer,gpu-debug-fake-multi-gpu,gpu-experimental-pbs,gpu-experimental-ops -p tfhe -- integer::gpu::server_key::radix::tests_long_run::test_random_op_sequence::test_gpu_short_random --list
 	@echo "To debug fake-multi-gpu short run tests run:"
 	@echo "TFHE_RS_LONGRUN_TESTS_SEED=<SEED_FROM_CI> TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE <executable> integer::gpu::server_key::radix::tests_long_run::test_random_op_sequence::test_gpu_short_random_op_sequence_param_gpu_multi_bit_group_4_message_2_carry_2_ks_pbs_tuniform_2m128 --nocapture"
 	@echo "Where <executable> = the one printed in the () in the 'Running unittests src/lib.rs ()' line above"
@@ -1293,7 +1313,7 @@ test_signed_integer_gpu_ci: install_cargo_nextest
 .PHONY: test_integer_goldschmidt_golden_trace_gpu # Check every Goldschmidt division iterate against the Lean-generated golden trace on gpu backend
 test_integer_goldschmidt_golden_trace_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu-goldschmidt-trace -p tfhe --lib -- \
+		--features=integer,gpu-goldschmidt-trace,gpu-experimental-ops -p tfhe --lib -- \
 		integer::gpu::server_key::radix::goldschmidt_division::tests::test_goldschmidt_division_golden_trace \
 		--exact --nocapture
 
@@ -1561,14 +1581,14 @@ PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS?=32
 test_protocol_long_run_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu -p tfhe -- \
+		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
 		high_level_api::tests::gpu_protocol_long_run --test-threads=1 --nocapture
 
 .PHONY: test_protocol_multi_bit_long_run_gpu # Run the multi-bit protocol workflow tests on the gpu backend
 test_protocol_multi_bit_long_run_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu-experimental-pbs -p tfhe -- \
+		--features=integer,gpu-experimental-pbs,gpu-experimental-ops -p tfhe -- \
 		high_level_api::tests::gpu_protocol_long_run::test_gpu_protocol_erc7984_transfer_workflow_multi_bit \
 		--test-threads=1 --nocapture
 
@@ -1577,7 +1597,7 @@ test_protocol_short_run_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu -p tfhe -- \
+		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
 		high_level_api::tests::gpu_protocol_long_run --test-threads=1 --nocapture
 
 .PHONY: test_protocol_multi_bit_short_run_gpu # Run the multi-bit protocol workflow and random operations tests on the gpu backend, fewer iterations
@@ -1585,7 +1605,7 @@ test_protocol_multi_bit_short_run_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu-experimental-pbs -p tfhe -- \
+		--features=integer,gpu-experimental-pbs,gpu-experimental-ops -p tfhe -- \
 		high_level_api::tests::gpu_protocol_long_run::test_gpu_protocol_erc7984_transfer_workflow_multi_bit \
 		high_level_api::tests::gpu_protocol_random_ops_long_run::test_gpu_protocol_random_ops_multi_bit \
 		--test-threads=1 --nocapture
@@ -1598,7 +1618,7 @@ test_protocol_stress_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	TFHE_RS_PROTOCOL_TRANSACTIONS=$(PROTOCOL_STRESS_TRANSACTIONS) \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu -p tfhe -- \
+		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
 		high_level_api::tests::gpu_protocol_long_run::test_gpu_protocol_erc7984_concurrent_transfer_workflow_classical \
 		--test-threads=1 --nocapture
 
@@ -1606,7 +1626,7 @@ test_protocol_stress_gpu:
 test_protocol_random_ops_long_run_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu -p tfhe -- \
+		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
 		high_level_api::tests::gpu_protocol_random_ops_long_run --test-threads=1 --nocapture
 
 .PHONY: test_protocol_random_ops_short_run_gpu # Run the random operations protocol test on the gpu backend, fewer iterations
@@ -1614,7 +1634,7 @@ test_protocol_random_ops_short_run_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu -p tfhe -- \
+		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
 		high_level_api::tests::gpu_protocol_random_ops_long_run --test-threads=1 --nocapture
 
 # Wall clock budget of the concurrent random operations run, 24 hours by default
@@ -1625,7 +1645,7 @@ test_protocol_random_ops_concurrent_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	TFHE_RS_PROTOCOL_DURATION_SECS=$(PROTOCOL_RANDOM_OPS_DURATION_SECS) \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu -p tfhe -- \
+		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
 		high_level_api::tests::gpu_protocol_random_ops_long_run::test_gpu_protocol_random_ops_concurrent_classical \
 		--exact --test-threads=1 --nocapture
 
@@ -1640,7 +1660,7 @@ test_protocol_random_ops_replay_gpu:
 	fi
 	TFHE_RS_PROTOCOL_REPLAY="$$(realpath "$(REPLAY)")" \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu -p tfhe -- \
+		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
 		high_level_api::tests::gpu_protocol_random_ops_long_run::test_gpu_protocol_random_ops_replay \
 		--exact --test-threads=1 --nocapture
 
@@ -1652,12 +1672,12 @@ test_list_gpu: install_cargo_nextest
 .PHONY: build_one_hl_api_test_gpu
 build_one_hl_api_test_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --no-run \
-		--features=integer,gpu-debug -vv -p tfhe -- "$${TEST}" --test-threads=1 --nocapture
+		--features=integer,gpu-debug,gpu-experimental-ops -vv -p tfhe -- "$${TEST}" --test-threads=1 --nocapture
 
 .PHONY: build_one_hl_api_test_fake_multi_gpu
 build_one_hl_api_test_fake_multi_gpu:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --no-run \
-		--features=integer,gpu-debug-fake-multi-gpu -vv -p tfhe -- "$${TEST}" --test-threads=1 --nocapture
+		--features=integer,gpu-debug-fake-multi-gpu,gpu-experimental-ops -vv -p tfhe -- "$${TEST}" --test-threads=1 --nocapture
 
 test_high_level_api_hpu: install_cargo_nextest install_hpu_sim
 ifeq ($(HPU_CONFIG), v80)
@@ -2131,7 +2151,7 @@ clippy_bench: install_rs_check_toolchain
 .PHONY: clippy_bench_gpu # Run clippy lints on tfhe-benchmark (the "gpu" feature of tfhe-benchmark always implies tfhe's "gpu-experimental-pbs")
 clippy_bench_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
-		--features=gpu,gpu-experimental-transciphering,boolean,shortint,integer,internal-keycache,pbs-stats,zk-pok \
+		--features=gpu,gpu-experimental-transciphering,gpu-experimental-ops,boolean,shortint,integer,internal-keycache,pbs-stats,zk-pok \
 		-p tfhe-benchmark -- --no-deps -D warnings
 
 .PHONY: clippy_bench_hpu # Run clippy lints on tfhe-benchmark
@@ -2164,14 +2184,14 @@ bench_integer_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) __TFHE_RS_BENCH_OP_FLAVOR=$(BENCH_OP_FLAVOR) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer \
-	--features=integer,gpu,gpu-experimental-transciphering,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,gpu-experimental-transciphering,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_signed_integer_gpu # Run benchmarks for signed integer on GPU backend
 bench_signed_integer_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) __TFHE_RS_BENCH_OP_FLAVOR=$(BENCH_OP_FLAVOR) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-signed \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_integer_hpu # Run benchmarks for integer on HPU backend
 bench_integer_hpu: install_rs_check_toolchain
@@ -2193,14 +2213,14 @@ bench_integer_compression_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-glwe_packing_compression \
-	--features=integer,internal-keycache,gpu,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,internal-keycache,gpu,gpu-experimental-ops,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_integer_compression_128b_gpu
 bench_integer_compression_128b_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench	glwe_packing_compression_128b-integer-bench \
-	--features=integer,internal-keycache,gpu,pbs-stats -p tfhe-benchmark --
+	--features=integer,internal-keycache,gpu,gpu-experimental-ops,pbs-stats -p tfhe-benchmark --
 
 .PHONY: bench_integer_rerand # Run benchmarks for integer rerand
 bench_integer_rerand: install_rs_check_toolchain
@@ -2214,7 +2234,7 @@ bench_integer_rerand_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-rerand \
-	--features=integer,internal-keycache,gpu,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,internal-keycache,gpu,gpu-experimental-ops,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_msm_zk
 bench_msm_zk: install_rs_check_toolchain
@@ -2229,7 +2249,7 @@ bench_msm_zk_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench zk-msm \
-	--features=gpu,gpu-zk,zk-pok -p tfhe-benchmark --profile release -- zk::cuda::msm
+	--features=gpu,gpu-experimental-ops,gpu-zk,zk-pok -p tfhe-benchmark --profile release -- zk::cuda::msm
 
 # GPU benchmarks need --profile release for correct measurements
 .PHONY: bench_integer_zk_expand_gpu # Run benchmarks for integer encryption with ZK proofs on GPU, without the gpu-zk feature: GPU expansion, CPU prover and CPU verifier
@@ -2237,7 +2257,7 @@ bench_integer_zk_expand_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) __TFHE_RS_BENCH_OP_FLAVOR=$(BENCH_OP_FLAVOR) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-zk-pke \
-	--features=integer,internal-keycache,gpu,pbs-stats,zk-pok -p tfhe-benchmark --profile release --
+	--features=integer,internal-keycache,gpu,gpu-experimental-ops,pbs-stats,zk-pok -p tfhe-benchmark --profile release --
 
 # GPU benchmarks need --profile release for correct measurements
 .PHONY: bench_integer_zk_prove_verify_expand_gpu # Run benchmarks for integer encryption with ZK proofs on GPU, with the gpu-zk feature: GPU prover, GPU verifier and GPU expansion
@@ -2245,42 +2265,42 @@ bench_integer_zk_prove_verify_expand_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) __TFHE_RS_BENCH_OP_FLAVOR=$(BENCH_OP_FLAVOR) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-zk-pke \
-	--features=integer,internal-keycache,gpu,gpu-zk,pbs-stats,zk-pok -p tfhe-benchmark --profile release --
+	--features=integer,internal-keycache,gpu,gpu-experimental-ops,gpu-zk,pbs-stats,zk-pok -p tfhe-benchmark --profile release --
 
 .PHONY: bench_integer_aes_gpu # Run benchmarks for AES on GPU backend
 bench_integer_aes_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-aes \
-	--features=integer,internal-keycache,gpu,gpu-experimental-transciphering -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,internal-keycache,gpu,gpu-experimental-ops,gpu-experimental-transciphering -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_integer_aes256_gpu # Run benchmarks for AES256 on GPU backend
 bench_integer_aes256_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-aes256 \
-	--features=integer,internal-keycache,gpu,gpu-experimental-transciphering -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,internal-keycache,gpu,gpu-experimental-ops,gpu-experimental-transciphering -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_integer_prince_gpu # Run benchmarks for PRINCEv2 on GPU backend
 bench_integer_prince_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-prince \
-	--features=integer,internal-keycache,gpu,gpu-experimental-transciphering -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,internal-keycache,gpu,gpu-experimental-ops,gpu-experimental-transciphering -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_integer_trivium_gpu # Run benchmarks for trivium on GPU backend
 bench_integer_trivium_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-trivium \
-	--features=integer,internal-keycache,gpu,gpu-experimental-transciphering -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,internal-keycache,gpu,gpu-experimental-ops,gpu-experimental-transciphering -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_integer_kreyvium_gpu # Run benchmarks for kreyvium on GPU backend
 bench_integer_kreyvium_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-kreyvium \
-	--features=integer,internal-keycache,gpu,gpu-experimental-transciphering -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,internal-keycache,gpu,gpu-experimental-ops,gpu-experimental-transciphering -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_integer_multi_bit # Run benchmarks for unsigned integer using multi-bit parameters
 bench_integer_multi_bit: install_rs_check_toolchain
@@ -2304,7 +2324,7 @@ bench_integer_multi_bit_gpu: install_rs_check_toolchain
 	__TFHE_RS_BENCH_OP_FLAVOR=$(BENCH_OP_FLAVOR) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_signed_integer_multi_bit_gpu # Run benchmarks for signed integer on GPU backend using multi-bit parameters
 bench_signed_integer_multi_bit_gpu: install_rs_check_toolchain
@@ -2312,7 +2332,7 @@ bench_signed_integer_multi_bit_gpu: install_rs_check_toolchain
 	__TFHE_RS_BENCH_OP_FLAVOR=$(BENCH_OP_FLAVOR) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-signed \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_integer_zk # Run benchmarks for integer encryption with ZK proofs
 bench_integer_zk: install_rs_check_toolchain
@@ -2361,7 +2381,7 @@ bench_ks_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) __TFHE_RS_PARAMS_SET=$(BENCH_PARAMS_SET) __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench core_crypto-ks \
-	--features=boolean,shortint,gpu,internal-keycache -p tfhe-benchmark --profile release_lto_off
+	--features=boolean,shortint,gpu,gpu-experimental-ops,internal-keycache -p tfhe-benchmark --profile release_lto_off
 
 .PHONY: bench_pbs # Run benchmarks for PBS
 bench_pbs: install_rs_check_toolchain
@@ -2375,7 +2395,7 @@ bench_pbs_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) __TFHE_RS_PARAMS_SET=$(BENCH_PARAMS_SET) __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench core_crypto-pbs \
-	--features=boolean,shortint,gpu,internal-keycache -p tfhe-benchmark --profile release_lto_off
+	--features=boolean,shortint,gpu,gpu-experimental-ops,internal-keycache -p tfhe-benchmark --profile release_lto_off
 
 .PHONY: bench_ks_pbs # Run benchmarks for KS-PBS
 bench_ks_pbs: install_rs_check_toolchain
@@ -2389,7 +2409,7 @@ bench_ks_pbs_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) __TFHE_RS_PARAMS_SET=$(BENCH_PARAMS_SET) __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench core_crypto-ks-pbs \
-	--features=boolean,shortint,gpu,internal-keycache -p tfhe-benchmark --profile release_lto_off
+	--features=boolean,shortint,gpu,gpu-experimental-ops,internal-keycache -p tfhe-benchmark --profile release_lto_off
 
 .PHONY: bench_pbs128 # Run benchmarks for PBS using FFT 128 bits
 bench_pbs128: install_rs_check_toolchain
@@ -2403,7 +2423,7 @@ bench_pbs128_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench core_crypto-pbs128 \
-	--features=boolean,shortint,gpu,internal-keycache -p tfhe-benchmark --profile release_lto_off
+	--features=boolean,shortint,gpu,gpu-experimental-ops,internal-keycache -p tfhe-benchmark --profile release_lto_off
 
 .PHONY: bench_hlapi_unsigned # Run benchmarks for integer operations
 bench_hlapi_unsigned: install_rs_check_toolchain
@@ -2424,14 +2444,14 @@ bench_hlapi_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi_unsigned \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_hlapi_custom_gpu # Run benchmarks for integer operations on GPU
 bench_hlapi_custom_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench $(BENCH_TARGET) \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_hlapi_unsigned_hpu # Run benchmarks for HLAPI operations on HPU
 bench_hlapi_unsigned_hpu: install_rs_check_toolchain
@@ -2454,14 +2474,14 @@ bench_hlapi_erc7984_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-erc7984 \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_hlapi_erc7984_gpu_classical # Run benchmarks for ERC7984 operations on GPU with classical parameters
 bench_hlapi_erc7984_gpu_classical: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_PARAM_TYPE=classical \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-erc7984 \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 # Runs a bench in one process per gpu, each pinned to its own GPU and cores.
 # $(1): cargo bench target, $(2): criterion filter
@@ -2476,11 +2496,11 @@ define run_multi_group_gpu_bench
 	CARGO_TARGET_DIR=target_p0 RUSTFLAGS="$(RUSTFLAGS)" \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench $(1) \
-	--features=integer,gpu,gpu-experimental-transciphering,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --no-run || exit 1; \
+	--features=integer,gpu,gpu-experimental-ops,gpu-experimental-transciphering,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --no-run || exit 1; \
 	BENCH_BIN=$$(CARGO_TARGET_DIR=target_p0 RUSTFLAGS="$(RUSTFLAGS)" \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench $(1) \
-	--features=integer,gpu,gpu-experimental-transciphering,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --no-run --message-format=json 2>/dev/null \
+	--features=integer,gpu,gpu-experimental-ops,gpu-experimental-transciphering,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --no-run --message-format=json 2>/dev/null \
 	| grep -o '"executable":"[^"]*$(subst -,_,$(1))[^"]*"' | cut -d'"' -f4); \
 	[ -x "$$BENCH_BIN" ] || { echo "Error: bench executable not found"; exit 1; }; \
 	BENCH_FILTER="$(2)"; \
@@ -2525,14 +2545,14 @@ bench_hlapi_dex_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-dex \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_hlapi_dex_gpu_classical # Run benchmarks for DEX operations on GPU with classical parameters
 bench_hlapi_dex_gpu_classical: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-dex \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_hlapi_erc7984_hpu # Run benchmarks for ECR20 operations on HPU
 bench_hlapi_erc7984_hpu: install_rs_check_toolchain
@@ -2568,7 +2588,7 @@ bench_hlapi_noise_squash_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-noise-squash \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 PROTOCOL_BENCH_TRANSACTIONS?=800
 PROTOCOL_BENCH_STREAMS?=16
@@ -2580,7 +2600,7 @@ bench_hlapi_protocol_gpu: install_rs_check_toolchain
 	TFHE_RS_BENCH_PROTOCOL_STREAMS=$(PROTOCOL_BENCH_STREAMS) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-protocol \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_hlapi_protocol_multi_group_gpu # Runs the protocol bench in one process per gpu and aggregates results
 bench_hlapi_protocol_multi_group_gpu: export TFHE_RS_BENCH_PROTOCOL_TRANSACTIONS=$(PROTOCOL_BENCH_TRANSACTIONS)
@@ -2615,7 +2635,7 @@ bench_hlapi_kvstore_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=$(BIT_SIZES_SET) __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-kvstore \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_summary # Run summary benchmarks
 bench_summary: install_rs_check_toolchain
@@ -2674,19 +2694,19 @@ bench_summary_gpu: install_rs_check_toolchain
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) __TFHE_RS_BENCH_OP_FLAVOR=FAST_DEFAULT __TFHE_RS_BENCH_BIT_SIZES_SET=FAST __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer \
-	--features=integer,gpu,gpu-experimental-transciphering,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off -- '::add|::mul|::gt|::div_rem'
+	--features=integer,gpu,gpu-experimental-ops,gpu-experimental-transciphering,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off -- '::add|::mul|::gt|::div_rem'
 
 	# Noise squash
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=FAST \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-noise-squash \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off -- '::noise_squash::'
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off -- '::noise_squash::'
 
 	# Noise squash and compression
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=FAST \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-noise-squash \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off -- '::decomp_noise_squash_comp::'
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off -- '::decomp_noise_squash_comp::'
 
 	# The ERC7984 benchmarks below only run in latency mode. This is because
 	# summary benchmarks must use the multi-process-multi-group throughput target
@@ -2697,51 +2717,51 @@ ifneq ($(filter latency both,$(BENCH_TYPE)),)
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=latency __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-erc7984 \
-	--features=integer,gpu,internal-keycache -p tfhe-benchmark --profile release_lto_off -- '::transfer::overflow'
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache -p tfhe-benchmark --profile release_lto_off -- '::transfer::overflow'
 
 	# ERC7984 (all transfer flavors)
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=latency __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-erc7984 \
-	--features=integer,gpu,internal-keycache -p tfhe-benchmark --profile release_lto_off -- '::transfer::'
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache -p tfhe-benchmark --profile release_lto_off -- '::transfer::'
 endif
 
 	# DEX
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-dex \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off -- '::no_cmux::'
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off -- '::no_cmux::'
 
 	# ZK
 	# Proof and verify are done on GPUs (gpu-zk enables the GPU prover and verifier)
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_OP_FLAVOR=fast_default __TFHE_RS_BENCH_BIT_SIZES_SET=fast \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-zk-pke \
-	--features=integer,internal-keycache,gpu,gpu-zk,pbs-stats,zk-pok -p tfhe-benchmark --
+	--features=integer,internal-keycache,gpu,gpu-experimental-ops,gpu-zk,pbs-stats,zk-pok -p tfhe-benchmark --
 
 	# Compression
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=FAST \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench integer-glwe_packing_compression \
-	--features=integer,internal-keycache,gpu,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,internal-keycache,gpu,gpu-experimental-ops,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 	# Bitonic shuffle (64b/16b, 64b/32b, 160b/16b value/key @ 16 elements)
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-bitonic-shuffle \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off -- 'tfhe::hlapi::bitonic_shuffle::cuda::'
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off -- 'tfhe::hlapi::bitonic_shuffle::cuda::'
 
 	# Key-Value store (summary: N=64, u64 key, u64 value)
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=FAST \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-kvstore \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off -- 'kv_store::(get|update|map)::'
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off -- 'kv_store::(get|update|map)::'
 
 	# Vector find (contains + match_value, FheUint64 + FheUint8, @ 50 and 1000 elements)
 	RUSTFLAGS="$(RUSTFLAGS)" __TFHE_RS_PARAM_TYPE=$(BENCH_PARAM_TYPE) __TFHE_RS_BENCH_TYPE=$(BENCH_TYPE) __TFHE_RS_BENCH_BIT_SIZES_SET=FAST \
 	cargo $(CARGO_RS_CHECK_TOOLCHAIN) bench \
 	--bench hlapi-vector-find \
-	--features=integer,gpu,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
+	--features=integer,gpu,gpu-experimental-ops,internal-keycache,pbs-stats -p tfhe-benchmark --profile release_lto_off --
 
 .PHONY: bench_custom # Run benchmarks with a user-defined command
 bench_custom: install_rs_check_toolchain

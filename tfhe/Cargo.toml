@@ -130,6 +130,7 @@ gpu-experimental-transciphering = [
     "gpu",
     "tfhe-cuda-backend/experimental-transciphering",
 ]
+gpu-experimental-ops = ["gpu", "tfhe-cuda-backend/experimental-ops"]
 gpu-verification-trace = ["gpu", "tfhe-cuda-backend/verification-trace"]
 zk-pok = ["dep:tfhe-zk-pok"]
 # Start Fpga Hpu features

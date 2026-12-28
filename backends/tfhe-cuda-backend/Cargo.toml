@@ -34,6 +34,7 @@ experimental-pbs = []
 # Off by default. The gate removes the CUDA sources; the Rust FFI wrappers in
 # tfhe compile but abort at runtime when called without the feature.
 experimental-transciphering = []
+experimental-ops = []
 # Test-only: integer leaf host functions record the kernels they launch, so
 # integer ops can be replayed on plaintexts (see cuda/include/verification).
 verification-trace = []

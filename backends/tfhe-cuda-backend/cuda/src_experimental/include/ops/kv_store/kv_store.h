@@ -1,8 +1,8 @@
 #ifndef CUDA_INTEGER_KV_STORE_H
 #define CUDA_INTEGER_KV_STORE_H
 
-#include "../../pbs/pbs_enums.h"
-#include "../integer.h"
+#include "pbs/pbs_enums.h"
+#include "integer/integer.h"
 
 extern "C" {
 

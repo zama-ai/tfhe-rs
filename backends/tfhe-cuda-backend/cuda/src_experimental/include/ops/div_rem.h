@@ -1,9 +1,9 @@
 #pragma once
-#include "abs.h"
-#include "bitwise_ops.h"
-#include "comparison.h"
-#include "integer_utilities.h"
-#include "scalar_shifts.h"
+#include "integer/abs.h"
+#include "integer/bitwise_ops.h"
+#include "integer/comparison.h"
+#include "integer/integer_utilities.h"
+#include "integer/scalar_shifts.h"
 
 // used only when 4 gpus are available
 template <typename Torus> struct unsigned_int_div_rem_2_2_memory {
