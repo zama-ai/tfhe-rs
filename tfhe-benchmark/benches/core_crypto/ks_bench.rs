@@ -158,6 +158,130 @@ fn keyswitch<Scalar: UnsignedTorus + CastInto<usize> + Serialize>(
     }
 }
 
+/// Keyswitch of lists of ciphertexts, the key being read once for groups of ciphertexts: the
+/// latency of a list of [`KEYSWITCH_LIST_LATENCY_CIPHERTEXT_COUNT`] ciphertexts on one thread
+/// ([`keyswitch_lwe_ciphertext_list`]), and the throughput of [`par_keyswitch_lwe_ciphertext_list`]
+/// on a list of ciphertexts, to compare with the one of [`keyswitch`].
+fn keyswitch_list<Scalar: UnsignedTorus + CastInto<usize> + Serialize>(
+    criterion: &mut Criterion,
+    parameters: &[(String, BenchPbsParams<Scalar>)],
+) {
+    let cc_bench = CoreCryptoBench::KeyswitchList;
+    let bench_type = get_bench_type();
+    let mut bench_group = criterion.benchmark_group(cc_bench.to_string());
+
+    // Create the PRNG
+    let mut seeder = new_seeder();
+    let seeder = seeder.as_mut();
+    let mut encryption_generator =
+        EncryptionRandomGenerator::<DefaultRandomGenerator>::new(seeder.seed(), seeder);
+    let mut secret_generator = SecretRandomGenerator::<DefaultRandomGenerator>::new(seeder.seed());
+
+    for (name, params) in parameters.iter() {
+        let lwe_sk = allocate_and_generate_new_binary_lwe_secret_key(
+            params.lwe_dimension,
+            &mut secret_generator,
+        );
+
+        let glwe_sk = allocate_and_generate_new_binary_glwe_secret_key(
+            params.glwe_dimension,
+            params.polynomial_size,
+            &mut secret_generator,
+        );
+        let big_lwe_sk = glwe_sk.into_lwe_secret_key();
+        let ksk_big_to_small = allocate_and_generate_new_lwe_keyswitch_key(
+            &big_lwe_sk,
+            &lwe_sk,
+            params.ks_base_log,
+            params.ks_level,
+            params.lwe_noise_distribution,
+            params.ciphertext_modulus,
+            &mut encryption_generator,
+        );
+
+        let benchmark_spec = BenchmarkSpec::new_core_crypto(cc_bench, name, bench_type);
+        let bench_id = benchmark_spec.to_string();
+
+        let mut setup = |ciphertext_count: usize| {
+            let mut input_list = LweCiphertextList::new(
+                Scalar::ZERO,
+                big_lwe_sk.lwe_dimension().to_lwe_size(),
+                LweCiphertextCount(ciphertext_count),
+                params.ciphertext_modulus,
+            );
+
+            encrypt_lwe_ciphertext_list(
+                &big_lwe_sk,
+                &mut input_list,
+                &PlaintextList::from_container(vec![Scalar::ONE; ciphertext_count]),
+                params.lwe_noise_distribution,
+                &mut encryption_generator,
+            );
+
+            let output_list = LweCiphertextList::new(
+                Scalar::ZERO,
+                lwe_sk.lwe_dimension().to_lwe_size(),
+                LweCiphertextCount(ciphertext_count),
+                params.ciphertext_modulus,
+            );
+
+            (input_list, output_list)
+        };
+
+        match bench_type {
+            BenchmarkType::Latency => {
+                let (input_list, mut output_list) = setup(KEYSWITCH_LIST_LATENCY_CIPHERTEXT_COUNT);
+
+                bench_group.bench_function(&bench_id, |b| {
+                    b.iter(|| {
+                        keyswitch_lwe_ciphertext_list(
+                            &ksk_big_to_small,
+                            &input_list,
+                            &mut output_list,
+                        );
+                        black_box(&mut output_list);
+                    })
+                });
+            }
+            BenchmarkType::Throughput => {
+                type Res<Scalar> = (
+                    LweCiphertextListOwned<Scalar>, // input_list
+                    LweCiphertextListOwned<Scalar>, // output_list
+                );
+                let run = |inputs: &mut Res<Scalar>| {
+                    par_keyswitch_lwe_ciphertext_list(&ksk_big_to_small, &inputs.0, &mut inputs.1);
+                };
+                let elements = {
+                    use benchmark::find_optimal_batch::find_optimal_batch;
+                    find_optimal_batch(|inputs, _batch_size| run(inputs), &mut setup) as u64
+                };
+                bench_group.throughput(Throughput::Elements(elements));
+                bench_group.bench_function(&bench_id, |b| {
+                    b.iter_batched(
+                        || setup(elements as usize),
+                        |mut inputs| run(&mut inputs),
+                        criterion::BatchSize::SmallInput,
+                    )
+                });
+            }
+        };
+
+        let bit_size = (params.message_modulus.unwrap_or(2) as u32).ilog2();
+
+        // The latency is the one of the whole list: not to be mixed with the one of "ks"
+        write_to_json(
+            &benchmark_spec,
+            "ks_list",
+            &OperatorType::Atomic,
+            bit_size as u64,
+            vec![bit_size],
+        );
+    }
+}
+
+/// Number of ciphertexts keyswitched at once in the latency benchmark of [`keyswitch_list`]
+const KEYSWITCH_LIST_LATENCY_CIPHERTEXT_COUNT: usize = 64;
+
 fn packing_keyswitch<Scalar, F>(
     criterion: &mut Criterion,
     cc_bench: CoreCryptoBench,
@@ -958,6 +1082,14 @@ pub fn ks_group() {
     keyswitch(&mut criterion, &benchmark_32bits_parameters());
 }
 
+pub fn ks_list_group() {
+    let mut criterion: Criterion<_> = (Criterion::default()
+        .sample_size(15)
+        .measurement_time(std::time::Duration::from_secs(60)))
+    .configure_from_args();
+    keyswitch_list(&mut criterion, &core_benchmark_parameters());
+}
+
 pub fn multi_bit_ks_group() {
     let multi_bit_parameters = core_multi_bit_benchmark_parameters()
         .into_iter()
@@ -1005,6 +1137,7 @@ fn go_through_cpu_bench_groups() {
     match get_param_type() {
         ParamType::Classical => {
             ks_group();
+            ks_list_group();
             packing_ks_group()
         }
         ParamType::ClassicalDocumentation => ks_group(),
