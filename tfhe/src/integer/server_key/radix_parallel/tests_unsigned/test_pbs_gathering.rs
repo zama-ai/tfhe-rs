@@ -4,6 +4,7 @@ use crate::shortint::atomic_pattern::pbs_gathering::test_support::{
     always_gather, atomic_pattern_address, take_batches_of, with_pbs_gathering_config,
 };
 use crate::shortint::parameters::test_params::{
+    TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128,
     TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128,
     TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
 };
@@ -18,9 +19,10 @@ fn test_integer_operations_with_gathered_pbs() {
     const NUM_BLOCKS: usize = 16;
     const OPERATION_COUNT: usize = 6;
 
-    let params: [AtomicPatternParameters; 2] = [
+    let params: [AtomicPatternParameters; 3] = [
         TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128.into(),
         TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128.into(),
+        TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128.into(),
     ];
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(16)
@@ -31,7 +33,6 @@ fn test_integer_operations_with_gathered_pbs() {
     for param in params {
         let (cks, sks) = KEY_CACHE.get_from_params(param);
         let cks = RadixClientKey::from((cks, NUM_BLOCKS));
-        let key = atomic_pattern_address(&sks.key.atomic_pattern);
 
         let clears: Vec<(u32, u32)> = (0..OPERATION_COUNT).map(|_| rng.gen()).collect();
         let operands: Vec<(RadixCiphertext, RadixCiphertext)> = clears
@@ -69,6 +70,7 @@ fn test_integer_operations_with_gathered_pbs() {
             assert_eq!(cks.decrypt_bool(gt), lhs > rhs);
         }
 
+        let key = atomic_pattern_address(&sks.key.atomic_pattern);
         for max_batch_size in [8, 32] {
             let (results, batches) =
                 with_pbs_gathering_config(Some(always_gather(max_batch_size)), || {

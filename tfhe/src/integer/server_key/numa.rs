@@ -42,18 +42,28 @@ impl ServerKey {
 mod tests {
     use crate::integer::keycache::KEY_CACHE;
     use crate::integer::RadixCiphertext;
+    use crate::shortint::atomic_pattern::pbs_gathering::test_support::{
+        always_gather, take_batches_of, with_pbs_gathering_config,
+    };
+    use crate::shortint::atomic_pattern::pbs_gathering::PbsGatheringConfig;
+    use crate::shortint::numa::server_key::replicated_copy_addresses;
     use crate::shortint::numa::NumaTopology;
     use crate::shortint::parameters::test_params::TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+    use crate::shortint::parameters::AtomicPatternParameters;
+    #[cfg(feature = "experimental")]
+    use crate::shortint::parameters::PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_SECURITY_160_2M128;
 
-    /// The integer operations of the replicated key, on a pinned pool of several (fake) nodes,
-    /// give the outputs of the plain key, bit for bit.
-    #[test]
-    fn test_integer_operations_on_replicated_key() {
+    /// The integer operations of the replicated key, on a pinned pool of several (fake) nodes
+    /// and with PBS gathering configured by `gathering`, give the outputs of the plain key, bit
+    /// for bit.
+    fn operations_on_replicated_key(
+        params: impl Into<AtomicPatternParameters>,
+        gathering: Option<PbsGatheringConfig>,
+    ) {
         let Some(topology) = NumaTopology::split_first_node(2) else {
             return;
         };
-        let (cks, sks) =
-            KEY_CACHE.get_from_params(TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128);
+        let (cks, sks) = KEY_CACHE.get_from_params(params);
         let replicated = sks.replicate_on_numa_nodes(&topology).unwrap();
         let pool = topology.pinned_thread_pool_builder().build().unwrap();
 
@@ -73,8 +83,15 @@ mod tests {
                     .into_radix::<RadixCiphertext>(1, sks),
             )
         };
-        let expected = operations(&sks);
-        let outputs = pool.install(|| operations(&replicated));
+        let copy_addresses = replicated_copy_addresses(&replicated.key.atomic_pattern);
+
+        let expected = with_pbs_gathering_config(None, || operations(&sks));
+        let (outputs, batches) = with_pbs_gathering_config(gathering, || {
+            (
+                pool.install(|| operations(&replicated)),
+                take_batches_of(&copy_addresses),
+            )
+        });
 
         let decrypt = |ct: &RadixCiphertext| -> u64 { cks.decrypt_radix(ct) };
         assert_eq!(decrypt(&outputs.0), (clear1 + clear2) % (1 << 16));
@@ -83,5 +100,34 @@ mod tests {
         assert_eq!(decrypt(&outputs.3), clear1 >> 3);
         assert_eq!(decrypt(&outputs.4), u64::from(clear1 > clear2));
         assert_eq!(outputs, expected);
+        if gathering.is_some() {
+            assert!(
+                batches.iter().any(|batch| batch.size > 1),
+                "no batch of several PBS"
+            );
+        }
+    }
+
+    #[test]
+    fn test_integer_operations_on_replicated_key() {
+        operations_on_replicated_key(TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128, None);
+    }
+
+    #[test]
+    fn test_integer_operations_on_replicated_key_with_gathered_pbs() {
+        operations_on_replicated_key(
+            TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+            Some(always_gather(8)),
+        );
+    }
+
+    /// The experimental KS32 set with a one-hot keyswitch key at 160 bits
+    #[cfg(feature = "experimental")]
+    #[test]
+    fn test_integer_operations_on_replicated_key_with_gathered_pbs_ks32_one_hot_160() {
+        operations_on_replicated_key(
+            PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_SECURITY_160_2M128,
+            Some(always_gather(8)),
+        );
     }
 }

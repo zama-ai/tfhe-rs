@@ -687,7 +687,7 @@ clippy_all_targets: install_rs_check_toolchain
 		--features=shortint,integer,internal-keycache,zk-pok,strings,pbs-stats,experimental,experimental-graph \
 		-p tfhe -- --no-deps -D warnings
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
-		--features=shortint,integer,internal-keycache,numa \
+		--features=shortint,integer,internal-keycache,numa,experimental \
 		-p tfhe -- --no-deps -D warnings
 
 .PHONY: clippy_tfhe_csprng # Run clippy lints on tfhe-csprng
@@ -1421,7 +1421,7 @@ test_shortint:
 .PHONY: test_numa # Run the tests of the NUMA placement of the server keys and threads (Linux only)
 test_numa:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=shortint,integer,internal-keycache,numa -p tfhe -- numa::
+		--features=shortint,integer,internal-keycache,numa,experimental -p tfhe -- numa::
 
 .PHONY: test_transciphering # Run all the tests for the transciphering module
 test_transciphering:

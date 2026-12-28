@@ -22,7 +22,7 @@
 //! This module is only available on Linux, which gives the topology in sysfs and the system
 //! calls to bind threads and memory to nodes.
 
-mod server_key;
+pub(crate) mod server_key;
 mod sys;
 mod topology;
 

@@ -66,6 +66,9 @@
 //!   [`ServerKey::apply_lookup_table`](crate::shortint::ServerKey::apply_lookup_table) and
 //!   [`ServerKey::apply_many_lookup_table`](crate::shortint::ServerKey::apply_many_lookup_table).
 //!   Calls from outside a rayon pool evaluate their PBS at once.
+//! - A server key replicated on NUMA nodes gathers through the atomic pattern of the copy of the
+//!   node its thread runs on: a thread gathers its PBS for that copy, and evaluates their batches
+//!   with it.
 //! - Throughput, not latency: an operation also waits for the tasks its thread ran above it, which
 //!   may belong to other operations.
 //! - The configuration and the load measures are global to the process. With several rayon pools at
@@ -736,6 +739,8 @@ pub(crate) mod test_support {
     pub(crate) struct EvaluatedBatch {
         /// The address of the key of the batch, that of its atomic pattern
         pub(crate) key: usize,
+        /// The index in its rayon pool of the thread that evaluated the batch
+        pub(crate) thread_index: Option<usize>,
         /// The number of PBS in the batch
         pub(crate) size: usize,
         /// The gathering calls on the stack of the thread that evaluated the batch
@@ -752,6 +757,7 @@ pub(crate) mod test_support {
     pub(super) fn record_batch(key: &dyn GatherableBlindRotation, size: usize) {
         let batch = EvaluatedBatch {
             key: key_address(key),
+            thread_index: rayon::current_thread_index(),
             size,
             call_depth: call_depth(),
         };
@@ -837,6 +843,7 @@ mod tests {
     use crate::shortint::ciphertext::{Degree, NoiseLevel};
     use crate::shortint::keycache::KEY_CACHE;
     use crate::shortint::parameters::test_params::{
+        TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128,
         TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128,
         TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
         TEST_PARAM_MESSAGE_2_CARRY_2_PBS_KS_GAUSSIAN_2M128,
@@ -951,9 +958,10 @@ mod tests {
 
     #[test]
     fn test_gathered_pbs_match_unbatched_ci_run_filter() {
-        let params: [AtomicPatternParameters; 3] = [
+        let params: [AtomicPatternParameters; 4] = [
             TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128.into(),
             TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128.into(),
+            TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128.into(),
             TEST_PARAM_MESSAGE_2_CARRY_2_PBS_KS_GAUSSIAN_2M128.into(),
         ];
         // More threads than cores, and few threads for many blocks
@@ -979,6 +987,12 @@ mod tests {
                     "{param:?}: no batch of several PBS"
                 );
                 assert!(largest_batch <= Some(max_batch_size));
+                // Each batch of the key is evaluated by a thread of the pool
+                for batch in &batches {
+                    assert!(batch
+                        .thread_index
+                        .is_some_and(|index| index < pool.current_num_threads()));
+                }
                 assert!(pool_lists_are_empty(pool));
             }
         }
@@ -1026,50 +1040,73 @@ mod tests {
 
     #[test]
     fn test_gathered_pbs_panic_ci_run_filter() {
-        let keys = Keys::new(TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128);
-        let cts = keys.encrypt_blocks();
-        let key = atomic_pattern_address(&keys.sks.atomic_pattern);
+        let params: [AtomicPatternParameters; 3] = [
+            TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128.into(),
+            TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128.into(),
+            TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128.into(),
+        ];
         let pool = pool(4);
-        let apply_lut = |cts: &[Ciphertext]| {
-            pool.install(|| {
-                cts.par_iter()
-                    .map(|ct| {
-                        catch_unwind(AssertUnwindSafe(|| {
-                            keys.sks.apply_lookup_table(ct, &keys.add_one)
-                        }))
-                        .ok()
-                    })
-                    .collect::<Vec<_>>()
-            })
-        };
-        let expected = with_pbs_gathering_config(None, || apply_lut(&cts));
 
-        // A block that the keyswitch rejects, among the others
-        let bad_index = BLOCK_COUNT / 2;
-        let mut with_bad_block = cts.clone();
-        let template = &cts[0];
-        with_bad_block[bad_index] = Ciphertext::new(
-            LweCiphertext::new(0, LweSize(17), template.ct.ciphertext_modulus()),
-            Degree::new(1),
-            NoiseLevel::NOMINAL,
-            template.message_modulus,
-            template.carry_modulus,
-            template.atomic_pattern,
-        );
+        for param in params {
+            let keys = Keys::new(param);
+            let key = atomic_pattern_address(&keys.sks.atomic_pattern);
+            let cts = keys.encrypt_blocks();
+            let apply_lut = |cts: &[Ciphertext]| {
+                pool.install(|| {
+                    cts.par_iter()
+                        .map(|ct| {
+                            catch_unwind(AssertUnwindSafe(|| {
+                                keys.sks.apply_lookup_table(ct, &keys.add_one)
+                            }))
+                            .ok()
+                        })
+                        .collect::<Vec<_>>()
+                })
+            };
+            let expected = with_pbs_gathering_config(None, || apply_lut(&cts));
 
-        with_pbs_gathering_config(Some(always_gather(8)), || {
-            // Only the call of the bad block panics, as without gathering
-            let results = apply_lut(&with_bad_block);
-            for (index, (result, expected)) in results.iter().zip(&expected).enumerate() {
-                if index == bad_index {
-                    assert!(result.is_none());
-                } else {
-                    assert!(result == expected, "block {index}");
+            // Two blocks that the keyswitch rejects, among the others: a wrong size, and a
+            // modulus that is not a power of two
+            let template = &cts[0];
+            let bad_block = |lwe_size, ciphertext_modulus| {
+                Ciphertext::new(
+                    LweCiphertext::new(0, lwe_size, ciphertext_modulus),
+                    Degree::new(1),
+                    NoiseLevel::NOMINAL,
+                    template.message_modulus,
+                    template.carry_modulus,
+                    template.atomic_pattern,
+                )
+            };
+            let bad_indices = [BLOCK_COUNT / 4, BLOCK_COUNT / 2];
+            let mut with_bad_blocks = cts.clone();
+            with_bad_blocks[bad_indices[0]] =
+                bad_block(LweSize(17), template.ct.ciphertext_modulus());
+            with_bad_blocks[bad_indices[1]] = bad_block(
+                template.ct.lwe_size(),
+                CiphertextModulus::try_new((1 << 64) - (1 << 32) + 1).unwrap(),
+            );
+
+            for config in [None, Some(always_gather(8))] {
+                let (results, batches) = with_pbs_gathering_config(config, || {
+                    (apply_lut(&with_bad_blocks), take_batches_of(&[key]))
+                });
+                // Only the calls of the bad blocks panic, as without gathering
+                for (index, (result, expected)) in results.iter().zip(&expected).enumerate() {
+                    if bad_indices.contains(&index) {
+                        assert!(result.is_none(), "{param:?}, block {index}");
+                    } else {
+                        assert!(result == expected, "{param:?}, block {index}");
+                    }
                 }
+                assert_eq!(
+                    batches.iter().any(|batch| batch.size > 1),
+                    config.is_some(),
+                    "{param:?}"
+                );
+                assert!(pool_lists_are_empty(&pool));
             }
-            assert!(take_batches_of(&[key]).iter().any(|batch| batch.size > 1));
-            assert!(pool_lists_are_empty(&pool));
-        });
+        }
     }
 
     /// A key whose blind rotation only adds an offset of its own and the body of the input to the

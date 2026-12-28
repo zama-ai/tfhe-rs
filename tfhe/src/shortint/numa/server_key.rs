@@ -29,6 +29,10 @@ impl ServerKey {
     /// [`NumaTopology::pinned_thread_pool_builder`], so that a thread does not move to another
     /// node in the middle of an evaluation and its buffers stay in the memory of its node.
     ///
+    /// With the gathering of PBS calls into batches on
+    /// ([`set_pbs_gathering_config`](crate::shortint::atomic_pattern::pbs_gathering::set_pbs_gathering_config)),
+    /// a thread gathers its PBS for the copy of its node and evaluates their batches with it.
+    ///
     /// With a single node, the returned key is a copy of this one. Otherwise:
     ///
     /// - this key must use the Standard or the KeySwitch32 atomic pattern;
@@ -163,6 +167,22 @@ impl NumaReplicatedAtomicPattern {
     }
 }
 
+/// The addresses of the copies of the replicated key `key`, recorded as the keys of the gathered
+/// PBS batches evaluated with them.
+#[cfg(test)]
+pub(crate) fn replicated_copy_addresses(key: &AtomicPatternServerKey) -> Vec<usize> {
+    let AtomicPatternServerKey::Dynamic(key) = key else {
+        panic!("the key is not replicated");
+    };
+    key.as_any()
+        .downcast_ref::<NumaReplicatedAtomicPattern>()
+        .expect("the key is not replicated")
+        .copies
+        .iter()
+        .map(crate::shortint::atomic_pattern::pbs_gathering::test_support::atomic_pattern_address)
+        .collect()
+}
+
 /// Binds to `node` the memory that the evaluations of `key` read.
 fn bind_key_memory(key: &AtomicPatternServerKey, node: usize) -> crate::Result<()> {
     match key {
@@ -285,11 +305,16 @@ impl AtomicPatternMut for NumaReplicatedAtomicPattern {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shortint::atomic_pattern::pbs_gathering::test_support::{
+        always_gather, atomic_pattern_address, take_batches_of, with_pbs_gathering_config,
+    };
     use crate::shortint::atomic_pattern::AtomicPatternParameters;
     use crate::shortint::keycache::KEY_CACHE;
     use crate::shortint::parameters::test_params::{
+        TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128,
         TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128,
         TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        TEST_PARAM_MESSAGE_2_CARRY_2_PBS_KS_GAUSSIAN_2M128,
         TEST_PARAM_MULTI_BIT_GROUP_3_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128,
     };
     use rayon::prelude::*;
@@ -389,10 +414,37 @@ mod tests {
             .collect()
     }
 
+    /// The address of each whole page of the keyswitching and bootstrapping keys of `key`.
+    fn key_pages(key: &AtomicPatternServerKey) -> Vec<usize> {
+        fn classic_bootstrapping_key_pages<InputScalar: UnsignedInteger>(
+            key: &ShortintBootstrappingKey<InputScalar>,
+        ) -> Vec<usize> {
+            let ShortintBootstrappingKey::Classic { bsk, .. } = key else {
+                panic!("the parameters give a classic bootstrap");
+            };
+            pages(bsk.as_view().data())
+        }
+
+        let (mut addresses, bootstrapping_key_pages) = match key {
+            AtomicPatternServerKey::Standard(ap) => (
+                pages(ap.key_switching_key.as_ref()),
+                classic_bootstrapping_key_pages(&ap.bootstrapping_key),
+            ),
+            AtomicPatternServerKey::KeySwitch32(ap) => (
+                pages(ap.key_switching_key.as_ref()),
+                classic_bootstrapping_key_pages(&ap.bootstrapping_key),
+            ),
+            AtomicPatternServerKey::Dynamic(_) => {
+                panic!("the copies use the Standard or KeySwitch32 atomic pattern")
+            }
+        };
+        addresses.extend(bootstrapping_key_pages);
+        addresses
+    }
+
     /// Each copy is in the memory of its node: the real nodes of a machine with several, the
     /// fake nodes of the only one otherwise (all their copies then on that node).
-    #[test]
-    fn test_copies_are_in_the_memory_of_their_nodes() {
+    fn copies_are_in_the_memory_of_their_nodes(params: impl Into<AtomicPatternParameters>) {
         let detected = NumaTopology::detect().unwrap();
         let topology = if detected.nodes().len() > 1 {
             detected
@@ -402,19 +454,12 @@ mod tests {
             };
             fake
         };
-        let keys = KEY_CACHE.get_from_param(TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128);
+        let keys = KEY_CACHE.get_from_param(params);
         let replicated =
             NumaReplicatedAtomicPattern::new(&keys.server_key().atomic_pattern, &topology).unwrap();
 
         for (copy, node) in replicated.copies.iter().zip(topology.nodes()) {
-            let AtomicPatternServerKey::Standard(ap) = copy else {
-                panic!("the parameters give the Standard atomic pattern");
-            };
-            let ShortintBootstrappingKey::Classic { bsk, .. } = &ap.bootstrapping_key else {
-                panic!("the parameters give a classic bootstrap");
-            };
-            let mut addresses = pages(ap.key_switching_key.as_ref());
-            addresses.extend(pages(bsk.as_view().data()));
+            let addresses = key_pages(copy);
             assert!(!addresses.is_empty());
             let Some(page_nodes) = nodes_of_pages(&addresses) else {
                 println!("skipped: the process may not ask for the node of a page");
@@ -424,6 +469,18 @@ mod tests {
                 assert_eq!(page_node, node.id() as i32);
             }
         }
+    }
+
+    #[test]
+    fn test_copies_are_in_the_memory_of_their_nodes() {
+        copies_are_in_the_memory_of_their_nodes(TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128);
+    }
+
+    #[test]
+    fn test_copies_are_in_the_memory_of_their_nodes_ks32_one_hot_pbs() {
+        copies_are_in_the_memory_of_their_nodes(
+            TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128,
+        );
     }
 
     #[test]
@@ -568,9 +625,121 @@ mod tests {
     }
 
     #[test]
+    fn test_replicated_key_evaluates_as_the_plain_key_ks32_one_hot_pbs() {
+        evaluates_as_the_plain_key(TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128);
+    }
+
+    #[test]
     fn test_replicated_key_evaluates_as_the_plain_key_multi_bit() {
         evaluates_as_the_plain_key(
             TEST_PARAM_MULTI_BIT_GROUP_3_MESSAGE_2_CARRY_2_KS_PBS_GAUSSIAN_2M128,
+        );
+    }
+
+    /// With PBS gathering on, the lookup tables of the replicated key, on a pinned pool of
+    /// several (fake) nodes, are evaluated in batches, each with the copy of the node of the
+    /// thread that evaluates it, and give the outputs of the plain key, bit for bit.
+    fn gathers_with_the_copy_of_the_thread_node(params: impl Into<AtomicPatternParameters>) {
+        let Some(topology) = NumaTopology::split_first_node(2) else {
+            return;
+        };
+        let keys = KEY_CACHE.get_from_param(params);
+        let (cks, sks) = (keys.client_key(), keys.server_key());
+
+        let replicated = NumaReplicatedAtomicPattern::new(&sks.atomic_pattern, &topology).unwrap();
+        let copy_addresses: Vec<usize> = replicated
+            .copies
+            .iter()
+            .map(atomic_pattern_address)
+            .collect();
+        // The pinned pool binds its thread of index i to the i-th CPU of the topology
+        let copy_of_thread: Vec<usize> = topology
+            .nodes()
+            .iter()
+            .flat_map(|node| node.cpus())
+            .map(|&cpu| replicated.copy_of_cpu[cpu])
+            .collect();
+        let replicated = ServerKey {
+            atomic_pattern: AtomicPatternServerKey::Dynamic(Box::new(replicated)),
+            ..sks.clone()
+        };
+        let pool = topology.pinned_thread_pool_builder().build().unwrap();
+
+        let modulus = cks.parameters().message_modulus().0;
+        let inputs: Vec<Ciphertext> = (0..8 * pool.current_num_threads() as u64)
+            .map(|msg| cks.encrypt(msg % modulus))
+            .collect();
+        let lut = sks.generate_lookup_table(|x| (3 * x + 1) % modulus);
+        let many_lut =
+            sks.generate_many_lookup_table(&[&|x: u64| x % 2, &|x: u64| (x + 1) % modulus]);
+        let evaluate = |sks: &ServerKey| -> Vec<_> {
+            pool.install(|| {
+                inputs
+                    .par_iter()
+                    .map(|ct| {
+                        (
+                            sks.apply_lookup_table(ct, &lut),
+                            sks.apply_many_lookup_table(ct, &many_lut),
+                        )
+                    })
+                    .collect()
+            })
+        };
+
+        let expected = with_pbs_gathering_config(None, || evaluate(sks));
+        let (outputs, batches) = with_pbs_gathering_config(Some(always_gather(8)), || {
+            (evaluate(&replicated), take_batches_of(&copy_addresses))
+        });
+
+        for (input, (output, many_outputs)) in inputs.iter().zip(&outputs) {
+            let msg = cks.decrypt(input);
+            assert_eq!(cks.decrypt(output), (3 * msg + 1) % modulus);
+            assert_eq!(cks.decrypt(&many_outputs[0]), msg % 2);
+            assert_eq!(cks.decrypt(&many_outputs[1]), (msg + 1) % modulus);
+        }
+        assert_eq!(outputs, expected);
+
+        assert!(
+            batches.iter().any(|batch| batch.size > 1),
+            "no batch of several PBS"
+        );
+        for batch in &batches {
+            let thread = batch
+                .thread_index
+                .expect("the batches are evaluated in the pool");
+            assert_eq!(batch.key, copy_addresses[copy_of_thread[thread]]);
+        }
+        // The threads of every node gather
+        for &address in &copy_addresses {
+            assert!(batches.iter().any(|batch| batch.key == address));
+        }
+    }
+
+    #[test]
+    fn test_replicated_key_gathers_with_the_copy_of_the_thread_node_ks_pbs() {
+        gathers_with_the_copy_of_the_thread_node(
+            TEST_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+        );
+    }
+
+    #[test]
+    fn test_replicated_key_gathers_with_the_copy_of_the_thread_node_pbs_ks() {
+        gathers_with_the_copy_of_the_thread_node(
+            TEST_PARAM_MESSAGE_2_CARRY_2_PBS_KS_GAUSSIAN_2M128,
+        );
+    }
+
+    #[test]
+    fn test_replicated_key_gathers_with_the_copy_of_the_thread_node_ks32_pbs() {
+        gathers_with_the_copy_of_the_thread_node(
+            TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128,
+        );
+    }
+
+    #[test]
+    fn test_replicated_key_gathers_with_the_copy_of_the_thread_node_ks32_one_hot_pbs() {
+        gathers_with_the_copy_of_the_thread_node(
+            TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128,
         );
     }
 
