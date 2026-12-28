@@ -4,12 +4,14 @@
 //! ciphertexts. Ciphertexts encrypted under the compute keys are then bootstrapped.
 
 use crate::core_crypto::algorithms::lwe_encryption::re_randomization::rerand_encrypt_lwe_compact_ciphertext_list_with_compact_public_key;
-use crate::core_crypto::algorithms::{keyswitch_lwe_ciphertext, lwe_ciphertext_add_assign};
+use crate::core_crypto::algorithms::{
+    lwe_ciphertext_add_assign, par_keyswitch_lwe_ciphertext_list,
+};
 use crate::core_crypto::commons::generators::NoiseRandomGenerator;
 use crate::core_crypto::commons::math::random::{DefaultRandomGenerator, XofSeed};
 use crate::core_crypto::commons::parameters::{LweCiphertextCount, PlaintextCount};
 use crate::core_crypto::commons::traits::*;
-use crate::core_crypto::entities::{LweCiphertext, LweCompactCiphertextList, PlaintextList};
+use crate::core_crypto::entities::{LweCiphertextList, LweCompactCiphertextList, PlaintextList};
 use crate::core_crypto::prelude::lwe_compact_ciphertext_list_add_assign;
 use crate::shortint::atomic_pattern::AtomicPattern;
 use crate::shortint::ciphertext::NoiseLevel;
@@ -460,29 +462,32 @@ impl CompactPublicKey {
 
         let zero_lwes = encryption_of_zero.expand_into_lwe_ciphertext_list();
 
+        let mut zero_lwes_ksed = LweCiphertextList::new(
+            0,
+            key_switching_key_material
+                .key_switching_key
+                .output_lwe_size(),
+            zero_lwes.lwe_ciphertext_count(),
+            key_switching_key_material
+                .key_switching_key
+                .ciphertext_modulus(),
+        );
+        // Keyswitch used to convert from the cpk params to the compute ones. The key is read once
+        // for groups of ciphertexts when there are more than two of them per thread, and once for
+        // each ciphertext otherwise.
+        // In theory, with a cpk made from the compute secret key, this keyswitch could be
+        // removed at the cost of an additional key.
+        par_keyswitch_lwe_ciphertext_list(
+            key_switching_key_material.key_switching_key,
+            &zero_lwes,
+            &mut zero_lwes_ksed,
+        );
+
         let identity_lut = server_key.generate_lookup_table(|x| x);
 
         cts.par_iter_mut()
-            .zip(zero_lwes.par_iter())
-            .for_each(|(ct, lwe_randomizer_cpk)| {
-                let mut lwe_randomizer_ksed = LweCiphertext::new(
-                    0,
-                    key_switching_key_material
-                        .key_switching_key
-                        .output_lwe_size(),
-                    key_switching_key_material
-                        .key_switching_key
-                        .ciphertext_modulus(),
-                );
-                // Keyswitch used to convert from the cpk params to the compute ones.
-                // In theory, with a cpk made from the compute secret key, this keyswitch could be
-                // removed at the cost of an additional key.
-                keyswitch_lwe_ciphertext(
-                    key_switching_key_material.key_switching_key,
-                    &lwe_randomizer_cpk,
-                    &mut lwe_randomizer_ksed,
-                );
-
+            .zip(zero_lwes_ksed.par_iter())
+            .for_each(|(ct, lwe_randomizer_ksed)| {
                 lwe_ciphertext_add_assign(&mut ct.ct, &lwe_randomizer_ksed);
 
                 // We take ciphertexts whose noise level is Nominal or less i.e. Zero, so we can
@@ -585,6 +590,7 @@ pub(crate) mod test {
 
     use super::*;
     use crate::core_crypto::commons::parameters::LweSize;
+    use crate::core_crypto::entities::LweCiphertext;
     use crate::shortint::ciphertext::Degree;
     use crate::shortint::client_key::ClientKey;
     use crate::shortint::key_switching_key::{KeySwitchingKeyBuildHelper, KeySwitchingKeyMaterial};
