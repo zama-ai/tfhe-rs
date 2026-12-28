@@ -1,8 +1,8 @@
 #ifndef CUDA_INTEGER_KV_STORE_UTILITIES_H
 #define CUDA_INTEGER_KV_STORE_UTILITIES_H
 
-#include "../comparison.h"
-#include "../vector_find.h"
+#include "integer/comparison.h"
+#include "integer/vector_find.h"
 #include "integer/cmux.cuh"
 #include "integer/radix_ciphertext.cuh"
 

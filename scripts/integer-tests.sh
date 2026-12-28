@@ -127,10 +127,13 @@ done
 
 if [[ "${backend}" == "gpu" && -z "${gpu_feature}" ]]; then
     if [[ -n "${experimental_argument}" ]]; then
-        # Both experimental features imply gpu. gpu-experimental-pbs is required to compile
-        # multi-bit PBS code; gpu-experimental-transciphering is required to compile the
-        # AES, Prince, Trivium and Kreyvium primitives.
-        gpu_feature="gpu-experimental-pbs,gpu-experimental-transciphering"
+        # Every experimental GPU feature implies gpu. gpu-experimental-pbs is required to
+        # compile multi-bit PBS code; gpu-experimental-transciphering is required to
+        # compile the AES, Prince, Trivium and Kreyvium primitives; gpu-experimental-ops
+        # is required to compile Goldschmidt division, fixed-point mul-add, kv_store,
+        # bitonic shuffle, encrypted/encrypted div_rem and the non-contains vector-find
+        # kernels (and their tests).
+        gpu_feature="gpu-experimental-pbs,gpu-experimental-transciphering,gpu-experimental-ops"
     else
         gpu_feature="gpu"
     fi

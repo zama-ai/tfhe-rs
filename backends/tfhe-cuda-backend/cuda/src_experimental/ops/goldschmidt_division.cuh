@@ -4,7 +4,7 @@
 #include "integer/bitwise_ops.cuh"
 #include "integer/cmux.cuh"
 #include "integer/comparison.cuh"
-#include "integer/goldschmidt_division.h"
+#include "ops/goldschmidt_division.h"
 #include "integer/ilog2.cuh"
 #include "integer/integer.cuh"
 #include "integer/multiplication.cuh"
@@ -12,7 +12,7 @@
 #include "integer/shift_and_rotate.cuh"
 #include "integer/subtraction.cuh"
 #include "integer/vector_find.cuh"
-#include "radix_ciphertext.cuh"
+#include "integer/radix_ciphertext.cuh"
 
 // ---------------------------------------------------------------------------
 // Golden trace (test builds only: cargo feature `gpu-goldschmidt-trace`)

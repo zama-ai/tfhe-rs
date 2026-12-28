@@ -1,4 +1,4 @@
-#include "integer/shuffle.cuh"
+#include "shuffle.cuh"
 
 uint64_t scratch_cuda_integer_bitonic_shuffle_64_async(
     CudaStreamsFFI streams, int8_t **mem_ptr,

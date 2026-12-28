@@ -4,8 +4,8 @@
 #include "integer/cmux.cuh"
 #include "integer/comparison.cuh"
 #include "integer/integer.cuh"
-#include "integer/kv_store/kv_store.h"
-#include "integer/kv_store/kv_store_utilities.h"
+#include "ops/kv_store/kv_store.h"
+#include "ops/kv_store/kv_store_utilities.h"
 #include "integer/vector_find.cuh"
 
 /// @brief Accumulates chunks of LWE blocks for multiple entries in a single

@@ -1,4 +1,4 @@
-#include "integer/kv_store/kv_store.cuh"
+#include "kv_store.cuh"
 
 uint64_t scratch_cuda_kv_store_get_64_async(
     CudaStreamsFFI streams, int8_t **mem_ptr,

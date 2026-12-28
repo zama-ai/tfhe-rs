@@ -1,8 +1,8 @@
 #pragma once
 #include "checked_arithmetic.h"
-#include "comparison.h"
-#include "integer_utilities.h"
-#include "oprf.h"
+#include "integer/comparison.h"
+#include "integer/integer_utilities.h"
+#include "integer/oprf.h"
 
 /// @brief Forward declaration of the re-randomization scratch buffer.
 template <typename Torus> struct int_rerand_mem;

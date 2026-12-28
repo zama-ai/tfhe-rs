@@ -1,15 +1,18 @@
 use crate::core_crypto::commons::generators::DeterministicSeeder;
 use crate::core_crypto::gpu::{get_number_of_gpus, CudaStreams};
+#[cfg(feature = "gpu-experimental-ops")]
 use crate::integer::ciphertext::PrfReRandomizationContext;
 use crate::integer::gpu::ciphertext::boolean_value::CudaBooleanBlock;
+#[cfg(feature = "gpu-experimental-ops")]
 use crate::integer::gpu::ciphertext::re_randomization::CudaReRandomizationKey;
 use crate::integer::gpu::ciphertext::{CudaSignedRadixCiphertext, CudaUnsignedRadixCiphertext};
 use crate::integer::gpu::server_key::radix::tests_unsigned::GpuContext;
 use crate::integer::gpu::{CudaOprfServerKey, CudaServerKey};
 use crate::integer::server_key::radix_parallel::tests_long_run::OpSequenceFunctionExecutor;
+#[cfg(feature = "gpu-experimental-ops")]
+use crate::integer::{CompactPrivateKey, CompactPublicKey};
 use crate::integer::{
-    BooleanBlock, CompactPrivateKey, CompactPublicKey, RadixCiphertext, RadixClientKey,
-    SignedRadixCiphertext, U256,
+    BooleanBlock, RadixCiphertext, RadixClientKey, SignedRadixCiphertext, U256,
 };
 use crate::{CompressedServerKey, CudaGpuChoice, CustomMultiGpuIndexes, GpuIndex, MatchValues};
 use std::cell::RefCell;
@@ -19,8 +22,10 @@ use tfhe_csprng::generators::DefaultRandomGenerator;
 use tfhe_csprng::seeders::{Seed, Seeder};
 
 pub(crate) mod test_erc7984;
+#[cfg(feature = "gpu-experimental-ops")]
 pub(crate) mod test_random_op_sequence;
 pub(crate) mod test_signed_erc7984;
+#[cfg(feature = "gpu-experimental-ops")]
 pub(crate) mod test_signed_random_op_sequence;
 
 /// Fisher-Yates shuffle using the seeded random number generator
@@ -80,6 +85,7 @@ thread_local! {
 /// Only takes effect on real single-GPU configurations: in multi-GPU and
 /// `gpu-debug-fake-multi-gpu` modes, executors keep their per-call
 /// decompression so that each one can target its own random GPU subset.
+#[cfg(feature = "gpu-experimental-ops")]
 pub(crate) fn install_shared_gpu_context_for_setup(
     sks: &CompressedServerKey,
     seeder: &mut DeterministicSeeder<DefaultRandomGenerator>,
@@ -108,6 +114,7 @@ pub(crate) fn install_shared_gpu_context_for_setup(
     }
 }
 
+#[cfg(feature = "gpu-experimental-ops")]
 pub(crate) fn clear_shared_gpu_context_for_setup() {
     SHARED_GPU_CONTEXT.with(|c| *c.borrow_mut() = None);
 }
@@ -1808,11 +1815,13 @@ where
 
 /// OPRF executor for the `*_and_re_randomize` variants: also holds a rerand CPK derived from the
 /// compute secret key
+#[cfg(feature = "gpu-experimental-ops")]
 pub(crate) struct OpSequenceGpuOprfReRandExecutor<F> {
     inner: OpSequenceGpuMultiDeviceFunctionExecutor<F>,
     rerand_cpk: Option<CompactPublicKey>,
 }
 
+#[cfg(feature = "gpu-experimental-ops")]
 impl<F> OpSequenceGpuOprfReRandExecutor<F> {
     pub(crate) fn new(func: F) -> Self {
         Self {
@@ -1852,6 +1861,7 @@ impl<F> OpSequenceGpuOprfReRandExecutor<F> {
 }
 
 /// For OPRF + rerand functions
+#[cfg(feature = "gpu-experimental-ops")]
 impl<F> OpSequenceFunctionExecutor<(Seed, u64), RadixCiphertext>
     for OpSequenceGpuOprfReRandExecutor<F>
 where
@@ -1896,6 +1906,7 @@ where
 }
 
 /// For bounded OPRF + rerand functions
+#[cfg(feature = "gpu-experimental-ops")]
 impl<F> OpSequenceFunctionExecutor<(Seed, u64, u64), RadixCiphertext>
     for OpSequenceGpuOprfReRandExecutor<F>
 where
@@ -1942,6 +1953,7 @@ where
 }
 
 /// For custom range OPRF + rerand functions
+#[cfg(feature = "gpu-experimental-ops")]
 impl<F> OpSequenceFunctionExecutor<(Seed, u64, u64, u64), RadixCiphertext>
     for OpSequenceGpuOprfReRandExecutor<F>
 where
@@ -1992,6 +2004,7 @@ where
 }
 
 /// For Signed OPRF + rerand functions
+#[cfg(feature = "gpu-experimental-ops")]
 impl<F> OpSequenceFunctionExecutor<(Seed, u64), SignedRadixCiphertext>
     for OpSequenceGpuOprfReRandExecutor<F>
 where
@@ -2036,6 +2049,7 @@ where
 }
 
 /// For Bounded Signed OPRF + rerand functions
+#[cfg(feature = "gpu-experimental-ops")]
 impl<F> OpSequenceFunctionExecutor<(Seed, u64, u64), SignedRadixCiphertext>
     for OpSequenceGpuOprfReRandExecutor<F>
 where

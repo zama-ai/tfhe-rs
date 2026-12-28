@@ -1,12 +1,12 @@
 #pragma once
-#include "cmux.h"
-#include "comparison.h"
-#include "ilog2.h"
-#include "integer_utilities.h"
-#include "mul_add_fixed_point.h"
-#include "multiplication.h"
-#include "shift_and_rotate.h"
-#include "vector_find.h"
+#include "integer/cmux.h"
+#include "integer/comparison.h"
+#include "integer/ilog2.h"
+#include "integer/integer_utilities.h"
+#include "integer/mul_add_fixed_point.h"
+#include "integer/multiplication.h"
+#include "integer/shift_and_rotate.h"
+#include "integer/vector_find.h"
 
 // ---------------------------------------------------------------------------
 // Goldschmidt division

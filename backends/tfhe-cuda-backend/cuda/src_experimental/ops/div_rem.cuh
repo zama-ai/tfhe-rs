@@ -6,7 +6,7 @@
 #include "integer/abs.cuh"
 #include "integer/cast.cuh"
 #include "integer/comparison.cuh"
-#include "integer/div_rem.h"
+#include "ops/div_rem.h"
 #include "integer/integer.cuh"
 #include "integer/integer_utilities.h"
 #include "integer/scalar_shifts.cuh"

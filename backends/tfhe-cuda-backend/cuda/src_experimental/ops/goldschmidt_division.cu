@@ -1,4 +1,4 @@
-#include "integer/goldschmidt_division.cuh"
+#include "goldschmidt_division.cuh"
 
 uint64_t scratch_cuda_goldschmidt_division_64_async(
     CudaStreamsFFI streams, int8_t **mem_ptr, uint32_t num_blocks,

@@ -50,6 +50,7 @@ gpu-experimental-transciphering = [
     "gpu",
     "tfhe/gpu-experimental-transciphering",
 ]
+gpu-experimental-ops = ["gpu", "tfhe/gpu-experimental-ops"]
 # gpu enables tfhe-cuda-backend which provides CUDA stream management used by tfhe-zk-pok
 gpu-zk = ["gpu", "zk-pok", "tfhe/gpu-zk", "tfhe-zk-pok/gpu"]
 hpu = ["tfhe/hpu", "benchmark_spec/hpu"]
