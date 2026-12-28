@@ -1,9 +1,9 @@
 pub(crate) mod cpk_re_randomization;
 #[cfg(feature = "gpu")]
 pub(in crate::high_level_api) mod gpu;
-#[cfg(all(feature = "gpu", feature = "gpu-experimental-ops"))]
+#[cfg(feature = "gpu")]
 mod gpu_protocol_long_run;
-#[cfg(all(feature = "gpu", feature = "gpu-experimental-ops"))]
+#[cfg(feature = "gpu")]
 mod gpu_protocol_random_ops_long_run;
 mod noise_distribution;
 mod noise_squashing;

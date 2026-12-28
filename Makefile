@@ -1581,14 +1581,14 @@ PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS?=32
 test_protocol_long_run_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
+		--features=integer,gpu -p tfhe -- \
 		high_level_api::tests::gpu_protocol_long_run --test-threads=1 --nocapture
 
 .PHONY: test_protocol_multi_bit_long_run_gpu # Run the multi-bit protocol workflow tests on the gpu backend
 test_protocol_multi_bit_long_run_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu-experimental-pbs,gpu-experimental-ops -p tfhe -- \
+		--features=integer,gpu-experimental-pbs -p tfhe -- \
 		high_level_api::tests::gpu_protocol_long_run::test_gpu_protocol_erc7984_transfer_workflow_multi_bit \
 		--test-threads=1 --nocapture
 
@@ -1597,7 +1597,7 @@ test_protocol_short_run_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
+		--features=integer,gpu -p tfhe -- \
 		high_level_api::tests::gpu_protocol_long_run --test-threads=1 --nocapture
 
 .PHONY: test_protocol_multi_bit_short_run_gpu # Run the multi-bit protocol workflow and random operations tests on the gpu backend, fewer iterations
@@ -1605,7 +1605,7 @@ test_protocol_multi_bit_short_run_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu-experimental-pbs,gpu-experimental-ops -p tfhe -- \
+		--features=integer,gpu-experimental-pbs -p tfhe -- \
 		high_level_api::tests::gpu_protocol_long_run::test_gpu_protocol_erc7984_transfer_workflow_multi_bit \
 		high_level_api::tests::gpu_protocol_random_ops_long_run::test_gpu_protocol_random_ops_multi_bit \
 		--test-threads=1 --nocapture
@@ -1618,7 +1618,7 @@ test_protocol_stress_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	TFHE_RS_PROTOCOL_TRANSACTIONS=$(PROTOCOL_STRESS_TRANSACTIONS) \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
+		--features=integer,gpu -p tfhe -- \
 		high_level_api::tests::gpu_protocol_long_run::test_gpu_protocol_erc7984_concurrent_transfer_workflow_classical \
 		--test-threads=1 --nocapture
 
@@ -1626,7 +1626,7 @@ test_protocol_stress_gpu:
 test_protocol_random_ops_long_run_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
+		--features=integer,gpu -p tfhe -- \
 		high_level_api::tests::gpu_protocol_random_ops_long_run --test-threads=1 --nocapture
 
 .PHONY: test_protocol_random_ops_short_run_gpu # Run the random operations protocol test on the gpu backend, fewer iterations
@@ -1634,7 +1634,7 @@ test_protocol_random_ops_short_run_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	TFHE_RS_TEST_LONG_TESTS_MINIMAL=TRUE \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
+		--features=integer,gpu -p tfhe -- \
 		high_level_api::tests::gpu_protocol_random_ops_long_run --test-threads=1 --nocapture
 
 # Wall clock budget of the concurrent random operations run, 24 hours by default
@@ -1645,7 +1645,7 @@ test_protocol_random_ops_concurrent_gpu:
 	CUDA_DEVICE_MAX_CONNECTIONS=$(PROTOCOL_CUDA_DEVICE_MAX_CONNECTIONS) \
 	TFHE_RS_PROTOCOL_DURATION_SECS=$(PROTOCOL_RANDOM_OPS_DURATION_SECS) \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
+		--features=integer,gpu -p tfhe -- \
 		high_level_api::tests::gpu_protocol_random_ops_long_run::test_gpu_protocol_random_ops_concurrent_classical \
 		--exact --test-threads=1 --nocapture
 
@@ -1660,7 +1660,7 @@ test_protocol_random_ops_replay_gpu:
 	fi
 	TFHE_RS_PROTOCOL_REPLAY="$$(realpath "$(REPLAY)")" \
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
-		--features=integer,gpu,gpu-experimental-ops -p tfhe -- \
+		--features=integer,gpu -p tfhe -- \
 		high_level_api::tests::gpu_protocol_random_ops_long_run::test_gpu_protocol_random_ops_replay \
 		--exact --test-threads=1 --nocapture
 
