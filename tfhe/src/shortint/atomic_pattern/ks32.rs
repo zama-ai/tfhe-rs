@@ -9,7 +9,8 @@ use super::{
 use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::prelude::{
     extract_lwe_sample_from_glwe_ciphertext, CiphertextModulus as CoreCiphertextModulus,
-    GlweCiphertextOwned, LweCiphertext, LweCiphertextView, LweDimension, MonomialDegree,
+    ContiguousEntityContainer, ContiguousEntityContainerMut, GlweCiphertextOwned, LweCiphertext,
+    LweCiphertextCount, LweCiphertextList, LweCiphertextView, LweDimension, MonomialDegree,
     MsDecompressionType,
 };
 use crate::shortint::backward_compatibility::atomic_pattern::KS32AtomicPatternServerKeyVersions;
@@ -277,20 +278,42 @@ impl GatherableBlindRotation for KS32AtomicPatternServerKey {
         inputs: &[LweCiphertextView<'_, u64>],
         accumulators: &mut [&mut GlweCiphertextOwned<u64>],
     ) {
-        // One keyswitch per input: a batched keyswitch, reading the key once for every input,
-        // would take their place here
-        let keyswitched_inputs: Vec<_> = inputs
-            .iter()
-            .map(|input| {
-                let mut keyswitched = LweCiphertext::new(
-                    0,
-                    self.intermediate_lwe_dimension().to_lwe_size(),
-                    self.intermediate_ciphertext_modulus(),
-                );
-                self.key_switching_key.keyswitch(input, &mut keyswitched);
-                keyswitched
-            })
-            .collect();
+        // The inputs of the batch in one list, keyswitched together: with a one-hot keyswitch key,
+        // the inputs share the reads of the GLWE ciphertexts they have in common, a classic one
+        // keyswitches the inputs one after the other
+        let mut input_list = LweCiphertextList::new(
+            0,
+            self.key_switching_key
+                .input_key_lwe_dimension()
+                .to_lwe_size(),
+            LweCiphertextCount(inputs.len()),
+            self.ciphertext_modulus,
+        );
+        for (mut input_of_list, input) in input_list.iter_mut().zip(inputs) {
+            // The list has the modulus of the key: the checks of the keyswitch on each input
+            assert!(
+                input
+                    .ciphertext_modulus()
+                    .is_compatible_with_native_modulus(),
+                "This operation currently only supports power of 2 moduli"
+            );
+            assert_eq!(
+                input.lwe_size(),
+                input_of_list.lwe_size(),
+                "Mismatched input LweSize."
+            );
+            input_of_list.as_mut().copy_from_slice(input.as_ref());
+        }
+
+        let mut keyswitched_list = LweCiphertextList::new(
+            0,
+            self.intermediate_lwe_dimension().to_lwe_size(),
+            LweCiphertextCount(inputs.len()),
+            self.intermediate_ciphertext_modulus(),
+        );
+        self.key_switching_key
+            .keyswitch_list(&input_list, &mut keyswitched_list);
+        let keyswitched_inputs: Vec<_> = keyswitched_list.iter().collect();
 
         ShortintEngine::with_thread_local_mut(|engine| {
             apply_batch_ms_blind_rotate(
