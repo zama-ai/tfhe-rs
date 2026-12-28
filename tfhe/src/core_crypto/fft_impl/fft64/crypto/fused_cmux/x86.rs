@@ -1,6 +1,6 @@
 //! The passes of the fused CMux with AVX2 and FMA ([`V3`]) or AVX-512 ([`V4`]).
 
-use super::{FusedCmux, OneLevelDecomposition, Rotation, LANES};
+use super::{FusedCmux, Input, OneLevelDecomposition, Rotation, LANES};
 use crate::core_crypto::commons::utils::izip_eq;
 use crate::core_crypto::entities::Polynomial;
 use crate::core_crypto::fft_impl::fft64::math::fft::{FftView, TwistiesView};
@@ -429,14 +429,41 @@ fn vector_matrix_product<S: Lanes, const G: usize>(simd: S, fourier: &mut [c64],
     }
 }
 
-/// The three passes of a CMux on an accumulator of `G` polynomials.
+/// Pass 1 for the external product alone: the input of the forward FFT of the digits of `P`, as
+/// [`FftView::forward_as_integer`] makes it from the decomposition of `P`.
 #[inline(always)]
-fn cmux_sized<S: Lanes, const G: usize>(
+fn convert_forward_digits<S: Lanes>(
+    simd: S,
+    fourier: &mut [c64],
+    polynomial: &[u64],
+    decomposition: OneLevelDecomposition,
+    twisties: TwistiesView<'_>,
+) {
+    let points = fourier.len();
+    debug_assert_eq!(polynomial.len(), 2 * points);
+    debug_assert!(points.is_multiple_of(LANES));
+
+    let fourier = pulp::as_arrays_mut::<LANES, _>(fourier).0;
+    let (low, high) = polynomial.split_at(points);
+    let low = pulp::as_arrays::<LANES, _>(low).0;
+    let high = pulp::as_arrays::<LANES, _>(high).0;
+    let w_re = pulp::as_arrays::<LANES, _>(twisties.re()).0;
+    let w_im = pulp::as_arrays::<LANES, _>(twisties.im()).0;
+    for (out, low, high, w_re, w_im) in izip_eq!(fourier, low, high, w_re, w_im) {
+        let re = simd.digits(*low, [0; LANES], 0, decomposition);
+        let im = simd.digits(*high, [0; LANES], 0, decomposition);
+        *out = simd.twist(re, im, *w_re, *w_im);
+    }
+}
+
+/// The three passes of an external product into an output of `G` polynomials.
+#[inline(always)]
+fn external_product_sized<S: Lanes, const G: usize>(
     simd: S,
     decomposition: OneLevelDecomposition,
-    acc: &mut [u64],
+    out: &mut [u64],
+    input: Input<'_>,
     ggsw: &[c64],
-    rotation: Rotation,
     fft: FftView<'_>,
     stack: &mut PodStack,
 ) {
@@ -444,25 +471,36 @@ fn cmux_sized<S: Lanes, const G: usize>(
     let points = polynomial_size / 2;
     let (fourier, stack) = stack.make_aligned_raw::<c64>(G * points, CACHELINE_ALIGN);
 
-    for (polynomial, fourier) in izip_eq!(
-        acc.chunks_exact(polynomial_size),
+    for (index, (polynomial, fourier)) in izip_eq!(
+        out.chunks_exact(polynomial_size),
         fourier.chunks_exact_mut(points)
-    ) {
-        convert_forward_rotated_digits(
-            simd,
-            fourier,
-            polynomial,
-            rotation,
-            decomposition,
-            fft.twisties(),
-        );
+    )
+    .enumerate()
+    {
+        match input {
+            Input::RotatedDifference(rotation) => convert_forward_rotated_digits(
+                simd,
+                fourier,
+                polynomial,
+                rotation,
+                decomposition,
+                fft.twisties(),
+            ),
+            Input::Glwe(glwe) => convert_forward_digits(
+                simd,
+                fourier,
+                &glwe[index * polynomial_size..][..polynomial_size],
+                decomposition,
+                fft.twisties(),
+            ),
+        }
         fft.plan().fwd(fourier, stack);
     }
 
     vector_matrix_product::<S, G>(simd, fourier, ggsw);
 
     for (polynomial, fourier) in izip_eq!(
-        acc.chunks_exact_mut(polynomial_size),
+        out.chunks_exact_mut(polynomial_size),
         fourier.chunks_exact_mut(points)
     ) {
         fft.add_backward_in_place_as_torus(
@@ -473,55 +511,55 @@ fn cmux_sized<S: Lanes, const G: usize>(
     }
 }
 
-struct Cmux<'a, S> {
+struct ExternalProduct<'a, S> {
     simd: S,
-    cmux: FusedCmux,
-    acc: &'a mut [u64],
+    fused_cmux: FusedCmux,
+    out: &'a mut [u64],
+    input: Input<'a>,
     ggsw: &'a [c64],
-    rotation: Rotation,
     fft: FftView<'a>,
     stack: &'a mut PodStack,
 }
 
-impl<S: Lanes> NullaryFnOnce for Cmux<'_, S> {
+impl<S: Lanes> NullaryFnOnce for ExternalProduct<'_, S> {
     type Output = ();
 
     #[inline(always)]
     fn call(self) -> Self::Output {
         let Self {
             simd,
-            cmux,
-            acc,
+            fused_cmux,
+            out,
+            input,
             ggsw,
-            rotation,
             fft,
             stack,
         } = self;
-        let decomposition = cmux.decomposition;
-        match cmux.glwe_size.0 {
-            2 => cmux_sized::<S, 2>(simd, decomposition, acc, ggsw, rotation, fft, stack),
-            3 => cmux_sized::<S, 3>(simd, decomposition, acc, ggsw, rotation, fft, stack),
+        let decomposition = fused_cmux.decomposition;
+        match fused_cmux.glwe_size.0 {
+            2 => external_product_sized::<S, 2>(simd, decomposition, out, input, ggsw, fft, stack),
+            3 => external_product_sized::<S, 3>(simd, decomposition, out, input, ggsw, fft, stack),
             _ => unreachable!("the fused CMux takes GLWE sizes 2 and 3"),
         }
     }
 }
 
-/// [`FusedCmux::cmux`] with the instructions of `S`.
-pub(super) fn cmux<S: Lanes>(
+/// The three passes of `fused_cmux` with the instructions of `S`: `out += ggsw ⊡ input`.
+pub(super) fn external_product<S: Lanes>(
     simd: S,
-    cmux: FusedCmux,
-    acc: &mut [u64],
+    fused_cmux: FusedCmux,
+    out: &mut [u64],
+    input: Input<'_>,
     ggsw: &[c64],
-    rotation: Rotation,
     fft: FftView<'_>,
     stack: &mut PodStack,
 ) {
-    simd.vectorize(Cmux {
+    simd.vectorize(ExternalProduct {
         simd,
-        cmux,
-        acc,
+        fused_cmux,
+        out,
+        input,
         ggsw,
-        rotation,
         fft,
         stack,
     });

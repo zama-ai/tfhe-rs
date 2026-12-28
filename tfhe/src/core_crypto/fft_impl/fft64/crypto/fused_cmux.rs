@@ -23,13 +23,17 @@
 //! with the same roundings. The digits are those of [`SignedDecomposer`], computed exactly. The
 //! output is therefore the same, bit for bit.
 //!
+//! Without the rotation, the same passes make the external product alone, `OUT += GGSW ⊡ GLWE`,
+//! pass 1 taking the digits of the polynomials of `GLWE`. The multi-bit blind rotation uses it
+//! with the GGSW it makes for each group of mask elements, in place of
+//! [`add_external_product_assign`].
+//!
 //! The passes handle 8 points at a time (one AVX-512 register, or two AVX2 registers): they need
 //! AVX2 and FMA, which are detected at runtime. On other CPUs the blind rotation keeps the
 //! generic path.
 //!
 //! [`polynomial_wrapping_monic_monomial_mul_and_subtract`]:
 //! crate::core_crypto::algorithms::polynomial_algorithms::polynomial_wrapping_monic_monomial_mul_and_subtract
-//! [`add_external_product_assign`]: super::ggsw::add_external_product_assign
 //! [`SignedDecomposer`]: crate::core_crypto::commons::math::decomposition::SignedDecomposer
 
 // The passes exist on x86-64 only: elsewhere `FusedCmux::new` returns `None`.
@@ -38,13 +42,13 @@
     allow(dead_code, unused_mut, unused_variables)
 )]
 
-use super::super::math::fft::{id_mut, FftView};
-use super::ggsw::FourierGgswCiphertextView;
+use super::super::math::fft::{id, id_mut, FftView};
+use super::ggsw::{add_external_product_assign, FourierGgswCiphertextView};
 use crate::core_crypto::commons::math::torus::UnsignedTorus;
 use crate::core_crypto::commons::parameters::{
     DecompositionBaseLog, DecompositionLevelCount, GlweSize, MonomialDegree, PolynomialSize,
 };
-use crate::core_crypto::entities::GlweCiphertextMutView;
+use crate::core_crypto::entities::{GlweCiphertextMutView, GlweCiphertextView};
 use dyn_stack::PodStack;
 use std::any::TypeId;
 
@@ -146,6 +150,15 @@ impl Rotation {
     }
 }
 
+/// What pass 1 decomposes, for each polynomial of the output.
+#[derive(Clone, Copy, Debug)]
+enum Input<'a> {
+    /// `X^degree P - P`, `P` the polynomial of the output: the CMux of the blind rotation.
+    RotatedDifference(Rotation),
+    /// The polynomial of the same index in a GLWE ciphertext: the external product alone.
+    Glwe(&'a [u64]),
+}
+
 /// The CMux of the blind rotation in three passes around the FFT (see the [module
 /// documentation](self)), for the bootstrapping keys and the CPUs it supports.
 #[derive(Clone, Copy, Debug)]
@@ -190,7 +203,6 @@ impl FusedCmux {
     ///
     /// [`polynomial_wrapping_monic_monomial_mul_and_subtract`]:
     /// crate::core_crypto::algorithms::polynomial_algorithms::polynomial_wrapping_monic_monomial_mul_and_subtract
-    /// [`add_external_product_assign`]: super::ggsw::add_external_product_assign
     /// [`add_external_product_assign_scratch`]: super::ggsw::add_external_product_assign_scratch
     pub(crate) fn cmux<Scalar: UnsignedTorus>(
         self,
@@ -200,23 +212,72 @@ impl FusedCmux {
         fft: FftView<'_>,
         stack: &mut PodStack,
     ) {
-        let polynomial_size = acc.polynomial_size();
-        debug_assert_eq!(acc.glwe_size(), self.glwe_size);
+        let rotation = Rotation::new(degree, acc.polynomial_size());
+        self.external_product(acc, Input::RotatedDifference(rotation), ggsw, fft, stack);
+    }
+
+    /// The external product alone: `out += ggsw ⊡ glwe`, the same as
+    /// [`add_external_product_assign`], bit for bit.
+    ///
+    /// `ggsw` must have the parameters this fused CMux was made for, `glwe` those of `out`, and
+    /// `fft` their polynomial size. `stack` must hold [`add_external_product_assign_scratch`].
+    ///
+    /// [`add_external_product_assign_scratch`]: super::ggsw::add_external_product_assign_scratch
+    pub(crate) fn add_external_product<Scalar: UnsignedTorus>(
+        self,
+        out: GlweCiphertextMutView<'_, Scalar>,
+        ggsw: FourierGgswCiphertextView<'_>,
+        glwe: GlweCiphertextView<'_, Scalar>,
+        fft: FftView<'_>,
+        stack: &mut PodStack,
+    ) {
+        debug_assert_eq!(glwe.glwe_size(), out.glwe_size());
+        debug_assert_eq!(glwe.polynomial_size(), out.polynomial_size());
+        let glwe = id::<Scalar, u64>(glwe.into_container());
+        self.external_product(out, Input::Glwe(glwe), ggsw, fft, stack);
+    }
+
+    /// The three passes: `out += ggsw ⊡ input`.
+    fn external_product<Scalar: UnsignedTorus>(
+        self,
+        out: GlweCiphertextMutView<'_, Scalar>,
+        input: Input<'_>,
+        ggsw: FourierGgswCiphertextView<'_>,
+        fft: FftView<'_>,
+        stack: &mut PodStack,
+    ) {
+        let polynomial_size = out.polynomial_size();
+        debug_assert_eq!(out.glwe_size(), self.glwe_size);
         debug_assert_eq!(ggsw.glwe_size(), self.glwe_size);
         debug_assert_eq!(ggsw.polynomial_size(), polynomial_size);
         debug_assert_eq!(fft.polynomial_size(), polynomial_size);
         debug_assert_eq!(ggsw.decomposition_level_count().0, 1);
 
-        let rotation = Rotation::new(degree, polynomial_size);
-        let acc = id_mut::<Scalar, u64>(acc.into_container());
+        let out = id_mut::<Scalar, u64>(out.into_container());
         let ggsw = ggsw.data();
 
         match self.isa {
             #[cfg(all(target_arch = "x86_64", feature = "avx512"))]
-            Isa::V4(simd) => x86::cmux(simd, self, acc, ggsw, rotation, fft, stack),
+            Isa::V4(simd) => x86::external_product(simd, self, out, input, ggsw, fft, stack),
             #[cfg(target_arch = "x86_64")]
-            Isa::V3(simd) => x86::cmux(simd, self, acc, ggsw, rotation, fft, stack),
+            Isa::V3(simd) => x86::external_product(simd, self, out, input, ggsw, fft, stack),
         }
+    }
+}
+
+/// `out += ggsw ⊡ glwe`: [`FusedCmux::add_external_product`] when there is a `fused_cmux`,
+/// [`add_external_product_assign`] otherwise.
+pub(crate) fn add_external_product_assign_with<Scalar: UnsignedTorus>(
+    fused_cmux: Option<FusedCmux>,
+    out: GlweCiphertextMutView<'_, Scalar>,
+    ggsw: FourierGgswCiphertextView<'_>,
+    glwe: GlweCiphertextView<'_, Scalar>,
+    fft: FftView<'_>,
+    stack: &mut PodStack,
+) {
+    match fused_cmux {
+        Some(fused_cmux) => fused_cmux.add_external_product(out, ggsw, glwe, fft, stack),
+        None => add_external_product_assign(out, ggsw, glwe, fft, stack),
     }
 }
 
@@ -230,10 +291,10 @@ mod tests {
         ContiguousEntityContainer, ContiguousEntityContainerMut,
     };
     use crate::core_crypto::commons::utils::izip_eq;
-    use crate::core_crypto::entities::{GgswCiphertext, GlweCiphertext};
+    use crate::core_crypto::entities::{GgswCiphertext, GlweCiphertext, GlweCiphertextOwned};
     use crate::core_crypto::fft_impl::fft64::crypto::ggsw::{
-        add_external_product_assign, add_external_product_assign_scratch,
-        fill_with_forward_fourier_scratch, FourierGgswCiphertext,
+        add_external_product_assign_scratch, fill_with_forward_fourier_scratch,
+        FourierGgswCiphertext,
     };
     use crate::core_crypto::fft_impl::fft64::math::fft::Fft;
     use rand::Rng;
@@ -291,8 +352,30 @@ mod tests {
         ]
     }
 
+    /// A GLWE ciphertext of random words, or of words drawn from `ties`.
+    fn random_glwe(
+        glwe_size: GlweSize,
+        polynomial_size: PolynomialSize,
+        ties: Option<&[u64]>,
+        rng: &mut impl Rng,
+    ) -> GlweCiphertextOwned<u64> {
+        let mut glwe = GlweCiphertext::new(
+            0u64,
+            glwe_size,
+            polynomial_size,
+            CiphertextModulus::new_native(),
+        );
+        glwe.as_mut().iter_mut().for_each(|x| {
+            *x = match ties {
+                None => rng.gen(),
+                Some(ties) => ties[rng.gen_range(0..ties.len())],
+            }
+        });
+        glwe
+    }
+
     #[test]
-    fn test_fused_cmux_matches_external_product() {
+    fn test_fused_cmux_matches_generic() {
         let isas = Isa::available();
         if isas.is_empty() {
             return;
@@ -347,21 +430,8 @@ mod tests {
 
                 let ties = tie_words(base_log.0);
                 for degree in degrees(polynomial_size.0, &mut rng) {
-                    for random in [true, false] {
-                        let mut acc = GlweCiphertext::new(
-                            0u64,
-                            glwe_size,
-                            polynomial_size,
-                            ciphertext_modulus,
-                        );
-                        acc.as_mut().iter_mut().for_each(|x| {
-                            *x = if random {
-                                rng.gen()
-                            } else {
-                                ties[rng.gen_range(0..ties.len())]
-                            }
-                        });
-
+                    for ties in [None, Some(&ties[..])] {
+                        let acc = random_glwe(glwe_size, polynomial_size, ties, &mut rng);
                         let mut expected = acc.clone();
                         let mut difference = acc.clone();
                         for (mut difference, acc) in izip_eq!(
@@ -398,6 +468,35 @@ mod tests {
                                 fused_cmux.isa
                             );
                         }
+                    }
+                }
+
+                // the external product alone, onto an output that already holds words
+                for ties in [None, Some(&ties[..])] {
+                    let glwe = random_glwe(glwe_size, polynomial_size, ties, &mut rng);
+                    let out = random_glwe(glwe_size, polynomial_size, None, &mut rng);
+                    let mut expected = out.clone();
+                    add_external_product_assign(
+                        expected.as_mut_view(),
+                        fourier_ggsw.as_view(),
+                        glwe.as_view(),
+                        fft,
+                        stack,
+                    );
+                    for fused_cmux in &fused_cmuxes {
+                        let mut fused = out.clone();
+                        fused_cmux.add_external_product(
+                            fused.as_mut_view(),
+                            fourier_ggsw.as_view(),
+                            glwe.as_view(),
+                            fft,
+                            stack,
+                        );
+                        assert_eq!(
+                            fused, expected,
+                            "{:?}, GLWE size {glwe_size:?}, {polynomial_size:?}, {base_log:?}",
+                            fused_cmux.isa
+                        );
                     }
                 }
             }

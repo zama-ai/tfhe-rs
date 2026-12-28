@@ -14,8 +14,11 @@ use crate::core_crypto::fft_impl::fft128::crypto::ggsw::{
 };
 use crate::core_crypto::fft_impl::fft128::math::fft::{Fft128, Fft128View};
 use crate::core_crypto::fft_impl::fft128::math::polynomial::Fourier128Polynomial;
+use crate::core_crypto::fft_impl::fft64::crypto::fused_cmux::{
+    add_external_product_assign_with, FusedCmux,
+};
 use crate::core_crypto::fft_impl::fft64::crypto::ggsw::{
-    add_external_product_assign, add_external_product_assign_scratch, update_with_fmadd_factor,
+    add_external_product_assign_scratch, update_with_fmadd_factor,
 };
 use crate::core_crypto::fft_impl::fft64::math::fft::{Fft, FftView};
 use aligned_vec::ABox;
@@ -572,6 +575,15 @@ pub fn multi_bit_non_deterministic_blind_rotate_assign<Scalar, OutputCont, KeyCo
         );
         let ct1 = &mut ct1;
 
+        // The external products in three passes around the FFT, if they support this key and
+        // this CPU
+        let fused_cmux = FusedCmux::new::<Scalar>(
+            multi_bit_bsk.glwe_size(),
+            multi_bit_bsk.polynomial_size(),
+            multi_bit_bsk.decomposition_base_log(),
+            multi_bit_bsk.decomposition_level_count(),
+        );
+
         let mut buffers = ComputationBuffers::new();
 
         buffers.resize(
@@ -603,7 +615,8 @@ pub fn multi_bit_non_deterministic_blind_rotate_assign<Scalar, OutputCont, KeyCo
             assert!(*ready);
 
             let multi_bit_fourier_ggsw = multi_bit_fourier_ggsw.lock().unwrap();
-            add_external_product_assign(
+            add_external_product_assign_with(
+                fused_cmux,
                 dst_ct,
                 multi_bit_fourier_ggsw.as_view(),
                 src_ct,
@@ -797,6 +810,15 @@ pub fn multi_bit_deterministic_blind_rotate_assign<Scalar, OutputCont, KeyCont>(
         );
         let ct1 = &mut ct1;
 
+        // The external products in three passes around the FFT, if they support this key and
+        // this CPU
+        let fused_cmux = FusedCmux::new::<Scalar>(
+            multi_bit_bsk.glwe_size(),
+            multi_bit_bsk.polynomial_size(),
+            multi_bit_bsk.decomposition_base_log(),
+            multi_bit_bsk.decomposition_level_count(),
+        );
+
         let mut buffers = ComputationBuffers::new();
 
         buffers.resize(
@@ -833,7 +855,8 @@ pub fn multi_bit_deterministic_blind_rotate_assign<Scalar, OutputCont, KeyCont>(
 
             let multi_bit_fourier_ggsw = multi_bit_fourier_ggsw.lock().unwrap();
 
-            add_external_product_assign(
+            add_external_product_assign_with(
+                fused_cmux,
                 dst_ct,
                 multi_bit_fourier_ggsw.as_view(),
                 src_ct,
@@ -1402,6 +1425,15 @@ pub fn std_multi_bit_non_deterministic_blind_rotate_assign<Scalar, OutputCont, K
         );
         let ct1 = &mut ct1;
 
+        // The external products in three passes around the FFT, if they support this key and
+        // this CPU
+        let fused_cmux = FusedCmux::new::<Scalar>(
+            multi_bit_bsk.glwe_size(),
+            multi_bit_bsk.polynomial_size(),
+            multi_bit_bsk.decomposition_base_log(),
+            multi_bit_bsk.decomposition_level_count(),
+        );
+
         let mut buffers = ComputationBuffers::new();
 
         buffers.resize(
@@ -1433,7 +1465,8 @@ pub fn std_multi_bit_non_deterministic_blind_rotate_assign<Scalar, OutputCont, K
             assert!(*ready);
 
             let multi_bit_fourier_ggsw = multi_bit_fourier_ggsw.lock().unwrap();
-            add_external_product_assign(
+            add_external_product_assign_with(
+                fused_cmux,
                 dst_ct,
                 multi_bit_fourier_ggsw.as_view(),
                 src_ct,
@@ -1662,6 +1695,15 @@ pub fn std_multi_bit_deterministic_blind_rotate_assign<Scalar, OutputCont, KeyCo
         );
         let ct1 = &mut ct1;
 
+        // The external products in three passes around the FFT, if they support this key and
+        // this CPU
+        let fused_cmux = FusedCmux::new::<Scalar>(
+            multi_bit_bsk.glwe_size(),
+            multi_bit_bsk.polynomial_size(),
+            multi_bit_bsk.decomposition_base_log(),
+            multi_bit_bsk.decomposition_level_count(),
+        );
+
         let mut buffers = ComputationBuffers::new();
 
         buffers.resize(
@@ -1698,7 +1740,8 @@ pub fn std_multi_bit_deterministic_blind_rotate_assign<Scalar, OutputCont, KeyCo
 
             let multi_bit_fourier_ggsw = multi_bit_fourier_ggsw.lock().unwrap();
 
-            add_external_product_assign(
+            add_external_product_assign_with(
+                fused_cmux,
                 dst_ct,
                 multi_bit_fourier_ggsw.as_view(),
                 src_ct,
