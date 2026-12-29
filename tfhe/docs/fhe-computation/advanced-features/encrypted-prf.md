@@ -10,6 +10,10 @@ This document explains the mechanism and steps to generate an oblivious encrypte
 
 The goal is to give to the server the possibility to generate a random value, which will be obtained in an encrypted format and will remain unknown to the server.
 
+{% hint style="info" %}
+This feature is available on GPU. See [GPU acceleration / Encrypted pseudo random values](../../configuration/gpu-acceleration/encrypted-prf.md) for setup and an example.
+{% endhint %}
+
 The main method for this is `FheUint::generate_oblivious_pseudo_random_custom_range` which returns an integer in the given range.
 Currently the range can only be in the form `[0, excluded_upper_bound)` with any `excluded_upper_bound` in `[1, 2^64)`.
 It follows a distribution close to the uniform.

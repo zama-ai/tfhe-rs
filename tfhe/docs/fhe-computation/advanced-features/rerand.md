@@ -4,6 +4,9 @@ This document explains the ciphertext re-randomization feature in TFHE-rs, desig
 
 To be secure under that model, **TFHE-rs** provides a re-randomization primitive that allows users to re-randomize ciphertexts before they are used as inputs to a predefined FHE program `F`. In this context, `F` should be understood as any FHE computation that must remain secure under the sIND-CPA^D model. All encrypted inputs to `F` must be re-randomized prior to execution.
 
+{% hint style="info" %}
+This feature is available on GPU. See [GPU acceleration / Ciphertexts Rerandomization](../../configuration/gpu-acceleration/rerand.md) for setup and an example.
+{% endhint %}
 
 ## Example: Re-randomization of two `FheUint64` values before addition
 

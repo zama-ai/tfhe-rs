@@ -4,6 +4,10 @@ This document describes how to use Rayon for parallel processing in **TFHE-rs**,
 
 [Rayon](https://crates.io/crates/rayon) is a popular Rust crate that simplifies writing multi-threaded code. You can use Rayon to write multi-threaded **TFHE-rs** code. However, due to the specifications of Rayon and **TFHE-rs**, certain setups are necessary.
 
+{% hint style="info" %}
+TFHE-rs also supports scheduling work across multiple GPUs; it is the GPU-side analogue of multi-threaded CPU execution via Rayon. See [GPU acceleration / Multi-GPU support](../../configuration/gpu-acceleration/multi-gpu.md).
+{% endhint %}
+
 ## Single-client application
 
 ### The problem

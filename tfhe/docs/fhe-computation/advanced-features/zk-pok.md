@@ -9,7 +9,7 @@ You can enable this feature using the flag: `--features=zk-pok` when building **
 {% endhint %}
 
 {% hint style="info" %}
-For GPU-accelerated proof generation and verification, see [GPU ZK-PoKs](../../configuration/gpu-acceleration/zk-pok.md).
+This feature is available on GPU. See [GPU acceleration / Zero-knowledge proofs](../../configuration/gpu-acceleration/zk-pok.md) for setup and an example.
 {% endhint %}
 
 To use this feature, you must first generate a **CRS** (Common Reference String). The CRS is a piece of cryptographic data that is necessary to ensure the security of zero-knowledge proofs. The CRS should be generated in advance and shared between all the clients and the server. A CRS can be reused for multiple encryptions with the same parameters.

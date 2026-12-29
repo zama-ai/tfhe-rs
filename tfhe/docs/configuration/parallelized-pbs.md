@@ -2,6 +2,10 @@
 
 This document describes the implementation and benefits of parallelized [Programmable Bootstrapping](../getting-started/security-and-cryptography.md#programmable-bootstrapping-pbs) (PBS) in **TFHE-rs**, including code examples for using multi-bit PBS parameters and ensuring deterministic execution.
 
+{% hint style="info" %}
+This feature is also available on GPU, where a dedicated multi-bit PBS parameter set yields the lowest per-operation latency. See [GPU TFHE-rs parameter sets](gpu-acceleration/run-on-gpu.md#gpu-tfhe-rs-parameter-sets) for setup.
+{% endhint %}
+
 ## Parallelized Programmable Bootstrapping
 
 Programmable Bootstrapping is inherently a sequential operation. However, some [recent results](https://marcjoye.github.io/papers/JP22ternary.pdf) showed that introducing parallelism is feasible at the expense of larger keys, thereby enhancing the performance of PBS. This new PBS is called a multi-bit PBS.

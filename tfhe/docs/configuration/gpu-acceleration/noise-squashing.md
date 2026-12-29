@@ -1,8 +1,6 @@
 # Noise squashing
 
-For security reasons, threshold decryption may require adding large amounts of random noise to ciphertext. Noise squashing is a technique applied beforehand to make space for that additional noise. Even after adding this extra random noise, decryption remains correct.
-
-**TFHE-rs**' High Level API provides APIs to do just that. In [advanced features](../../fhe-computation/advanced-features/noise-squashing.md), you can read about the CPU implementation of noise squashing. However, that operation can be accelerated through GPUs. This document describes how one can do that.
+When using threshold decryption through multi-party computation (MPC), large amounts of random noise must be added to ciphertexts before decryption. **TFHE-rs**' High Level API provides this functionality, please see [Noise squashing](../../fhe-computation/advanced-features/noise-squashing.md) for an explanation and a CPU example implementation.
 
 ## Configuration
 

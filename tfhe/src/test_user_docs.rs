@@ -251,6 +251,18 @@ mod test_gpu_doc {
         "../docs/configuration/gpu-acceleration/simple-example.md",
         configuration_gpu_simple_example
     );
+    doctest!(
+        "../docs/configuration/gpu-acceleration/encrypted-prf.md",
+        configuration_gpu_acceleration_encrypted_prf
+    );
+    doctest!(
+        "../docs/configuration/gpu-acceleration/transciphering.md",
+        configuration_gpu_acceleration_transciphering
+    );
+    doctest!(
+        "../docs/configuration/gpu-acceleration/rerand.md",
+        configuration_gpu_acceleration_rerand
+    );
 }
 
 #[cfg(feature = "hpu")]
