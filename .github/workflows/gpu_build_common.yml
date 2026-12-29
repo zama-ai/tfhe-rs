@@ -51,7 +51,7 @@ jobs:
     uses: ./.github/workflows/slab_setup.yml
     with:
       backend: aws
-      profile: gpu-build
+      profile: gpu-build-24
     permissions:
       contents: read
       id-token: write # Needed to join the Slab tailnet via OIDC
@@ -66,14 +66,6 @@ jobs:
     name: gpu_build_common/cuda-checks
     needs: setup-instance
     runs-on: ${{ needs.setup-instance.outputs.runner-name }}
-    strategy:
-      fail-fast: false
-      # explicit include-based build matrix, of known valid options
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            cuda: "12.8 12.2"
-            gcc: 9
     steps:
       - name: Checkout tfhe-rs
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -88,8 +80,8 @@ jobs:
       - name: Setup cloud GPU machine dependencies
         uses: ./.github/actions/gpu_setup
         with:
-          cuda-version: ${{ matrix.cuda }}
-          gcc-version: ${{ matrix.gcc }}
+          cuda-version: "12.8 12.2"
+          gcc-version: 9
           cloud-provider: ${{ needs.setup-instance.outputs.cloud-provider }}
           requires-a-gpu: "false"
 
