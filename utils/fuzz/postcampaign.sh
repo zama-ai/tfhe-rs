@@ -87,9 +87,6 @@ trap 'rm -rf "$WORK"' EXIT
 
 export AFL_SKIP_CPUFREQ=1
 export RAYON_NUM_THREADS=1
-# Workaround for a cmin bug in persistent mode: https://github.com/AFLplusplus/AFLplusplus/issues/2826
-# Should be removed once the fixed version is integrated to cargo-afl.
-export AFL_NO_FORKSRV=1
 
 # Content-dedup the regular files directly under the given source dirs into "$1".
 #
