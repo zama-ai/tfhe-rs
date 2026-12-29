@@ -1,6 +1,7 @@
 // Verification traces of the bitwise AND / OR / XOR, on radix ciphertexts
-// (host_bitop) and on boolean blocks (host_boolean_bitop). Test builds only:
-// the file compiles to nothing without VERIFICATION_TRACE.
+// (host_bitop), on boolean blocks (host_boolean_bitop) and between a radix
+// ciphertext and a clear scalar (host_scalar_bitop). Test builds only: the
+// file compiles to nothing without VERIFICATION_TRACE.
 #ifdef VERIFICATION_TRACE
 
 #include "trace_inplace_op.cuh"
@@ -12,20 +13,47 @@ namespace {
 
 using namespace verification;
 
-/// @brief Name of the op in the trace file names.
-/// @param op  AND, OR or XOR, not a scalar variant
+/// @brief Name of the op in the trace file names, the same for an op and its
+/// scalar variant.
+/// @param op  AND, OR, XOR or one of their scalar variants
 const char *bitop_name(BITOP_TYPE op) {
   switch (op) {
   case BITOP_TYPE::BITAND:
+  case BITOP_TYPE::SCALAR_BITAND:
     return "and";
   case BITOP_TYPE::BITOR:
+  case BITOP_TYPE::SCALAR_BITOR:
     return "or";
   case BITOP_TYPE::BITXOR:
+  case BITOP_TYPE::SCALAR_BITXOR:
     return "xor";
   default:
     return "unknown";
   }
 }
+
+/// @brief Two values of [0, 3] per block. Every pair appears once per 16
+/// blocks, to check an op on every combination of two per-block inputs.
+///
+///   block  0  1  2  3  4  5  6  7  8 ...
+///   low    0  1  2  3  0  1  2  3  0 ...
+///   high   3  3  3  3  2  2  2  2  1 ...
+struct AllPairs {
+  /// @brief Block i holds i % 4
+  std::vector<uint64_t> low;
+  /// @brief Block i holds 3 - (i / 4) % 4. It starts at 3 so that the first
+  /// blocks, the only ones of a short operand, are not stuck at 0
+  std::vector<uint64_t> high;
+
+  /// @param num_blocks  Length of low and of high
+  explicit AllPairs(uint32_t num_blocks) : low(num_blocks), high(num_blocks) {
+    for (uint32_t i = 0; i < num_blocks; i++) {
+      low[i] = i % TRACE_MESSAGE_MODULUS;
+      high[i] = TRACE_MESSAGE_MODULUS - 1 -
+                (i / TRACE_MESSAGE_MODULUS) % TRACE_MESSAGE_MODULUS;
+    }
+  }
+};
 
 } // namespace
 
@@ -37,27 +65,15 @@ uint32_t cuda_verification_trace_bitop_64(const char *out_dir,
 
   TraceGpu gpu(gpu_index);
 
-  // host_bitop runs the same bivariate PBS on every block whatever the input
-  // degrees. The degrees only set the degree it claims for each output block,
-  // which the replay checks against the values it draws. CudaServerKey::bitand
-  // / bitor / bitxor pass operands with empty carries (they full-propagate the
-  // others first), so a block degree is in [0, 3]. Two traces per op type:
+  // host_bitop runs the same PBS whatever the input degrees. They only set
+  // the output degrees it claims, which the replay checks. Two traces per op:
   //
-  //   file suffix     block     0  1  2  3  4  5  6  7  8 ...
-  //   (none)          lhs, rhs  3  3  3  3  3  3  3  3  3 ...
-  //   _mixed_degrees  lhs       0  1  2  3  0  1  2  3  0 ...
-  //                   rhs       0  0  0  0  1  1  1  1  2 ...
-  //
-  // The first one is the usual case, two encrypted operands. The second one
-  // holds every (lhs, rhs) degree pair once per 16 blocks. Degrees under 3
-  // happen for instance on trivial zero blocks, which have degree 0.
+  //   file suffix     lhs degrees   rhs degrees
+  //   (none)          3             3              two encrypted operands
+  //   _mixed_degrees  AllPairs low  AllPairs high  e.g. with trivial zeros
   const uint64_t max_degree = TRACE_MESSAGE_MODULUS - 1;
-  std::vector<uint64_t> mixed_lhs(num_blocks), mixed_rhs(num_blocks);
-  for (uint32_t i = 0; i < num_blocks; i++) {
-    mixed_lhs[i] = i % TRACE_MESSAGE_MODULUS;
-    mixed_rhs[i] = (i / TRACE_MESSAGE_MODULUS) % TRACE_MESSAGE_MODULUS;
-  }
-  /// @brief One row group of the table above
+  const AllPairs mixed(num_blocks);
+  /// @brief One row of the table above
   struct DegreePattern {
     /// @brief Appended to the trace file name, before .trace
     const char *file_suffix;
@@ -66,7 +82,7 @@ uint32_t cuda_verification_trace_bitop_64(const char *out_dir,
   };
   const std::vector<uint64_t> full(num_blocks, max_degree);
   const DegreePattern patterns[] = {{"", full, full},
-                                    {"_mixed_degrees", mixed_lhs, mixed_rhs}};
+                                    {"_mixed_degrees", mixed.low, mixed.high}};
 
   uint32_t written = 0;
   for (BITOP_TYPE op_type :
@@ -148,6 +164,67 @@ uint32_t cuda_verification_trace_boolean_bitop_64(const char *out_dir,
       }
     }
   }
+  gpu.release();
+  return written;
+}
+
+uint32_t cuda_verification_trace_scalar_bitop_64(const char *out_dir,
+                                                 uint32_t gpu_index,
+                                                 uint32_t num_blocks) {
+  PANIC_IF_FALSE(num_blocks > 0,
+                 "Cuda error (verification trace): num_blocks must be > 0");
+
+  TraceGpu gpu(gpu_index);
+
+  // K clear blocks, the low base 4 digits of the scalar. Blocks under K get a
+  // PBS whose LUT is picked by the clear block. From K up, AND zeroes them, OR
+  // and XOR keep them. One trace per op and per K, here K = 6 on 8 blocks:
+  //
+  //   clear block   0  1  2  3  0  1          first K of AllPairs low
+  //   input degree  3  3  3  3  2  2  2  2    AllPairs high
+  const AllPairs pattern(num_blocks);
+  auto const &clear_pattern = pattern.low;
+  auto const &degrees = pattern.high;
+  auto clear_pattern_bytes = safe_mul_sizeof<uint64_t>(num_blocks);
+  auto *d_clear_pattern = static_cast<uint64_t *>(
+      cuda_malloc_async(clear_pattern_bytes, gpu.stream(), gpu.gpu_index()));
+  cuda_memcpy_async_to_gpu(d_clear_pattern, clear_pattern.data(),
+                           clear_pattern_bytes, gpu.stream(), gpu.gpu_index());
+
+  uint32_t written = 0;
+  for (BITOP_TYPE op_type :
+       {BITOP_TYPE::SCALAR_BITAND, BITOP_TYPE::SCALAR_BITOR,
+        BITOP_TYPE::SCALAR_BITXOR}) {
+    for (uint32_t num_clear_blocks = 0; num_clear_blocks <= num_blocks;
+         num_clear_blocks++) {
+      // The replay needs the clear blocks to compute the expected result.
+      std::vector<uint64_t> op_args = {(uint64_t)op_type};
+      op_args.insert(op_args.end(), clear_pattern.begin(),
+                     clear_pattern.begin() + num_clear_blocks);
+      trace_inplace_op(
+          gpu, "scalar_bitop", {{degrees, NoiseLevel::NOMINAL}}, op_args,
+          std::string(out_dir) + "/scalar_bitop_b" +
+              std::to_string(num_blocks) + "_" + bitop_name(op_type) +
+              "_clear" + std::to_string(num_clear_blocks) + ".trace",
+          [&](int8_t **mem) {
+            scratch_cuda_integer_scalar_bitop_inplace_64_async(
+                gpu.streams(), mem, gpu.bsk_params(), gpu.ksk_params(),
+                num_blocks, TRACE_MESSAGE_MODULUS, TRACE_CARRY_MODULUS, op_type,
+                true);
+          },
+          [&](CudaRadixCiphertextFFI *cts, int8_t *mem) {
+            cuda_integer_scalar_bitop_inplace_64_async(
+                gpu.streams(), &cts[0], d_clear_pattern, clear_pattern.data(),
+                num_clear_blocks, mem, gpu.bsks(), gpu.ksks());
+          },
+          [&](int8_t **mem) {
+            cleanup_cuda_integer_scalar_bitop_inplace_64(gpu.streams(), mem);
+          });
+      written++;
+    }
+  }
+  cuda_drop_async(d_clear_pattern, gpu.stream(), gpu.gpu_index());
+  cuda_synchronize_stream(gpu.stream(), gpu.gpu_index());
   gpu.release();
   return written;
 }

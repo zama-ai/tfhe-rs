@@ -563,6 +563,11 @@ private:
       }
       break;
     }
+    case Kernel::MEMSET_ZERO: {
+      for (auto address : buf.at(0))
+        writes.push_back({address, trivial(0)});
+      break;
+    }
     case Kernel::ADDITION: {
       for (size_t i = 0; i < buf.at(0).size(); i++)
         writes.push_back(
