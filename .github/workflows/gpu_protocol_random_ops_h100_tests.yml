@@ -56,14 +56,6 @@ jobs:
     name: gpu_protocol_random_ops_h100_tests/cuda-tests
     needs: [setup-instance]
     runs-on: ${{ needs.setup-instance.outputs.runner-name }}
-    strategy:
-      fail-fast: false
-      # explicit include-based build matrix, of known valid options
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            cuda: "12.8 12.2"
-            gcc: 12
     timeout-minutes: 780 # 13 hours, sized for the default 10 hours budget
     outputs:
       seed: ${{ steps.seed.outputs.seed }}
@@ -77,8 +69,8 @@ jobs:
       - name: Setup cloud GPU machine dependencies
         uses: ./.github/actions/gpu_setup
         with:
-          cuda-version: ${{ matrix.cuda }}
-          gcc-version: ${{ matrix.gcc }}
+          cuda-version: "12.8 12.2"
+          gcc-version: 12
           cloud-provider: ${{ needs.setup-instance.outputs.cloud-provider }}
 
       - name: Install latest stable

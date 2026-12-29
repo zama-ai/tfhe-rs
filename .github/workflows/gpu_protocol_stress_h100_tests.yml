@@ -48,14 +48,6 @@ jobs:
       group: ${{ github.workflow_ref }}_${{github.event_name}}
       cancel-in-progress: true
     runs-on: ${{ needs.setup-instance.outputs.runner-name }}
-    strategy:
-      fail-fast: false
-      # explicit include-based build matrix, of known valid options
-      matrix:
-        include:
-          - os: ubuntu-22.04
-            cuda: "12.8 12.2"
-            gcc: 12
     timeout-minutes: 300 # 5 hours, the run itself is around 2
     steps:
       - name: Checkout tfhe-rs
@@ -67,8 +59,8 @@ jobs:
       - name: Setup cloud GPU machine dependencies
         uses: ./.github/actions/gpu_setup
         with:
-          cuda-version: ${{ matrix.cuda }}
-          gcc-version: ${{ matrix.gcc }}
+          cuda-version: "12.8 12.2"
+          gcc-version: 12
           cloud-provider: ${{ needs.setup-instance.outputs.cloud-provider }}
 
       - name: Install latest stable
