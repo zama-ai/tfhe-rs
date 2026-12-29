@@ -110,6 +110,24 @@ void reference_bitop(OpInfo const &op, Values const &in, Values &out) {
   }
 }
 
+/// full_propagation, op args {num_blocks}. Inputs {ct}, outputs {ct}. The
+/// blocks are the digits of an integer in base message_modulus, with carries
+/// left in them. The output is that integer with every digit reduced, modulo
+/// message_modulus^num_blocks: the carry of the last block is dropped.
+void reference_full_propagation(OpInfo const &op, Values const &in,
+                                Values &out) {
+  uint64_t msg = op.space.message_modulus;
+  auto const &blocks = in.at(0);
+  out.resize(1);
+  out[0].resize(blocks.size());
+  uint64_t carry = 0;
+  for (size_t i = 0; i < blocks.size(); i++) {
+    uint64_t t = blocks[i] + carry;
+    out[0][i] = t % msg;
+    carry = t / msg;
+  }
+}
+
 /// Writes the expected outputs of the op on `in` into `out`.
 using Reference = void (*)(OpInfo const &, Values const &, Values &);
 const std::map<std::string, Reference> REPLAY_REFERENCES = {
@@ -117,6 +135,7 @@ const std::map<std::string, Reference> REPLAY_REFERENCES = {
     {"cmux", reference_cmux},
     {"bitop", reference_bitop},
     {"boolean_bitop", reference_bitop},
+    {"full_propagation", reference_full_propagation},
 };
 
 // ---------------------------------------------------------------------------

@@ -63,6 +63,21 @@ uint32_t cuda_verification_trace_bitop_64(const char *out_dir,
 /// @return the number of traces written
 uint32_t cuda_verification_trace_boolean_bitop_64(const char *out_dir,
                                                   uint32_t gpu_index);
+
+/// @brief Records host_full_propagate_inplace on num_blocks blocks with the
+/// GPU default 2_2 parameters, for (degree, noise level) of the input blocks
+/// in {(3, 1), (3, 2), (6, 2), (15, 5)}: four traces written to
+/// out_dir/full_propagation_b<n>_deg<d>_noise<l>.trace. The op picks its path
+/// from this metadata, each pair takes a different one.
+///
+/// Keys and inputs are zero: the recorded algorithm does not depend on data.
+///
+/// @param out_dir     Existing directory the traces are written to
+/// @param num_blocks  Blocks of the ciphertext
+/// @return the number of traces written
+uint32_t cuda_verification_trace_full_propagation_64(const char *out_dir,
+                                                     uint32_t gpu_index,
+                                                     uint32_t num_blocks);
 }
 
 #endif // CUDA_VERIFICATION_TRACE_ENTRY_H
