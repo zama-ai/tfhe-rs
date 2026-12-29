@@ -599,7 +599,7 @@ clippy_rustdoc: install_rs_check_toolchain
 	fi && \
 	CARGO_TERM_QUIET=true CLIPPYFLAGS="-D warnings" RUSTDOCFLAGS="--no-run --test-builder ./scripts/clippy_driver.sh -Z unstable-options" \
 		cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" test --doc \
-		--features=shortint,integer,zk-pok,pbs-stats,strings,experimental,experimental-graph \
+		--features=shortint,integer,zk-pok,pbs-stats,strings,experimental,experimental-graph,numa \
 		-p tfhe -- --nocapture && \
 	CARGO_TERM_QUIET=true CLIPPYFLAGS="-D warnings" RUSTDOCFLAGS="--no-run --test-builder ./scripts/clippy_driver.sh -Z unstable-options" \
 		cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" test --doc \
@@ -685,6 +685,9 @@ clippy_all_targets: install_rs_check_toolchain
 		-p tfhe -- --no-deps -D warnings
 	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
 		--features=shortint,integer,internal-keycache,zk-pok,strings,pbs-stats,experimental,experimental-graph \
+		-p tfhe -- --no-deps -D warnings
+	RUSTFLAGS="$(RUSTFLAGS)" cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" clippy --all-targets \
+		--features=shortint,integer,internal-keycache,numa \
 		-p tfhe -- --no-deps -D warnings
 
 .PHONY: clippy_tfhe_csprng # Run clippy lints on tfhe-csprng
@@ -1415,6 +1418,11 @@ test_shortint:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
 		--features=shortint,internal-keycache -p tfhe -- shortint::
 
+.PHONY: test_numa # Run the tests of the NUMA placement of the server keys and threads (Linux only)
+test_numa:
+	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
+		--features=shortint,integer,internal-keycache,numa -p tfhe -- numa::
+
 .PHONY: test_transciphering # Run all the tests for the transciphering module
 test_transciphering:
 	RUSTFLAGS="$(RUSTFLAGS)" cargo test --profile $(CARGO_PROFILE) \
@@ -1896,7 +1904,7 @@ doc: install_rs_check_toolchain
 	DOCS_RS=1 \
 	RUSTDOCFLAGS="--html-in-header katex-header.html" \
 	cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" doc \
-		--features=shortint,integer,strings,gpu,internal-keycache,experimental,zk-pok --no-deps -p tfhe
+		--features=shortint,integer,strings,gpu,internal-keycache,experimental,zk-pok,numa --no-deps -p tfhe
 
 .PHONY: docs # Build rust doc alias for doc
 docs: doc
@@ -1907,7 +1915,7 @@ lint_doc: install_rs_check_toolchain
 	DOCS_RS=1 \
 	RUSTDOCFLAGS="--html-in-header katex-header.html -Dwarnings" \
 	cargo "$(CARGO_RS_CHECK_TOOLCHAIN)" doc \
-		--features=shortint,integer,strings,gpu,internal-keycache,experimental,zk-pok -p tfhe --no-deps
+		--features=shortint,integer,strings,gpu,internal-keycache,experimental,zk-pok,numa -p tfhe --no-deps
 
 .PHONY: lint_docs # Build rust doc with linting enabled alias for lint_doc
 lint_docs: lint_doc
