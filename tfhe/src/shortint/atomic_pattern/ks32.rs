@@ -279,8 +279,8 @@ impl GatherableBlindRotation for KS32AtomicPatternServerKey {
         accumulators: &mut [&mut GlweCiphertextOwned<u64>],
     ) {
         // The inputs of the batch in one list, keyswitched together: with a one-hot keyswitch key,
-        // the inputs share the reads of the GLWE ciphertexts they have in common, a classic one
-        // keyswitches the inputs one after the other
+        // the inputs share the reads of the GLWE ciphertexts they have in common, with a classic
+        // one each row of the key is read once for a group of inputs
         let mut input_list = LweCiphertextList::new(
             0,
             self.key_switching_key

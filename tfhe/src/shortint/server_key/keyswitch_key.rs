@@ -6,13 +6,13 @@ use tfhe_versionable::Versionize;
 
 use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::prelude::{
-    keyswitch_lwe_ciphertext_with_scalar_change, one_hot_keyswitch_lwe_ciphertext,
-    one_hot_keyswitch_lwe_ciphertext_list, CastFrom, CastInto, CiphertextModulus, Container,
-    ContainerMut, ContiguousEntityContainer, ContiguousEntityContainerMut, DecompositionBaseLog,
-    DecompositionLevelCount, LweCiphertext, LweCiphertextList, LweDimension,
-    LweKeyswitchKeyConformanceParams, LweKeyswitchKeyOwned, LweOneHotKeyswitchKeyConformanceParams,
-    LweOneHotKeyswitchKeyOwned, LweSize, SeededLweKeyswitchKeyOwned,
-    SeededLweOneHotKeyswitchKeyOwned, UnsignedInteger, UnsignedTorus,
+    keyswitch_lwe_ciphertext_list_with_scalar_change, keyswitch_lwe_ciphertext_with_scalar_change,
+    one_hot_keyswitch_lwe_ciphertext, one_hot_keyswitch_lwe_ciphertext_list, CastFrom, CastInto,
+    CiphertextModulus, Container, ContainerMut, DecompositionBaseLog, DecompositionLevelCount,
+    LweCiphertext, LweCiphertextList, LweDimension, LweKeyswitchKeyConformanceParams,
+    LweKeyswitchKeyOwned, LweOneHotKeyswitchKeyConformanceParams, LweOneHotKeyswitchKeyOwned,
+    LweSize, SeededLweKeyswitchKeyOwned, SeededLweOneHotKeyswitchKeyOwned, UnsignedInteger,
+    UnsignedTorus,
 };
 use crate::shortint::backward_compatibility::server_key::keyswitch_key::{
     ShortintCompressedKeyswitchKeyVersions, ShortintKeyswitchKeyVersions,
@@ -111,8 +111,10 @@ impl<Scalar: UnsignedInteger> ShortintKeyswitchKey<Scalar> {
     /// `output_list`, with the output of [`Self::keyswitch`] for that ciphertext.
     ///
     /// A one-hot key keyswitches the list with
-    /// [`one_hot_keyswitch_lwe_ciphertext_list`], which reads each GLWE ciphertext of the key once
-    /// for a group of ciphertexts; a classic key keyswitches the ciphertexts one after the other.
+    /// [`one_hot_keyswitch_lwe_ciphertext_list`], whose ciphertexts share the reads of the GLWE
+    /// ciphertexts of the key they have in common; a classic key with
+    /// [`keyswitch_lwe_ciphertext_list_with_scalar_change`], which reads each row of the key once
+    /// for a group of ciphertexts.
     /// The list is keyswitched on the calling thread.
     ///
     /// # Panics
@@ -141,9 +143,7 @@ impl<Scalar: UnsignedInteger> ShortintKeyswitchKey<Scalar> {
 
         match self {
             Self::Classic(ksk) => {
-                for (input, mut output) in input_list.iter().zip(output_list.iter_mut()) {
-                    keyswitch_lwe_ciphertext_with_scalar_change(ksk, &input, &mut output);
-                }
+                keyswitch_lwe_ciphertext_list_with_scalar_change(ksk, input_list, output_list)
             }
             Self::OneHot(ksk) => {
                 one_hot_keyswitch_lwe_ciphertext_list(ksk, input_list, output_list)
