@@ -1,8 +1,8 @@
 use crate::integer::server_key::radix_parallel::test_harness::{
-    default_scalar_fixed_cases, ExecuteOn, RadixInputSize, TestBuilder, TestContext, TestScalar,
+    default_scalar_fixed_cases, ExecuteOn, TestBuilder, TestContext, TestScalar,
 };
 use crate::integer::server_key::radix_parallel::tests_unsigned::{
-    narrow_scalar_cases, CpuFunctionExecutor,
+    narrow_scalar_cases, narrow_scalar_input_sizes, CpuFunctionExecutor,
 };
 use crate::integer::tests::create_parameterized_test;
 use crate::integer::tests::uint::Uint;
@@ -69,15 +69,6 @@ where
         CpuFunctionExecutor::new(&ServerKey::unsigned_overflowing_scalar_add_parallelized::<u8>);
     executor.setup_with_server_key(ctx.server_key());
     narrow_scalar_overflowing_scalar_add_test(&ctx, executor);
-}
-
-/// Block counts for the tests of a scalar narrower than the radix: one block, the scalar's
-/// width, one block past it and twice it.
-fn narrow_scalar_input_sizes(ctx: &TestContext) -> Vec<RadixInputSize> {
-    let scalar_width = u8::BITS.div_ceil(ctx.bits_per_block());
-    [1, scalar_width, scalar_width + 1, 2 * scalar_width]
-        .map(RadixInputSize::new)
-        .to_vec()
 }
 
 /// Only the cases a scalar narrower than the radix adds, see [`narrow_scalar_cases`].

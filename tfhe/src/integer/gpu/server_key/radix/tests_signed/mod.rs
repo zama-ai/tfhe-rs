@@ -342,6 +342,35 @@ where
     }
 }
 
+impl<'a, F, Scalar> FunctionExecutor<(Scalar, &'a SignedRadixCiphertext), SignedRadixCiphertext>
+    for GpuFunctionExecutor<F>
+where
+    Scalar: crate::integer::IntoRadixClear<Clear = num_bigint::BigInt>,
+    F: Fn(
+        &CudaServerKey,
+        Scalar,
+        &CudaSignedRadixCiphertext,
+        &CudaStreams,
+    ) -> CudaSignedRadixCiphertext,
+{
+    fn setup(&mut self, cks: &RadixClientKey, sks: Arc<ServerKey>) {
+        self.setup_from_keys(cks, &sks);
+    }
+
+    fn execute(
+        &mut self,
+        (lhs, rhs): (Scalar, &'a SignedRadixCiphertext),
+    ) -> SignedRadixCiphertext {
+        let context = self
+            .context
+            .as_ref()
+            .expect("setup was not properly called");
+        let rhs = CudaSignedRadixCiphertext::from_signed_radix_ciphertext(rhs, &context.streams);
+        let result = (self.func)(&context.sks, lhs, &rhs, &context.streams);
+        result.to_signed_radix_ciphertext(&context.streams)
+    }
+}
+
 /// For unchecked/default binary functions with one scalar input
 impl<'a, F> FunctionExecutor<(&'a SignedRadixCiphertext, i64), SignedRadixCiphertext>
     for GpuFunctionExecutor<F>

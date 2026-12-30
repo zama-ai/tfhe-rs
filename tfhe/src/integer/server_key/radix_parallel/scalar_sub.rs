@@ -1,7 +1,6 @@
 use super::scalar_add::ScalarOverflowFlagSource;
 use super::CarryPropagation;
 use crate::core_crypto::prelude::Cleartext;
-use crate::integer::block_decomposition::{BlockDecomposer, DecomposableInto};
 use crate::integer::ciphertext::IntegerRadixCiphertext;
 use crate::integer::server_key::radix::neg::NegatedDegreeIter;
 use crate::integer::{
@@ -67,15 +66,12 @@ impl ServerKey {
 
     pub fn unchecked_left_scalar_sub<Scalar, T>(&self, scalar: Scalar, rhs: &T) -> T
     where
-        Scalar: DecomposableInto<u8>,
+        Scalar: IntoRadixClear<Clear = T::Clear>,
         T: IntegerRadixCiphertext,
     {
         // a - b <=> a + (-b)
         let mut neg_rhs = self.unchecked_neg(rhs);
-        let scalar_blocks =
-            BlockDecomposer::with_early_stop_at_zero(scalar, self.message_modulus().0.ilog2())
-                .iter_as::<u8>();
-        self.unchecked_add_assign_scalar_blocks(&mut neg_rhs, scalar_blocks);
+        self.unchecked_scalar_add_assign(&mut neg_rhs, scalar);
         neg_rhs
     }
 
@@ -85,7 +81,7 @@ impl ServerKey {
         rhs: &T,
     ) -> Result<(), CheckError>
     where
-        Scalar: DecomposableInto<u8>,
+        Scalar: IntoRadixClear<Clear = T::Clear>,
         T: IntegerRadixCiphertext,
     {
         // We do scalar - ct by doing scalar + (-ct)
@@ -100,28 +96,28 @@ impl ServerKey {
             .zip(neg_degree_iter)
             .map(|(block, neg_degree)| (neg_degree, block.message_modulus, block.carry_modulus));
 
-        let scalar_blocks =
-            BlockDecomposer::with_early_stop_at_zero(scalar, self.message_modulus().0.ilog2())
-                .iter_as::<u8>();
+        let scalar_blocks = scalar
+            .into_clear()
+            .radix_blocks(self.message_modulus().0.ilog2(), rhs.blocks().len())
+            .stop_at_zero()
+            .iter_as::<u8>();
         Self::is_scalar_add_possible_impl(block_metadata_iter, scalar_blocks)
     }
 
     pub fn left_scalar_sub_parallelized<Scalar, T>(&self, scalar: Scalar, rhs: &T) -> T
     where
-        Scalar: DecomposableInto<u8>,
+        Scalar: IntoRadixClear<Clear = T::Clear>,
         T: IntegerRadixCiphertext,
     {
         let rhs = self.clean_for_default_op(rhs);
 
         // a - b <=> a + (-b) <=> a + (!b + 1) <=> !b + a + 1
         let mut flipped_ct = self.bitnot(rhs.as_ref());
-        let scalar_blocks = BlockDecomposer::with_block_count(
-            scalar,
-            self.message_modulus().0.ilog2(),
-            rhs.blocks().len(),
-        )
-        .iter_as::<u8>()
-        .collect();
+        let scalar_blocks = scalar
+            .into_clear()
+            .radix_blocks(self.message_modulus().0.ilog2(), rhs.blocks().len())
+            .iter_as::<u8>()
+            .collect();
         let (input_carry, compute_overflow) = (true, false);
         self.add_assign_scalar_blocks_parallelized(
             &mut flipped_ct,

@@ -1056,3 +1056,12 @@ fn test_propagation_at_block_limits() {
         }
     }
 }
+
+/// Block counts for the tests of a scalar narrower than the radix: one block, the scalar's
+/// width, one block past it and twice it.
+pub(crate) fn narrow_scalar_input_sizes(ctx: &TestContext) -> Vec<RadixInputSize> {
+    let scalar_width = u8::BITS.div_ceil(ctx.bits_per_block());
+    [1, scalar_width, scalar_width + 1, 2 * scalar_width]
+        .map(RadixInputSize::new)
+        .to_vec()
+}

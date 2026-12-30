@@ -22,8 +22,6 @@ use crate::high_level_api::traits::{
 };
 use crate::integer::bigint::{U1024, U2048, U512};
 use crate::integer::block_decomposition::DecomposableInto;
-#[cfg(feature = "gpu")]
-use crate::integer::gpu::ciphertext::CudaUnsignedRadixCiphertext;
 #[cfg(feature = "hpu")]
 use crate::integer::hpu::ciphertext::HpuRadixCiphertext;
 use crate::integer::U256;
@@ -2043,10 +2041,8 @@ macro_rules! define_scalar_ops {
                         #[cfg(feature = "gpu")]
                         InternalServerKey::Cuda(cuda_key) => {
                             let streams = &cuda_key.streams;
-                                let mut result: CudaUnsignedRadixCiphertext = cuda_key.pbs_key().create_trivial_radix(
-                                    lhs, rhs.ciphertext.on_gpu(streams).ciphertext.info.blocks.len(), streams);
-                                cuda_key.pbs_key().sub_assign(&mut result, &rhs.ciphertext.on_gpu(streams), streams);
-                                RadixCiphertext::Cuda(result)
+                            let result = cuda_key.pbs_key().left_scalar_sub(lhs, &*rhs.ciphertext.on_gpu(streams), streams);
+                            RadixCiphertext::Cuda(result)
                         }
                         #[cfg(feature = "hpu")]
                         InternalServerKey::Hpu(_device) => {

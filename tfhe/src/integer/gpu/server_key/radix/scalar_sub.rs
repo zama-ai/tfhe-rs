@@ -85,6 +85,22 @@ impl CudaServerKey {
         result
     }
 
+    pub(crate) fn left_scalar_sub<Scalar, T>(
+        &self,
+        lhs: Scalar,
+        rhs: &T,
+        streams: &CudaStreams,
+    ) -> T
+    where
+        Scalar: IntoRadixClear<Clear = T::Clear>,
+        T: CudaIntegerRadixCiphertext,
+    {
+        let mut result =
+            self.create_trivial_radix(lhs.into_clear(), rhs.as_ref().info.blocks.len(), streams);
+        self.sub_assign(&mut result, rhs, streams);
+        result
+    }
+
     pub fn get_scalar_sub_size_on_gpu<T: CudaIntegerRadixCiphertext>(
         &self,
         ct: &T,
