@@ -174,7 +174,8 @@ where
         StandardAtomicPatternClientKey::from_raw_parts(glwe_secret_key, lwe_secret_key, params);
     let cks = ClientKey::from_raw_parts(crate::shortint::ClientKey {
         atomic_pattern: AtomicPatternClientKey::Standard(std_cks),
-    });
+    })
+    .unwrap();
 
     // Single GPU: a multi-GPU stream set would split the work across devices.
     let streams = CudaStreams::new_single_gpu(GpuIndex::new(0));
