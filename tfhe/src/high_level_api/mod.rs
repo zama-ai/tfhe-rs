@@ -201,6 +201,8 @@ pub enum FheTypes {
     Int512 = 31,
     Int1024 = 32,
     Int2048 = 33,
+    // Discriminants of removed types must not be reused, see the retired list in
+    // `fhe_types_do_not_reuse_retired_discriminants`
 }
 
 /// Intrinsic shape of a [`FheTypes`]: how many bits it holds and how they are interpreted.

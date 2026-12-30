@@ -22,6 +22,7 @@ mod zk;
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
 #[repr(C)]
 #[allow(non_camel_case_types)]
+#[cfg_attr(test, derive(strum::EnumIter))]
 pub enum FheTypes {
     Type_FheBool = 0,
 
@@ -51,6 +52,7 @@ pub enum FheTypes {
     Type_FheInt512 = 31,
     Type_FheInt1024 = 32,
     Type_FheInt2048 = 33,
+    // Discriminants must match the ones of `crate::FheTypes`
 }
 
 impl From<crate::FheTypes> for FheTypes {
@@ -92,5 +94,12 @@ fn fhe_types_enum_to_int_compatible() {
         let c_value = FheTypes::from(rust_value);
 
         assert_eq!(rust_value as i32, c_value as i32)
+    }
+
+    for c_value in FheTypes::iter() {
+        let rust_value = crate::FheTypes::from_repr(c_value as i32)
+            .unwrap_or_else(|| panic!("{c_value:?} has no hlapi counterpart"));
+
+        assert_eq!(FheTypes::from(rust_value), c_value);
     }
 }

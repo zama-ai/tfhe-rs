@@ -123,6 +123,7 @@ impl<const N: usize> From<StaticSignedBigInt<N>> for JsValue {
 
 #[wasm_bindgen]
 #[derive(Clone, Copy)]
+#[cfg_attr(test, derive(Debug, PartialEq, Eq, strum::EnumIter))]
 pub enum FheTypes {
     Bool = 0,
 
@@ -151,6 +152,7 @@ pub enum FheTypes {
     Int512 = 31,
     Int1024 = 32,
     Int2048 = 33,
+    // Discriminants must match the ones of `crate::FheTypes`
 }
 
 impl From<crate::FheTypes> for FheTypes {
@@ -555,6 +557,12 @@ mod test {
                 wasm_type as i32, hlapi_type as i32,
                 "discriminant mismatch for {hlapi_type:?}"
             );
+        }
+
+        for wasm_type in FheTypes::iter() {
+            let hlapi_type = crate::FheTypes::from_repr(wasm_type as i32)
+                .unwrap_or_else(|| panic!("{wasm_type:?} has no hlapi counterpart"));
+            assert_eq!(FheTypes::from(hlapi_type), wasm_type);
         }
     }
 }
