@@ -430,6 +430,14 @@ impl ParameterSetConformant for CompactCiphertextList {
             return false;
         }
 
+        // Early return if the list is considered empty
+        match (ct_list.is_empty(), info.is_empty()) {
+            (true, true) => return true,
+            (true, false) => return false,
+            (false, true) => return false,
+            (false, false) => {}
+        }
+
         let is_packed = self.is_packed();
         let is_unpacked = !is_packed;
         let forbid_unpacked = !allow_unpacked;
@@ -1755,6 +1763,32 @@ mod zk_pok_tests {
                 ),
                 Ok(vec) if vec.is_empty()
             ));
+        }
+
+        // A list that only holds an empty string has no ciphertext. This corner case is not
+        // officially supported, so conformance must reject it
+        for is_packed in [false, true] {
+            let builder = CompactCiphertextList::builder(&pk);
+            let ct_list = if is_packed {
+                builder.build_packed().unwrap().ct_list
+            } else {
+                builder.build().ct_list
+            };
+            let ct = CompactCiphertextList {
+                ct_list,
+                info: vec![DataKind::String {
+                    n_chars: 0,
+                    padded: false,
+                }],
+            };
+
+            let conformance_params =
+                CompactCiphertextListConformanceParams::from_parameters_and_size_constraint(
+                    pke_params,
+                    ListSizeConstraint::exact_size(1),
+                );
+            assert!(!ct.is_conformant(&conformance_params));
+            assert!(!ct.is_conformant(&conformance_params.allow_unpacked()));
         }
     }
 
