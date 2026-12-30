@@ -5,7 +5,7 @@ edition = "2024"
 publish = false
 
 [features]
-gpu = ["tfhe/gpu", "fuzz-utils/gpu"]
+gpu = ["tfhe/gpu-zk", "fuzz-utils/gpu"]
 
 [dependencies]
 tfhe = { path = "../../../tfhe", features = ["zk-pok", "integer"] }

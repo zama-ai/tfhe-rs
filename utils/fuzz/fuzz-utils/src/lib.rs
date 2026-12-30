@@ -1,6 +1,6 @@
 use std::fmt::Display;
 use std::fs::File;
-use std::ops::{Add, BitAnd, BitOr, BitXor, Mul, Sub};
+use std::ops::{Add, Mul, Sub};
 use std::path::{Path, PathBuf};
 
 #[cfg(feature = "gpu")]
@@ -8,8 +8,8 @@ use tfhe::{ClientKey, CompressedServerKey, CudaServerKey};
 
 use tfhe::core_crypto::commons::parameters::*;
 use tfhe::integer::ciphertext::IntegerProvenCompactCiphertextListConformanceParams;
-use tfhe::prelude::{CiphertextList, ReRandomize, Tagged};
-use tfhe::safe_serialization::safe_deserialize;
+use tfhe::prelude::{CiphertextList, Tagged};
+use tfhe::safe_serialization::{safe_deserialize, safe_deserialize_conformant};
 use tfhe::shortint::parameters::list_compression::ClassicCompressionParameters;
 use tfhe::shortint::parameters::*;
 use tfhe::shortint::{CarryModulus, MessageModulus};
@@ -18,7 +18,7 @@ use tfhe::{
     CompactCiphertextListExpander, CompactPublicKey, CompressedCiphertextListBuilder, FheBool,
     FheInt8, FheInt16, FheInt32, FheInt64, FheTypes, FheUint8, FheUint16, FheUint32, FheUint64,
     FheUint128, FheUint160, FheUint256, FheUint512, FheUint1024, FheUint2048, HlCompressible,
-    HlExpandable, ReRandomizationContext, ServerKey, set_server_key,
+    HlExpandable, ProvenCompactCiphertextList, ReRandomizationContext, ServerKey, set_server_key,
 };
 
 #[cfg(fuzzing)]
@@ -164,6 +164,15 @@ impl AuxDataDir {
         Self(path)
     }
 
+    /// Sibling of [`new`] used by the GPU big-corpus pipeline. `TFHE_FUZZ_AUX_DIR` still wins
+    /// so campaigns can relocate both the small and big aux dirs via the same env var.
+    pub fn new_gpu_big() -> Self {
+        let path = std::env::var("TFHE_FUZZ_AUX_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../aux_data_big"));
+        Self(path)
+    }
+
     pub fn server_key_path(&self) -> PathBuf {
         self.0.join("server_key.bin")
     }
@@ -207,6 +216,11 @@ pub struct CorpusDir(PathBuf);
 impl CorpusDir {
     pub fn new() -> Self {
         Self(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../corpus"))
+    }
+
+    /// Sibling of [`new`] used by the GPU big-corpus pipeline.
+    pub fn new_gpu_big() -> Self {
+        Self(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../corpus_big"))
     }
 
     pub fn input_path(&self) -> PathBuf {
@@ -310,43 +324,6 @@ pub fn use_list(exp: &CompactCiphertextListExpander) -> ExecEndCause {
     ExecEndCause::ExecSuccess
 }
 
-/// Bool-specific driver: FheBool has no Add/Sub/Mul; exercise the bitwise ops instead.
-fn compute_bool(ct: FheBool, builder: &mut CompressedCiphertextListBuilder) {
-    let res = ct.clone().bitxor(ct.clone());
-    let res = res.bitand(ct.clone());
-    let res = res.bitor(ct);
-    builder.push(res);
-}
-
-fn compute_integer<FheType>(ct: FheType, builder: &mut CompressedCiphertextListBuilder)
-where
-    FheType: Tagged
-        + Clone
-        + Add<FheType, Output = FheType>
-        + Sub<FheType, Output = FheType>
-        + Mul<FheType, Output = FheType>
-        + HlCompressible,
-{
-    let res = ct.clone() + ct.clone();
-    let res = res * ct.clone();
-    let res = res - ct;
-    builder.push(res);
-}
-
-/// GPU-only variant of `compute_integer`: single addition instead of add+mul+sub.
-///
-/// Used by the cuda-compute harness for widths >64 bits (U128, U256). On GPU, mul and
-/// sub on those widths dominate the per-exec time at the small synthetic params the
-/// fuzzer emits and push the harness past AFL's timeout; one addition keeps the
-/// arithmetic → compression pipeline exercised without starving the execution rate.
-fn compute_integer_add_only<FheType>(ct: FheType, builder: &mut CompressedCiphertextListBuilder)
-where
-    FheType: Tagged + Clone + Add<FheType, Output = FheType> + HlCompressible,
-{
-    let res = ct.clone() + ct;
-    builder.push(res);
-}
-
 /// Holds one expanded ciphertext of a fhevm backend-ciphertext variant.
 ///
 /// The accepted set is `ALL = H ∪ W` where:
@@ -401,54 +378,30 @@ impl FhevmCt {
         })
     }
 
-    fn add_to_re_randomization_context(&self, context: &mut ReRandomizationContext) {
+    fn push_to_builder(self, builder: &mut CompressedCiphertextListBuilder) {
         match self {
-            Self::Bool(x) => context.add_ciphertext(x),
-            Self::U8(x) => context.add_ciphertext(x),
-            Self::U16(x) => context.add_ciphertext(x),
-            Self::U32(x) => context.add_ciphertext(x),
-            Self::U64(x) => context.add_ciphertext(x),
-            Self::U128(x) => context.add_ciphertext(x),
-            Self::U160(x) => context.add_ciphertext(x),
-            Self::U256(x) => context.add_ciphertext(x),
-            Self::U512(x) => context.add_ciphertext(x),
-            Self::U1024(x) => context.add_ciphertext(x),
-            Self::U2048(x) => context.add_ciphertext(x),
-        }
-    }
-
-    fn re_randomise(
-        &mut self,
-        cpk: &CompactPublicKey,
-        seed: tfhe::integer::ciphertext::ReRandomizationSeed,
-    ) -> tfhe::Result<()> {
-        match self {
-            Self::Bool(x) => x.re_randomize(cpk, seed),
-            Self::U8(x) => x.re_randomize(cpk, seed),
-            Self::U16(x) => x.re_randomize(cpk, seed),
-            Self::U32(x) => x.re_randomize(cpk, seed),
-            Self::U64(x) => x.re_randomize(cpk, seed),
-            Self::U128(x) => x.re_randomize(cpk, seed),
-            Self::U160(x) => x.re_randomize(cpk, seed),
-            Self::U256(x) => x.re_randomize(cpk, seed),
-            Self::U512(x) => x.re_randomize(cpk, seed),
-            Self::U1024(x) => x.re_randomize(cpk, seed),
-            Self::U2048(x) => x.re_randomize(cpk, seed),
-        }
-    }
-
-    /// Widths >64 bits (U128, U256) perform a single addition instead of add+mul+sub.
-    /// See `compute_integer_add_only` for the rationale.
-    fn compute_and_push_gpu(self, builder: &mut CompressedCiphertextListBuilder) {
-        match self {
-            Self::Bool(ct) => compute_bool(ct, builder),
-            Self::U8(ct) => compute_integer(ct, builder),
-            Self::U16(ct) => compute_integer(ct, builder),
-            Self::U32(ct) => compute_integer(ct, builder),
-            Self::U64(ct) => compute_integer(ct, builder),
-            Self::U128(ct) => compute_integer_add_only(ct, builder),
-            Self::U256(ct) => compute_integer_add_only(ct, builder),
+            Self::Bool(ct) => {
+                builder.push(ct);
+            }
+            Self::U8(ct) => {
+                builder.push(ct);
+            }
+            Self::U16(ct) => {
+                builder.push(ct);
+            }
+            Self::U32(ct) => {
+                builder.push(ct);
+            }
+            Self::U64(ct) => {
+                builder.push(ct);
+            }
+            Self::U128(ct) => {
+                builder.push(ct);
+            }
             Self::U160(ct) => {
+                builder.push(ct);
+            }
+            Self::U256(ct) => {
                 builder.push(ct);
             }
             Self::U512(ct) => {
@@ -464,9 +417,15 @@ impl FhevmCt {
     }
 }
 
-/// GPU variant of [`use_list`] restricted to the fhevm host-executor ciphertext types.
+/// GPU-only: walk the expander, push each ciphertext into a `CompressedCiphertextListBuilder`
+/// without performing any arithmetic, then compress. Restricted to the fhevm host-executor
+/// ciphertext types (see [`FhevmCt`]).
 ///
-/// See [`FhevmCt`] for the accepted type set.
+/// Together with [`rerand_and_expand_without_verification`] this gives the
+/// deser → rerand → expand → compress pipeline exercised by the cuda-compute harness. The
+/// arithmetic stage is intentionally omitted: compute coverage is now the compute harness's
+/// `rerand_and_expand` path (the big GPU kernel it drives) plus the compression kernel, not
+/// per-ciphertext add/mul/sub which dominated runtime at the fuzz params.
 pub fn use_list_gpu(exp: &CompactCiphertextListExpander) -> ExecEndCause {
     let mut cts = Vec::with_capacity(exp.len());
     for i in 0..exp.len() {
@@ -481,7 +440,7 @@ pub fn use_list_gpu(exp: &CompactCiphertextListExpander) -> ExecEndCause {
 
     let mut builder = CompressedCiphertextListBuilder::new();
     for ct in cts {
-        ct.compute_and_push_gpu(&mut builder);
+        ct.push_to_builder(&mut builder);
     }
 
     if builder.build().is_err() {
@@ -491,54 +450,54 @@ pub fn use_list_gpu(exp: &CompactCiphertextListExpander) -> ExecEndCause {
     ExecEndCause::ExecSuccess
 }
 
-/// GPU variant that re-randomizes every ciphertext against `public_key` before computing on it.
+/// Shared verify pipeline for both the CPU and GPU verify harnesses.
 ///
-/// Mirrors [`use_list_gpu`] but inserts a re-randomization pass after decompression. The
-/// seed generator is driven by `input_seed` through the function-description slot of the
-/// [`ReRandomizationContext`], which makes AFL replays deterministic: identical input bytes
-/// produce identical post-rerand ciphertexts.
-pub fn use_list_gpu_rerand(
-    exp: &CompactCiphertextListExpander,
+/// Deserialize + conformance, move the list to the current server key's device (no-op on CPU,
+/// host→device copy on GPU), then run `verify`. No rerand, no expand — those live in the
+/// compute harnesses.
+pub fn handle_verify_input(
+    input: &[u8],
+    conformance_params: &IntegerProvenCompactCiphertextListConformanceParams,
+    crs: &CompactPkeCrs,
     public_key: &CompactPublicKey,
-    input_seed: &[u8],
 ) -> ExecEndCause {
-    let mut cts = Vec::with_capacity(exp.len());
-    for i in 0..exp.len() {
-        let Some(kind) = exp.get_kind_of(i) else {
-            return ExecEndCause::ExpanderGetFailed;
-        };
-        match FhevmCt::extract(exp, i, kind) {
-            Ok(ct) => cts.push(ct),
-            Err(cause) => return cause,
-        }
-    }
+    let Ok(mut ct_list) = safe_deserialize_conformant::<ProvenCompactCiphertextList>(
+        input,
+        INPUT_MAX_SIZE,
+        conformance_params,
+    ) else {
+        return ExecEndCause::SafeDeserializationFailed;
+    };
 
-    let mut re_rand_context = ReRandomizationContext::new(*b"FUZZ_Rrd", [input_seed], *b"FUZZ_Enc");
-    for ct in &cts {
-        ct.add_to_re_randomization_context(&mut re_rand_context);
-    }
-    let mut seed_gen = re_rand_context.finalize();
+    ct_list.move_to_current_device().unwrap();
 
-    for ct in &mut cts {
-        let seed = match seed_gen.next_seed() {
-            Ok(seed) => seed,
-            Err(_) => return ExecEndCause::ReRandomizationFailed,
-        };
-        if ct.re_randomise(public_key, seed).is_err() {
-            return ExecEndCause::ReRandomizationFailed;
-        }
-    }
-
-    let mut builder = CompressedCiphertextListBuilder::new();
-    for ct in cts {
-        ct.compute_and_push_gpu(&mut builder);
-    }
-
-    if builder.build().is_err() {
-        return ExecEndCause::CompressionFailed;
+    if ct_list
+        .verify(crs, public_key, FUZZ_DOMAIN_SEPARATOR)
+        .is_invalid()
+    {
+        return ExecEndCause::ZkVerificationFailed;
     }
 
     ExecEndCause::ExecSuccess
+}
+
+/// Rerand + expand the compact list, seeding [`ReRandomizationContext`] from the fuzzer input
+/// bytes bound to `ct_list` so AFL replays stay deterministic. Dispatches CPU vs GPU based on
+/// the installed server key.
+pub fn rerand_and_expand_without_verification(
+    ct_list: &ProvenCompactCiphertextList,
+    public_key: &CompactPublicKey,
+    input_seed: &[u8],
+) -> Result<CompactCiphertextListExpander, ExecEndCause> {
+    let mut re_rand_context = ReRandomizationContext::new(*b"FUZZ_Rrd", [input_seed], *b"FUZZ_Enc");
+    re_rand_context.add_ciphertext(ct_list);
+    let mut seed_gen = re_rand_context.finalize();
+    let seed = seed_gen
+        .next_seed()
+        .map_err(|_| ExecEndCause::ReRandomizationFailed)?;
+    ct_list
+        .re_randomize_and_expand_without_verification(public_key, seed)
+        .map_err(|_| ExecEndCause::ReRandomizationFailed)
 }
 
 /// The reason why the execution of a sample ended (without crash)
@@ -619,6 +578,7 @@ impl FuzzContext {
 pub struct GpuFuzzContext {
     pub cuda_server_key: CudaServerKey,
     pub conformance_params: IntegerProvenCompactCiphertextListConformanceParams,
+    pub crs: CompactPkeCrs,
     pub public_key: CompactPublicKey,
 }
 
@@ -650,48 +610,9 @@ impl GpuFuzzContext {
         Self {
             cuda_server_key,
             conformance_params,
+            crs,
             public_key,
         }
-    }
-}
-
-/// CPU-side context for GPU campaign corpus analysis.
-///
-/// Loads the same GPU aux files as `GpuFuzzContext` but decompresses the client key to a
-/// CPU `ServerKey` instead of a `CudaServerKey`. This lets `fuzz-stats --gpu` run without
-/// the CUDA backend, avoiding the `TFHE_CUDA_FUZZING` / polynomial_size=32 requirement.
-#[cfg(feature = "gpu")]
-pub struct GpuCorpusCpuContext {
-    pub server_key: ServerKey,
-    pub conformance_params: IntegerProvenCompactCiphertextListConformanceParams,
-}
-
-#[cfg(feature = "gpu")]
-impl GpuCorpusCpuContext {
-    pub fn load() -> Self {
-        let aux = AuxDataDir::new();
-
-        let f = File::open(aux.gpu_client_key_path()).unwrap();
-        let client_key: ClientKey = safe_deserialize(f, AUX_MAX_SIZE).unwrap();
-        let server_key = CompressedServerKey::new(&client_key).decompress();
-
-        let f = File::open(aux.gpu_crs_path()).unwrap();
-        let crs: CompactPkeCrs = safe_deserialize(f, AUX_MAX_SIZE).unwrap();
-        let conformance_params =
-            IntegerProvenCompactCiphertextListConformanceParams::from_public_key_encryption_parameters_and_crs_parameters(
-                INSECURE_FUZZ_GPU_PKE_PARAMS,
-                &crs,
-            )
-            .allow_unpacked();
-
-        Self {
-            server_key,
-            conformance_params,
-        }
-    }
-
-    pub fn set_server_key(&self) {
-        set_server_key(self.server_key.clone());
     }
 }
 

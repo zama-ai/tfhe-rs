@@ -1,6 +1,11 @@
 cmake_minimum_required(VERSION 3.24 FATAL_ERROR)
 project(tfhe_cuda_backend LANGUAGES CXX)
 
+# find_package(OpenMP) runs a try_compile that links a test program. Must happen before the AFL sanitize-coverage flag
+# is added below, otherwise the test link pulls __sanitizer_cov_trace_pc_guard_* symbols without the AFL runtime and
+# FindOpenMP reports "Could NOT find OpenMP_CXX".
+find_package(OpenMP REQUIRED COMPONENTS CXX)
+
 # AFL coverage flags for C++ files are added after project() so the CXX compiler test (which runs inside project())
 # doesn't require the AFL runtime at link time.
 if(AFL_CUDA_INSTRUMENT)
@@ -79,9 +84,6 @@ if(NOT CMAKE_BUILD_TYPE)
 else()
   message("Building CUDA backend in ${CMAKE_BUILD_TYPE}")
 endif()
-
-# Add OpenMP support
-find_package(OpenMP REQUIRED COMPONENTS CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wall -Wextra")
