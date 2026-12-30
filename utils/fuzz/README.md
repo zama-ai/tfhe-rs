@@ -301,3 +301,24 @@ for the next run:
 **Important:** auxiliary data (server key, public key, CRS) and corpus must always come
 from the same generation. Never mix a corpus produced with one set of keys with
 different auxiliary data (verification will reject every input).
+
+To resume from a previous campaign on another machine (or after `make fuzz_clean_all`), save
+its state (stored corpus + auxiliary data) and pass it to the next precampaign:
+
+```bash
+make fuzz_state_save FUZZ_STATE_DIR=/tmp/fuzz-state   # after fuzz_postcampaign
+make fuzz_precampaign FUZZ_STATE_DIR=/tmp/fuzz-state  # restores it instead of running corpusgen
+```
+
+If `FUZZ_STATE_DIR` holds no valid state, `fuzz_precampaign` falls back to a fresh corpus.
+`summary.md` reports which one was used.
+
+In CI, each campaign on `main` uploads its state as the `fuzz-state-cpu` artifact (kept 90
+days), and the next campaign downloads the latest one and passes it as `FUZZ_STATE_DIR`. To
+force a fresh start, run the workflow manually with `fresh-start` checked.
+
+### Stationary harnesses
+
+`summary.md` flags a harness as stationary (`:zzz:`, a warning in Slack) when it found no
+new path during the last half of the campaign. It can give cores to another harness (see
+[Sizing](#sizing)).

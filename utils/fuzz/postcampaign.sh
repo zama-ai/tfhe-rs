@@ -272,6 +272,22 @@ fmt_num() {
     numfmt --to=si --format='%.1f' "$n" 2>/dev/null || printf '%s' "$n"
 }
 
+# ── Stationary harnesses ───────────────────────────────────────────────────
+# A harness is stationary when it found no new path during the last STATIONARY_PERCENT of the
+# campaign.
+STATIONARY_PERCENT=50
+stationary=""
+for harness in "${HARNESSES[@]}"; do
+    prefix="${harness#harness-}"
+    duration="${duration_seconds[$prefix]-}"
+    [[ -z "$duration" ]] && continue
+    # No last_find means nothing was found during the whole campaign.
+    age="${last_find_age[$prefix]-$duration}"
+    if (( age * 100 >= duration * STATIONARY_PERCENT )); then
+        stationary="${stationary:+$stationary, }$prefix (no new path for $(fmt_age "$age") of $(fmt_age "$duration"))"
+    fi
+done
+
 # ── Statistics + summary.md ────────────────────────────────────────────────
 echo "==> Computing statistics"
 STATS_BUILD_ARGS=(--release -p fuzz-stats)
@@ -300,6 +316,12 @@ total_crashes=$((total_crashes + corpus_panic_count))
 first_harness="${HARNESSES[0]#harness-}"
 {
     echo "*${total_crashes} crashes* - ran for $(fmt_age "${duration_seconds[$first_harness]-}")"
+    if [[ -s "$SCRIPT_DIR/state_origin" ]]; then
+        echo "State: $(cat "$SCRIPT_DIR/state_origin")"
+    fi
+    if [[ -n "$stationary" ]]; then
+        echo ":zzz: *stationary*: $stationary"
+    fi
     echo ""
     echo '```'
     cat "$STATS_TABLE"

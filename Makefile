@@ -761,9 +761,14 @@ check_fuzz_system_config:
 			exit 1;; \
 	esac
 
-.PHONY: fuzz_precampaign # Build AFL harnesses and seed corpus (auxiliary keys, CRS, public key)
+.PHONY: fuzz_precampaign # Build AFL harnesses and seed corpus (resume from FUZZ_STATE_DIR if it holds a saved state)
 fuzz_precampaign: install_cargo_afl
-	cd utils/fuzz && ./build.sh --corpusgen
+	cd utils/fuzz && ./build.sh --corpusgen $(if $(FUZZ_STATE_DIR),--state "$(abspath $(FUZZ_STATE_DIR))")
+
+.PHONY: fuzz_state_save # Save the stored corpus and aux data of the last campaign into FUZZ_STATE_DIR
+fuzz_state_save:
+	$(if $(FUZZ_STATE_DIR),,$(error FUZZ_STATE_DIR is not set. Usage: make fuzz_state_save FUZZ_STATE_DIR=<dir>))
+	utils/fuzz/state.sh save "$(abspath $(FUZZ_STATE_DIR))"
 
 .PHONY: fuzz_build # Build AFL harnesses but do NOT seed corpus
 fuzz_build: install_cargo_afl
@@ -784,7 +789,7 @@ fuzz_clean:
 
 .PHONY: fuzz_clean_all # Also wipe seed corpus and generated aux data (keys/CRS); next run must re-seed
 fuzz_clean_all: fuzz_clean
-	rm -rf utils/fuzz/corpus utils/fuzz/aux_data
+	rm -rf utils/fuzz/corpus utils/fuzz/aux_data utils/fuzz/state_origin
 
 .PHONY: fuzz_gpu_postcampaign # Postprocess a finished GPU campaign: save crashes, minimize corpus, write summary.md
 fuzz_gpu_postcampaign: install_cargo_afl

@@ -17,6 +17,10 @@ on:
         description: "Campaign duration in seconds"
         default: "86400" # 24h
         required: false
+      fresh-start:
+        description: "Ignore the saved fuzzing state: start from new keys and a new seed corpus"
+        type: boolean
+        default: false
   schedule:
     # Friday 05:00 UTC.
     - cron: "0 5 * * 5"
@@ -53,6 +57,8 @@ jobs:
     runs-on: ${{ needs.setup-instance.outputs.runner-name }}
     # 28h: covers a 24h campaign + build (~30m) + postcampaign (~30m) with headroom.
     timeout-minutes: 1680
+    permissions:
+      actions: read # Needed to find and download the fuzzing state of a previous run
     env:
       FUZZ_DURATION_SECONDS: ${{ inputs['duration-seconds'] }}
       # Logs are too verbose on long-running campaigns, so discard them to reduce disk usage
@@ -75,13 +81,41 @@ jobs:
       - name: Configure AFL kernel settings
         run: make fuzz_system_config
 
+      # Resume from the state (corpus + keys) of the last campaign on main.
+      - name: Find previous fuzzing state
+        id: find-state
+        if: ${{ !inputs.fresh-start }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ARTIFACT_NAME: fuzz-state-cpu
+        run: ./ci/find_fuzz_state_artifact.sh
+
+      - name: Download previous fuzzing state
+        if: steps.find-state.outputs.run-id != ''
+        # A missing or broken state falls back to a fresh start.
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: fuzz-state-cpu
+          path: ${{ runner.temp }}/fuzz-state
+          run-id: ${{ steps.find-state.outputs.run-id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Build harnesses and seed corpus
-        run: make fuzz_precampaign
+        env:
+          STATE_DIR: ${{ runner.temp }}/fuzz-state
+        run: make fuzz_precampaign FUZZ_STATE_DIR="${STATE_DIR}"
 
       - name: Run campaign
+        # Shorter than the job timeout so that postcampaign and the uploads still run if the
+        # campaign hangs. Campaigns longer than ~25h need a bigger value.
+        timeout-minutes: 1560
         run: make fuzz_run
 
       - name: Run postcampaign processing
+        id: postcampaign
+        # Also after a failed campaign: crashes found until then are still minimized and reported.
+        if: always()
         run: make fuzz_postcampaign
 
       - name: Upload artifacts
@@ -89,12 +123,31 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: fuzz-results-${{ github.run_id }}
+          # Raw crashes are also kept in case postcampaign failed before minimizing them.
           path: |
             utils/fuzz/stored_crashes/
+            utils/fuzz/sync_dir/*/crashes/
             utils/fuzz/aux_data/
             utils/fuzz/summary.md
           retention-days: 90
           if-no-files-found: warn
+
+      - name: Save fuzzing state
+        id: save-state
+        # Only main publishes the state reused by the next campaigns, and only a complete one.
+        if: always() && steps.postcampaign.outcome == 'success' && github.ref == 'refs/heads/main'
+        env:
+          STATE_DIR: ${{ runner.temp }}/fuzz-state-out
+        run: make fuzz_state_save FUZZ_STATE_DIR="${STATE_DIR}"
+
+      - name: Upload fuzzing state
+        if: always() && steps.save-state.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-state-cpu
+          path: ${{ runner.temp }}/fuzz-state-out/
+          retention-days: 90
+          if-no-files-found: error
 
       - name: Build Slack message
         if: always()

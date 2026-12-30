@@ -216,6 +216,10 @@ echo ""
 export AFL_NO_UI=1       # disable curses TUI
 export AFL_QUIET=1       # suppress AFL's startup banner
 export AFL_SKIP_CPUFREQ=1
+# A restored corpus can hold seeds that now crash or time out: report the crashes, and skip the
+# timeouts instead of aborting the campaign.
+export AFL_CRASHING_SEEDS_AS_NEW_CRASH=1
+export AFL_IGNORE_SEED_PROBLEMS=1
 export RAYON_NUM_THREADS=1
 
 PIDS=()
