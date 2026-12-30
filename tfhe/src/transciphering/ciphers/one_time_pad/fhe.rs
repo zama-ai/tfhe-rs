@@ -428,9 +428,9 @@ impl CompressedOneTimePadFheSecretMask {
         }
     }
 
-    /// For the GPU, which decompresses the list with its own key
-    #[cfg(feature = "gpu")]
-    pub(crate) fn compressed_list(&self) -> &CompressedCiphertextList {
+    /// Returns the underlying list of compressed shortint Ciphertexts, which holds one Ciphertext
+    /// per [`KeyStreamLayout::bits_per_ct`] bits of the mask.
+    pub fn compressed_list(&self) -> &CompressedCiphertextList {
         &self.secret_mask
     }
 
