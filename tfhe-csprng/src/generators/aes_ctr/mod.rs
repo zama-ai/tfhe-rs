@@ -234,6 +234,39 @@ impl From<Seed> for AesCtrParams {
     }
 }
 
+impl AesCtrParams {
+    /// Returns the bound of the bytes that a generator built from these params can output.
+    pub(crate) fn end_bound(&self) -> Bound<TableIndex> {
+        match &self.seed {
+            SeedKind::Ctr(_)
+            | SeedKind::Xof {
+                aes: AesVariant::Aes128,
+                ..
+            } => Bound::Unbounded,
+            SeedKind::Xof {
+                aes: AesVariant::Aes256,
+                ..
+            } => Bound::Excluded(XOF_AES256_END),
+        }
+    }
+
+    /// Returns the number of bytes that a generator built from these params can output.
+    ///
+    /// Returns `None` if `first_index` is not a valid table index, which can happen for params
+    /// that were deserialized from untrusted data.
+    ///
+    /// Note that `ByteCount` uses the `u128` datatype to store the byte count, so the result
+    /// saturates at 2¹²⁸ - 1.
+    pub fn remaining_bytes(&self) -> Option<ByteCount> {
+        if self.first_index.byte_index.0 >= BYTES_PER_AES_CALL {
+            return None;
+        }
+
+        let state = states::State::new(self.first_index, self.end_bound(), AesIndex(0));
+        Some(state.remaining_bytes())
+    }
+}
+
 /// A module containing structures to manage table indices.
 mod index;
 
@@ -255,9 +288,11 @@ pub use generic::*;
 mod parallel;
 
 use crate::generators::backward_compatibility::AesCtrParamsVersions;
-use crate::seeders::{Seed, SeedKind, XofSeed};
+use crate::generators::ByteCount;
+use crate::seeders::{AesVariant, Seed, SeedKind, XofSeed};
 #[cfg(feature = "parallel")]
 pub use parallel::*;
+use std::ops::Bound;
 
 pub(crate) fn xof_init_128(seed: XofSeed) -> (Aes128Key, AesIndex) {
     let init_key = Aes128Key(0);
@@ -395,5 +430,55 @@ mod test {
         assert_eq!(rng.remaining_bytes().0, 1);
         assert!(rng.next().is_some());
         assert!(rng.next().is_none());
+    }
+
+    /// The remaining bytes computed from the params must match the ones of a generator built from
+    /// them, and invalid table indices must be rejected
+    #[test]
+    fn test_params_remaining_bytes() {
+        use crate::generators::{DefaultRandomGenerator, RandomGenerator};
+
+        let seeds = [
+            SeedKind::Ctr(Seed(0)),
+            SeedKind::xof_aes128(test_seed()),
+            SeedKind::xof_aes256(test_seed()),
+        ];
+
+        for seed in seeds {
+            let last = match seed {
+                SeedKind::Xof {
+                    aes: AesVariant::Aes256,
+                    ..
+                } => {
+                    // Starting after the bound leaves nothing to generate
+                    let params = AesCtrParams {
+                        seed: seed.clone(),
+                        first_index: XOF_AES256_END,
+                    };
+                    assert_eq!(params.remaining_bytes(), Some(ByteCount(0)));
+
+                    XOF_AES256_END.decremented()
+                }
+                _ => TableIndex::LAST,
+            };
+
+            for first_index in [TableIndex::FIRST, TableIndex::SECOND, last] {
+                let params = AesCtrParams {
+                    seed: seed.clone(),
+                    first_index,
+                };
+                let rng = DefaultRandomGenerator::new(params.clone());
+                assert_eq!(params.remaining_bytes(), Some(rng.remaining_bytes()));
+            }
+
+            let params = AesCtrParams {
+                seed,
+                first_index: TableIndex {
+                    aes_index: AesIndex(0),
+                    byte_index: ByteIndex(BYTES_PER_AES_CALL),
+                },
+            };
+            assert_eq!(params.remaining_bytes(), None);
+        }
     }
 }

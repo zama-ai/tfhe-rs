@@ -7,7 +7,7 @@ use crate::core_crypto::algorithms::decompress_seeded_lwe_compact_public_key;
 use crate::core_crypto::backward_compatibility::entities::seeded_lwe_compact_public_key::SeededLweCompactPublicKeyVersions;
 use crate::core_crypto::commons::generators::MaskRandomGeneratorForkConfig;
 use crate::core_crypto::commons::math::random::{
-    CompressionSeed, DefaultRandomGenerator, Distribution, RandomGenerable,
+    CompressionSeed, DefaultRandomGenerator, Distribution, RandomGenerable, Uniform,
 };
 use crate::core_crypto::commons::parameters::*;
 use crate::core_crypto::commons::traits::*;
@@ -258,7 +258,7 @@ impl<Scalar: UnsignedInteger> SeededLweCompactPublicKeyOwned<Scalar> {
 
 impl<C: Container> ParameterSetConformant for SeededLweCompactPublicKey<C>
 where
-    C::Element: UnsignedInteger,
+    C::Element: UnsignedInteger + RandomGenerable<Uniform, CustomModulus = C::Element>,
 {
     type ParameterSet = LweCompactPublicKeyConformanceParams<C::Element>;
 

@@ -6,7 +6,10 @@ use tfhe_versionable::Versionize;
 use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::algorithms::*;
 use crate::core_crypto::backward_compatibility::entities::seeded_glwe_ciphertext::SeededGlweCiphertextVersions;
-use crate::core_crypto::commons::math::random::{CompressionSeed, DefaultRandomGenerator};
+use crate::core_crypto::commons::generators::MaskRandomGeneratorForkConfig;
+use crate::core_crypto::commons::math::random::{
+    CompressionSeed, DefaultRandomGenerator, Distribution, RandomGenerable, Uniform,
+};
 use crate::core_crypto::commons::parameters::*;
 use crate::core_crypto::commons::traits::*;
 use crate::core_crypto::entities::*;
@@ -173,6 +176,27 @@ impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> SeededGlweCipherte
         self.ciphertext_modulus
     }
 
+    /// Mask generator fork configuration consumed when decompressing this ciphertext.
+    pub fn decompression_fork_config<MaskDistribution>(
+        &self,
+        mask_distribution: MaskDistribution,
+    ) -> MaskRandomGeneratorForkConfig
+    where
+        MaskDistribution: Distribution,
+        Scalar: RandomGenerable<MaskDistribution, CustomModulus = Scalar>,
+    {
+        let mask_sample_count = glwe_ciphertext_encryption_mask_sample_count(
+            self.glwe_size().to_glwe_dimension(),
+            self.polynomial_size(),
+        );
+
+        let modulus = self
+            .ciphertext_modulus()
+            .get_custom_modulus_as_optional_scalar();
+
+        MaskRandomGeneratorForkConfig::new(1, mask_sample_count, mask_distribution, modulus)
+    }
+
     /// Return an immutable view to the [`GlweBody`] of a [`SeededGlweCiphertext`].
     ///
     /// See [`SeededGlweCiphertext::from_container`] for usage.
@@ -301,7 +325,7 @@ impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> CreateFrom<C>
 
 impl<C: Container> ParameterSetConformant for SeededGlweCiphertext<C>
 where
-    C::Element: UnsignedInteger,
+    C::Element: UnsignedInteger + RandomGenerable<Uniform, CustomModulus = C::Element>,
 {
     type ParameterSet = GlweCiphertextConformanceParams<C::Element>;
 
@@ -310,7 +334,7 @@ where
         glwe_ct_parameters: &GlweCiphertextConformanceParams<C::Element>,
     ) -> bool {
         let Self {
-            compression_seed: _,
+            compression_seed,
             data,
             ciphertext_modulus,
             glwe_size,
@@ -321,5 +345,7 @@ where
             && data.container_len() == glwe_ct_parameters.polynomial_size.0
             && *glwe_size == glwe_ct_parameters.glwe_dim.to_glwe_size()
             && *ciphertext_modulus == glwe_ct_parameters.ct_modulus
+            // ok to call decompression_fork_config because we checked all the other field before
+            && compression_seed.is_conformant(&self.decompression_fork_config(Uniform))
     }
 }

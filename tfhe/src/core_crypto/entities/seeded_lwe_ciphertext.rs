@@ -5,7 +5,10 @@ use tfhe_versionable::Versionize;
 use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::algorithms::*;
 use crate::core_crypto::backward_compatibility::entities::seeded_lwe_ciphertext::SeededLweCiphertextVersions;
-use crate::core_crypto::commons::math::random::{CompressionSeed, DefaultRandomGenerator};
+use crate::core_crypto::commons::generators::MaskRandomGeneratorForkConfig;
+use crate::core_crypto::commons::math::random::{
+    CompressionSeed, DefaultRandomGenerator, Distribution, RandomGenerable, Uniform,
+};
 use crate::core_crypto::commons::parameters::*;
 use crate::core_crypto::commons::traits::*;
 use crate::core_crypto::entities::*;
@@ -21,14 +24,16 @@ pub struct SeededLweCiphertext<Scalar: UnsignedInteger> {
     ciphertext_modulus: CiphertextModulus<Scalar>,
 }
 
-impl<T: UnsignedInteger> ParameterSetConformant for SeededLweCiphertext<T> {
+impl<T: UnsignedInteger + RandomGenerable<Uniform, CustomModulus = T>> ParameterSetConformant
+    for SeededLweCiphertext<T>
+{
     type ParameterSet = LweCiphertextConformanceParams<T>;
 
     fn is_conformant(&self, lwe_ct_parameters: &LweCiphertextConformanceParams<T>) -> bool {
         let Self {
             data,
             lwe_size,
-            compression_seed: _,
+            compression_seed,
             ciphertext_modulus,
         } = self;
 
@@ -37,6 +42,8 @@ impl<T: UnsignedInteger> ParameterSetConformant for SeededLweCiphertext<T> {
             lwe_ct_parameters.ct_modulus,
         ) && *lwe_size == lwe_ct_parameters.lwe_dim.to_lwe_size()
             && *ciphertext_modulus == lwe_ct_parameters.ct_modulus
+            // ok to call decompression_fork_config because we checked all the other field before
+            && compression_seed.is_conformant(&self.decompression_fork_config(Uniform))
     }
 }
 
@@ -182,6 +189,25 @@ impl<Scalar: UnsignedInteger> SeededLweCiphertext<Scalar> {
 
     pub fn ciphertext_modulus(&self) -> CiphertextModulus<Scalar> {
         self.ciphertext_modulus
+    }
+
+    /// Mask generator fork configuration consumed when decompressing this ciphertext.
+    pub fn decompression_fork_config<MaskDistribution>(
+        &self,
+        mask_distribution: MaskDistribution,
+    ) -> MaskRandomGeneratorForkConfig
+    where
+        MaskDistribution: Distribution,
+        Scalar: RandomGenerable<MaskDistribution, CustomModulus = Scalar>,
+    {
+        let mask_sample_count =
+            lwe_ciphertext_encryption_mask_sample_count(self.lwe_size().to_lwe_dimension());
+
+        let modulus = self
+            .ciphertext_modulus()
+            .get_custom_modulus_as_optional_scalar();
+
+        MaskRandomGeneratorForkConfig::new(1, mask_sample_count, mask_distribution, modulus)
     }
 
     /// Allocate memory and create a new owned [`SeededLweCiphertext`].

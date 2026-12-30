@@ -5,7 +5,9 @@ use tfhe_versionable::Versionize;
 use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::algorithms::*;
 use crate::core_crypto::backward_compatibility::entities::seeded_lwe_bootstrap_key::SeededLweBootstrapKeyVersions;
-use crate::core_crypto::commons::math::random::{CompressionSeed, DefaultRandomGenerator};
+use crate::core_crypto::commons::math::random::{
+    CompressionSeed, DefaultRandomGenerator, RandomGenerable, Uniform,
+};
 use crate::core_crypto::commons::parameters::*;
 use crate::core_crypto::commons::traits::*;
 use crate::core_crypto::entities::*;
@@ -323,8 +325,9 @@ impl<Scalar: UnsignedInteger> SeededLweBootstrapKeyOwned<Scalar> {
     }
 }
 
-impl<Scalar: UnsignedInteger, C: Container<Element = Scalar>> ParameterSetConformant
-    for SeededLweBootstrapKey<C>
+impl<Scalar, C: Container<Element = Scalar>> ParameterSetConformant for SeededLweBootstrapKey<C>
+where
+    Scalar: UnsignedInteger + RandomGenerable<Uniform, CustomModulus = Scalar>,
 {
     type ParameterSet = LweBootstrapKeyConformanceParams<Scalar>;
 
