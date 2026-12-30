@@ -1,7 +1,7 @@
 #ifndef TRIVIUM_H
 #define TRIVIUM_H
 
-#include "../integer/integer.h"
+#include "integer/integer.h"
 
 extern "C" {
 uint64_t scratch_cuda_trivium_init_async(

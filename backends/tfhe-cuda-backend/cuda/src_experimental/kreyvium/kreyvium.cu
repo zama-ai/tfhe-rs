@@ -1,4 +1,4 @@
-#include "../../include/kreyvium/kreyvium.h"
+#include "kreyvium/kreyvium.h"
 #include "kreyvium.cuh"
 
 void cuda_kreyvium_init_async(

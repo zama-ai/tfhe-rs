@@ -9,6 +9,7 @@ use crate::integer::gpu::ciphertext::compact_list::{
     CudaCompactCiphertextListExpander, CudaCompactCiphertextListInfo,
 };
 use crate::integer::gpu::ciphertext::{CudaSignedRadixCiphertext, CudaUnsignedRadixCiphertext};
+#[cfg(feature = "gpu-experimental-transciphering")]
 use crate::integer::gpu::server_key::radix::CudaKreyviumStream;
 use crate::integer::gpu::server_key::CudaDynamicKeyswitchingKey;
 use crate::integer::gpu::transciphering::ciphers::one_time_pad::CudaOneTimePadState;
@@ -226,6 +227,7 @@ pub trait CudaIntegerTranscipherer {
 /// transcipherer
 pub enum CudaTranscipherSession {
     Dynamic(Box<dyn CudaIntegerTranscipherer + Send + Sync>),
+    #[cfg(feature = "gpu-experimental-transciphering")]
     Kreyvium(Box<CudaKreyviumStream>),
     OneTimePad(CudaOneTimePadState),
 }
@@ -234,6 +236,7 @@ impl CudaIntegerTranscipherer for CudaTranscipherSession {
     fn kind(&self) -> StreamCipherKind {
         match self {
             Self::Dynamic(t) => t.kind(),
+            #[cfg(feature = "gpu-experimental-transciphering")]
             Self::Kreyvium(t) => t.kind(),
             Self::OneTimePad(t) => t.kind(),
         }
@@ -247,6 +250,7 @@ impl CudaIntegerTranscipherer for CudaTranscipherSession {
     ) -> Result<CudaFheKeyStream, FheKeyStreamError> {
         match self {
             Self::Dynamic(t) => t.next_keystream_bits(sks, n_bits, streams),
+            #[cfg(feature = "gpu-experimental-transciphering")]
             Self::Kreyvium(t) => t.next_keystream_bits(sks, n_bits, streams),
             Self::OneTimePad(t) => t.next_keystream_bits(sks, n_bits, streams),
         }
@@ -261,6 +265,7 @@ impl CudaIntegerTranscipherer for CudaTranscipherSession {
     ) -> Result<CudaRadixCiphertext, TranscipherError> {
         match self {
             Self::Dynamic(t) => t.transcipher(sks, input, output_layout, streams),
+            #[cfg(feature = "gpu-experimental-transciphering")]
             Self::Kreyvium(t) => t.transcipher(sks, input, output_layout, streams),
             Self::OneTimePad(t) => t.transcipher(sks, input, output_layout, streams),
         }
@@ -274,6 +279,7 @@ impl CudaIntegerTranscipherer for CudaTranscipherSession {
     ) -> Result<(), FheKeyStreamError> {
         match self {
             Self::Dynamic(t) => t.skip(sks, n_bits, streams),
+            #[cfg(feature = "gpu-experimental-transciphering")]
             Self::Kreyvium(t) => t.skip(sks, n_bits, streams),
             Self::OneTimePad(t) => t.skip(sks, n_bits, streams),
         }
@@ -287,6 +293,7 @@ impl CudaIntegerTranscipherer for CudaTranscipherSession {
     ) -> Result<(), FheKeyStreamError> {
         match self {
             Self::Dynamic(t) => t.seek(sks, target_counter, streams),
+            #[cfg(feature = "gpu-experimental-transciphering")]
             Self::Kreyvium(t) => t.seek(sks, target_counter, streams),
             Self::OneTimePad(t) => t.seek(sks, target_counter, streams),
         }
@@ -295,6 +302,7 @@ impl CudaIntegerTranscipherer for CudaTranscipherSession {
     fn current_counter(&self) -> u64 {
         match self {
             Self::Dynamic(t) => t.current_counter(),
+            #[cfg(feature = "gpu-experimental-transciphering")]
             Self::Kreyvium(t) => t.current_counter(),
             Self::OneTimePad(t) => t.current_counter(),
         }

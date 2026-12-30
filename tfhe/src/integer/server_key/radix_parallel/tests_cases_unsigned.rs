@@ -34,18 +34,18 @@ pub(crate) trait FunctionExecutor<TestInput, TestOutput> {
 #[cfg(feature = "gpu")]
 pub(crate) use crate::integer::server_key::radix_parallel::tests_unsigned::test_add::unchecked_add_assign_test;
 pub(crate) use crate::integer::server_key::radix_parallel::tests_unsigned::test_add::unchecked_add_test;
-#[cfg(feature = "gpu")]
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) use crate::integer::server_key::radix_parallel::tests_unsigned::test_aes::{
     aes_dynamic_parallelism_many_inputs_test, aes_fixed_parallelism_1_input_test,
     aes_fixed_parallelism_2_inputs_test, aes_sklansky_counter_carry_test,
 };
-#[cfg(feature = "gpu")]
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) use crate::integer::server_key::radix_parallel::tests_unsigned::test_aes256::{
     aes_256_dynamic_parallelism_many_inputs_test, aes_256_fixed_parallelism_1_input_test,
     aes_256_fixed_parallelism_2_inputs_test,
 };
 pub(crate) use crate::integer::server_key::radix_parallel::tests_unsigned::test_neg::unchecked_neg_test;
-#[cfg(feature = "gpu")]
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) use crate::integer::server_key::radix_parallel::tests_unsigned::test_prince::{
     prince_decrypt_kat_test, prince_encrypt_decrypt_random_test, prince_encrypt_kat_test,
 };

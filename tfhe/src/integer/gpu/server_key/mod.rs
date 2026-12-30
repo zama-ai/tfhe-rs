@@ -29,10 +29,13 @@ use crate::shortint::parameters::ModulusSwitchType;
 use crate::shortint::prelude::PolynomialSize;
 use crate::shortint::{CarryModulus, CiphertextModulus, MessageModulus, PBSOrder};
 pub use radix::kv_store::CudaKVStore;
+#[cfg(feature = "gpu-experimental-transciphering")]
 pub(crate) use radix::CudaKreyviumState;
+#[cfg(feature = "gpu-experimental-transciphering")]
+pub use radix::CudaPrinceKeys;
 pub use radix::{
     AttackerAdvantage, BitonicShuffleKeySize, CollisionProbability, CudaOprfServerKey,
-    CudaOprfServerKeyView, CudaPrinceKeys, GenericCudaOprfServerKey,
+    CudaOprfServerKeyView, GenericCudaOprfServerKey,
 };
 use std::ffi::c_void;
 use tfhe_cuda_backend::bindings::CudaLweBootstrapKeyParamsFFI;

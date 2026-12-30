@@ -10,11 +10,15 @@ use crate::integer::gpu::list_compression::server_keys::{
     CudaCompressionKey, CudaDecompressionKey,
 };
 use crate::integer::gpu::server_key::CudaBootstrappingKey;
-use crate::integer::{RadixCiphertext, RadixClientKey};
+#[cfg(feature = "gpu-experimental-transciphering")]
+use crate::integer::RadixCiphertext;
+use crate::integer::RadixClientKey;
 use crate::shortint::client_key::atomic_pattern::AtomicPatternClientKey;
 use crate::shortint::engine::ShortintEngine;
 use crate::shortint::parameters::PBSParameters;
-use crate::shortint::{Ciphertext, EncryptionKeyChoice};
+#[cfg(feature = "gpu-experimental-transciphering")]
+use crate::shortint::Ciphertext;
+use crate::shortint::EncryptionKeyChoice;
 
 impl RadixClientKey {
     pub fn new_cuda_compression_decompression_keys(
@@ -143,6 +147,7 @@ impl RadixClientKey {
     /// word is split into `num_blocks` chunks of `bits_per_block` bits, most
     /// significant chunk first, each chunk in its own shortint block. Bits
     /// above `num_blocks * bits_per_block` are ignored.
+    #[cfg(feature = "gpu-experimental-transciphering")]
     pub(crate) fn encrypt_word_msb_first(
         &self,
         data: u128,
@@ -166,6 +171,7 @@ impl RadixClientKey {
     /// # Panics
     ///
     /// If `encrypted_result` holds fewer than `num_words * num_blocks` blocks.
+    #[cfg(feature = "gpu-experimental-transciphering")]
     pub(crate) fn decrypt_words_msb_first(
         &self,
         encrypted_result: &RadixCiphertext,

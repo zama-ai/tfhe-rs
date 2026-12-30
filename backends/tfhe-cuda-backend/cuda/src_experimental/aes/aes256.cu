@@ -1,4 +1,4 @@
-#include "../../include/aes/aes.h"
+#include "aes/aes.h"
 #include "aes256.cuh"
 
 /// @brief AES-256 CTR under an encrypted key, the AES-128 pipeline with 14

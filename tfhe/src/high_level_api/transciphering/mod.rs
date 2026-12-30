@@ -11,7 +11,7 @@ use crate::integer::block_decomposition::{BlockRecomposer, DecomposableInto, Rec
 use crate::integer::ciphertext::Expandable;
 #[cfg(feature = "gpu")]
 use crate::integer::gpu::ciphertext::compressed_ciphertext_list::CudaExpandable;
-#[cfg(feature = "gpu")]
+#[cfg(all(feature = "gpu", feature = "gpu-experimental-transciphering"))]
 use crate::integer::gpu::server_key::radix::CudaKreyviumStream;
 #[cfg(feature = "gpu")]
 use crate::integer::gpu::transciphering::{CudaIntegerTranscipherer, CudaTranscipherSession};
@@ -328,7 +328,7 @@ impl From<CudaTranscipherSession> for TranscipherSession {
     }
 }
 
-#[cfg(feature = "gpu")]
+#[cfg(all(feature = "gpu", feature = "gpu-experimental-transciphering"))]
 impl From<CudaKreyviumStream> for TranscipherSession {
     fn from(inner: CudaKreyviumStream) -> Self {
         Self::new_gpu(CudaTranscipherSession::Kreyvium(Box::new(inner)))

@@ -1,11 +1,11 @@
 #ifndef TRIVIUM_CUH
 #define TRIVIUM_CUH
 
-#include "../../include/trivium/trivium_utilities.h"
-#include "../integer/integer.cuh"
-#include "../integer/radix_ciphertext.cuh"
-#include "../integer/scalar_addition.cuh"
-#include "../linearalgebra/addition.cuh"
+#include "trivium/trivium_utilities.h"
+#include "integer/integer.cuh"
+#include "integer/radix_ciphertext.cuh"
+#include "integer/scalar_addition.cuh"
+#include "linearalgebra/addition.cuh"
 
 // Creates a slice of specific bits in a register without copying data.
 template <typename Torus>
