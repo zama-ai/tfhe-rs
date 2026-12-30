@@ -748,8 +748,24 @@ clippy_fuzz: install_rs_check_toolchain
 fuzz_system_config: install_cargo_afl
 	cargo afl system-config
 
-.PHONY: check_fuzz_system_config # Verify AFL kernel settings are in place; print fix command if not
+.PHONY: check_fuzz_system_config # Verify the host can run AFL (bash, GNU tools, kernel settings); print fix command if not
 check_fuzz_system_config:
+	@# The fuzzing scripts need bash >= 4.4 (associative arrays, empty arrays under `set -u`) and
+	@# GNU coreutils: macOS ships bash 3.2 and BSD tools.
+	@if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 4) )); then \
+		echo "ERROR: the fuzzing scripts need bash >= 4.4, found $$BASH_VERSION." >&2; \
+		if [[ "$(OS)" == "Darwin" ]]; then echo "  brew install bash" >&2; fi; \
+		exit 1; \
+	fi
+	@for tool in nproc stdbuf sha256sum; do \
+		if ! command -v "$$tool" >/dev/null; then \
+			echo "ERROR: the fuzzing scripts need '$$tool' from GNU coreutils." >&2; \
+			if [[ "$(OS)" == "Darwin" ]]; then \
+				echo '  brew install coreutils && export PATH="$$(brew --prefix coreutils)/libexec/gnubin:$$PATH"' >&2; \
+			fi; \
+			exit 1; \
+		fi; \
+	done
 	@# AFL only aborts when core_pattern pipes to an external handler ("|" prefix); any other
 	@# value (empty, "core", "core.%p"...) is acceptable.
 	@cp=$$(cat /proc/sys/kernel/core_pattern 2>/dev/null); \
@@ -761,22 +777,28 @@ check_fuzz_system_config:
 			exit 1;; \
 	esac
 
-.PHONY: fuzz_precampaign # Build AFL harnesses and seed corpus (auxiliary keys, CRS, public key)
+.PHONY: fuzz_precampaign # Build AFL harnesses and seed corpus (resume from FUZZ_STATE_DIR if it holds a saved state)
 fuzz_precampaign: install_cargo_afl
-	cd utils/fuzz && ./build.sh --corpusgen
+	cd utils/fuzz && ./build.sh --corpusgen $(if $(FUZZ_STATE_DIR),--state "$(abspath $(FUZZ_STATE_DIR))")
+
+.PHONY: fuzz_state_save # Save the stored corpus and aux data of the last campaign into FUZZ_STATE_DIR
+fuzz_state_save:
+	$(if $(FUZZ_STATE_DIR),,$(error FUZZ_STATE_DIR is not set. Usage: make fuzz_state_save FUZZ_STATE_DIR=<dir>))
+	utils/fuzz/state.sh save "$(abspath $(FUZZ_STATE_DIR))"
 
 .PHONY: fuzz_build # Build AFL harnesses but do NOT seed corpus
 fuzz_build: install_cargo_afl
 	cd utils/fuzz && ./build.sh
 
-.PHONY: fuzz_run # Run an AFL fuzzing campaign (override length with FUZZ_DURATION_SECONDS, per-instance logs with FUZZ_LOG_MODE)
+.PHONY: fuzz_run # Run an AFL fuzzing campaign (override length with FUZZ_DURATION_SECONDS, per-instance logs with FUZZ_LOG_MODE, core count with FUZZ_TOTAL_CORES)
 fuzz_run: install_cargo_afl check_fuzz_system_config
 	cd utils/fuzz && ./run.sh $(if $(FUZZ_DURATION_SECONDS),--duration-seconds $(FUZZ_DURATION_SECONDS)) \
-		$(if $(FUZZ_LOG_MODE),--logs $(FUZZ_LOG_MODE))
+		$(if $(FUZZ_LOG_MODE),--logs $(FUZZ_LOG_MODE)) \
+		$(if $(FUZZ_TOTAL_CORES),--total-cores $(FUZZ_TOTAL_CORES))
 
-.PHONY: fuzz_postcampaign # Postprocess a finished campaign: save crashes, minimize corpus, write summary.md
-fuzz_postcampaign: install_cargo_afl
-	cd utils/fuzz && ./postcampaign.sh
+.PHONY: fuzz_postcampaign # Postprocess a finished campaign: save crashes, minimize corpus, write summary.md (parallelism with FUZZ_JOBS)
+fuzz_postcampaign: install_cargo_afl check_fuzz_system_config
+	cd utils/fuzz && ./postcampaign.sh $(if $(FUZZ_JOBS),--jobs $(FUZZ_JOBS))
 
 .PHONY: fuzz_clean # Remove all artifacts produced by a campaign (keeps corpus/ and aux_data/)
 fuzz_clean:
@@ -784,10 +806,10 @@ fuzz_clean:
 
 .PHONY: fuzz_clean_all # Also wipe seed corpus and generated aux data (keys/CRS); next run must re-seed
 fuzz_clean_all: fuzz_clean
-	rm -rf utils/fuzz/corpus utils/fuzz/aux_data
+	rm -rf utils/fuzz/corpus utils/fuzz/aux_data utils/fuzz/state_origin
 
 .PHONY: fuzz_gpu_postcampaign # Postprocess a finished GPU campaign: save crashes, minimize corpus, write summary.md
-fuzz_gpu_postcampaign: install_cargo_afl
+fuzz_gpu_postcampaign: install_cargo_afl check_fuzz_system_config
 	cd utils/fuzz && ./postcampaign.sh --gpu
 
 .PHONY: fuzz_gpu_precampaign # Build GPU AFL harness and seed GPU corpus (corpus gen runs on CPU)

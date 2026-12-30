@@ -216,6 +216,10 @@ echo ""
 export AFL_NO_UI=1       # disable curses TUI
 export AFL_QUIET=1       # suppress AFL's startup banner
 export AFL_SKIP_CPUFREQ=1
+# A restored corpus can hold seeds that now crash or time out: report the crashes, and skip the
+# timeouts instead of aborting the campaign.
+export AFL_CRASHING_SEEDS_AS_NEW_CRASH=1
+export AFL_IGNORE_SEED_PROBLEMS=1
 export RAYON_NUM_THREADS=1
 
 PIDS=()
@@ -250,13 +254,21 @@ cleanup() {
 
 trap cleanup EXIT
 
-# Each instance runs under `setsid` so we can kill spawned subprocesses as a group.
+# Each instance runs in its own process group so we can kill spawned subprocesses as a group.
+# macOS has no `setsid`: job control (`set -m`) gives the same groups.
+if command -v setsid >/dev/null; then
+    NEW_GROUP=(setsid)
+else
+    NEW_GROUP=()
+    set -m
+fi
+
 # Args: <-M|-S> <instance-name> <binary> <device-id>
 #   device-id is forwarded as CUDA_VISIBLE_DEVICES; always 0 on CPU (ignored there).
 fuzz_instance() {
     local flag="$1" iname="$2" bin="$3" device="$4"
 
-    CUDA_VISIBLE_DEVICES="$device" setsid cargo afl fuzz "$flag" "$iname" \
+    CUDA_VISIBLE_DEVICES="$device" "${NEW_GROUP[@]}" cargo afl fuzz "$flag" "$iname" \
         "${EXTRA_AFL_FLAGS[@]}" -i "$CORPUS_DIR" -o "$SYNC_DIR" "$bin" \
         > "$(instance_log "$iname")" 2>&1 &
     PIDS+=($!)
@@ -272,7 +284,7 @@ for idx in "${!HARNESS_NAMES[@]}"; do
 
     fuzz_instance -M "${name}_m" "$bin" 0
 
-    for i in $(seq 1 "$secondary"); do
+    for (( i = 1; i <= secondary; i++ )); do
         fuzz_instance -S "${name}_s$i" "$bin" "$(( NUM_GPUS > 0 ? i % NUM_GPUS : 0 ))"
     done
 done
