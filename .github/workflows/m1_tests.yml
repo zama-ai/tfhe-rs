@@ -53,6 +53,9 @@ jobs:
         with:
           toolchain: stable
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       # Indicate which python3 binary to use
       - name: Set python executable for macOS
         run: |

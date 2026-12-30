@@ -48,6 +48,9 @@ jobs:
           persist-credentials: "false"
           token: ${{ secrets.REPO_CHECKOUT_TOKEN }}
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       - name: Get benchmark details
         run: |
           COMMIT_DATE=$(git --no-pager show -s --format=%cd --date=iso8601-strict "${SHA}");

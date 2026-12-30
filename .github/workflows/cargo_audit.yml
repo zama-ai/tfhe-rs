@@ -27,6 +27,9 @@ jobs:
           persist-credentials: "false"
           token: ${{ env.CHECKOUT_TOKEN }}
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       - name: Audit dependencies
         run: |
           make audit_dependencies

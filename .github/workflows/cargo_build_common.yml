@@ -108,6 +108,9 @@ jobs:
           persist-credentials: "false"
           token: ${{ env.CHECKOUT_TOKEN }}
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       # GitHub has been causing issues with unauthenticated HTTPS traffic breaking several software
       - name: Authenticate all github.com git traffic
         run: |

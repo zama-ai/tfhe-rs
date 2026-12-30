@@ -82,6 +82,9 @@ jobs:
           persist-credentials: "false"
           token: ${{ secrets.REPO_CHECKOUT_TOKEN }}
 
+      - name: Setup just
+        uses: ./.github/actions/setup_just
+
       - name: Node setup
         run: |
           echo "NODE_VERSION=$(make node_version)" >> "${GITHUB_ENV}"
