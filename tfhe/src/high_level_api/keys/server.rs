@@ -148,6 +148,74 @@ impl ServerKey {
         }
     }
 
+    /// Returns this server key with one copy of its compute keys (keyswitching and bootstrapping)
+    /// per node of `topology`, each in the memory of its node.
+    ///
+    /// The operations on the returned key read the copy of the node of the CPU their thread
+    /// runs on. Run them on a pool from
+    /// [`NumaTopology::pinned_thread_pool_builder`](crate::shortint::numa::NumaTopology::pinned_thread_pool_builder),
+    /// after setting the returned key on every thread of the pool, as the server key of the
+    /// high-level API is set per thread. The other keys of this server key (compression, noise
+    /// squashing, dedicated OPRF key, ...) are cloned, not replicated. See
+    /// [`crate::shortint::ServerKey::replicate_on_numa_nodes`] for the placement of the copies,
+    /// the errors and the operations it does not support: in particular the returned key cannot be
+    /// serialized, and the operations that read the compute keys outside of a lookup table do not
+    /// support it, such as the oblivious pseudo-random generation (even with a dedicated OPRF key,
+    /// as it reads the atomic pattern of the compute key). Keep this key for them.
+    ///
+    /// # Example
+    ///
+    /// ```rust
+    /// use tfhe::prelude::*;
+    /// use tfhe::shortint::numa::NumaTopology;
+    /// use tfhe::{generate_keys, set_server_key, ConfigBuilder, FheUint8};
+    ///
+    /// let (client_key, server_key) = generate_keys(ConfigBuilder::default());
+    ///
+    /// let topology = NumaTopology::detect().unwrap();
+    /// let numa_server_key = server_key.replicate_on_numa_nodes(&topology).unwrap();
+    /// let pool = topology.pinned_thread_pool_builder().build().unwrap();
+    /// // The server key is set per thread: set it on every thread of the pool
+    /// pool.broadcast(|_| set_server_key(numa_server_key.clone()));
+    ///
+    /// let a = FheUint8::encrypt(100u8, &client_key);
+    /// let b = FheUint8::encrypt(55u8, &client_key);
+    /// let c = pool.install(|| &a + &b);
+    /// let decrypted: u8 = c.decrypt(&client_key);
+    /// assert_eq!(decrypted, 155);
+    /// ```
+    #[cfg(feature = "numa")]
+    pub fn replicate_on_numa_nodes(
+        &self,
+        topology: &crate::shortint::numa::NumaTopology,
+    ) -> crate::Result<Self> {
+        let IntegerServerKey {
+            key,
+            cpk_key_switching_key_material,
+            compression_key,
+            decompression_key,
+            noise_squashing_key,
+            noise_squashing_compression_key,
+            cpk_re_randomization_key,
+            oprf_key,
+            transciphering_key,
+        } = &*self.key;
+        Ok(Self {
+            key: Arc::new(IntegerServerKey {
+                key: key.replicate_on_numa_nodes(topology)?,
+                cpk_key_switching_key_material: cpk_key_switching_key_material.clone(),
+                compression_key: compression_key.clone(),
+                decompression_key: decompression_key.clone(),
+                noise_squashing_key: noise_squashing_key.clone(),
+                noise_squashing_compression_key: noise_squashing_compression_key.clone(),
+                cpk_re_randomization_key: cpk_re_randomization_key.clone(),
+                oprf_key: oprf_key.clone(),
+                transciphering_key: transciphering_key.clone(),
+            }),
+            tag: self.tag.clone(),
+        })
+    }
+
     pub(in crate::high_level_api) fn pbs_key(&self) -> &crate::integer::ServerKey {
         self.key.pbs_key()
     }
