@@ -45,6 +45,7 @@ impl CudaServerKey {
         let VersionedOprfSeed {
             seed: seed_bytes,
             version,
+            key_choice: _,
         } = seed.into_versioned_bytes();
 
         if self.message_modulus.0 != 4 || self.carry_modulus.0 != 4 {
@@ -177,6 +178,7 @@ impl CudaServerKey {
         let VersionedOprfSeed {
             seed: seed_bytes,
             version,
+            key_choice: _,
         } = seed.into_versioned_bytes();
 
         if self.message_modulus.0 != 4 || self.carry_modulus.0 != 4 {

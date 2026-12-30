@@ -1266,7 +1266,7 @@ pub(super) fn exec_dialect_op(
             let RuntimeValue::Seed(seed) = inputs[0] else {
                 panic!("FheOprf expects a Seed input, got {:?}", inputs[0])
             };
-            let oprf = sks.oprf_key();
+            let oprf = sks.oprf_key(seed.key_choice);
             let message_modulus = sks.message_modulus();
             let result = match (value_kind, mode) {
                 (ValueKind::FheUint(n), OprfMode::Full) => {

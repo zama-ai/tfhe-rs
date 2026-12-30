@@ -491,6 +491,7 @@ where
         let VersionedOprfSeed {
             seed: seed_bytes,
             version,
+            key_choice: _,
         } = seed.into_versioned_bytes();
 
         let message_bits_count = target_sks.message_modulus.0.ilog2() as u64;
@@ -568,6 +569,7 @@ where
         let VersionedOprfSeed {
             seed: seed_bytes,
             version,
+            key_choice: _,
         } = seed.into_versioned_bytes();
         let message_bits_count = target_sks.message_modulus.0.ilog2() as u64;
         let num_active_blocks = random_bits_count.div_ceil(message_bits_count);
@@ -735,7 +737,11 @@ where
         let h_seeded_lwe_list: Vec<u64> = (0..num_blocks)
             .into_par_iter()
             .flat_map_iter(|block_index| {
-                let VersionedOprfSeed { seed, version } = block_seed(block_index);
+                let VersionedOprfSeed {
+                    seed,
+                    version,
+                    key_choice: _,
+                } = block_seed(block_index);
                 let (seeded, _rle_info) = create_random_from_seed_modulus_switched_single_chunk(
                     &seed,
                     version,
@@ -815,6 +821,7 @@ where
         let VersionedOprfSeed {
             seed: prf_seed,
             version,
+            key_choice: _,
         } = prf_seed.into_versioned_bytes();
         let prf_seed = prf_seed.as_ref();
 
@@ -993,6 +1000,7 @@ where
         let VersionedOprfSeed {
             seed: seed_bytes,
             version,
+            key_choice: _,
         } = seed.into_versioned_bytes();
 
         assert!(

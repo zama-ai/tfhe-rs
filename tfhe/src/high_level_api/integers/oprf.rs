@@ -6,6 +6,8 @@ use crate::high_level_api::re_randomization::{
 };
 #[cfg(feature = "gpu")]
 use crate::integer::gpu::ciphertext::{CudaSignedRadixCiphertext, CudaUnsignedRadixCiphertext};
+#[cfg(feature = "gpu")]
+use crate::shortint::OprfKeyChoice;
 use crate::shortint::{MessageModulus, OprfSeed};
 use crate::FheInt;
 use std::num::NonZeroU64;
@@ -36,7 +38,7 @@ impl<Id: FheUintId> FheUint<Id> {
             InternalServerKey::Cpu(key) => {
                 let sk = key.pbs_key();
                 let ct = key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_unsigned_integer(
                         seed,
                         Id::num_blocks(key.message_modulus()) as u64,
@@ -49,7 +51,7 @@ impl<Id: FheUintId> FheUint<Id> {
             InternalServerKey::Cuda(cuda_key) => {
                 let streams = &cuda_key.streams;
                 let d_ct: CudaUnsignedRadixCiphertext = cuda_key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_unsigned_integer(
                         seed,
                         Id::num_blocks(cuda_key.message_modulus()) as u64,
@@ -93,7 +95,7 @@ impl<Id: FheUintId> FheUint<Id> {
             if let InternalServerKey::Cuda(cuda_key) = key {
                 let streams = &cuda_key.streams;
                 cuda_key
-                    .oprf_key()
+                    .oprf_key(OprfKeyChoice::Auto)
                     .get_par_generate_oblivious_pseudo_random_unsigned_integer_size_on_gpu(
                         Id::num_blocks(cuda_key.message_modulus()) as u64,
                         cuda_key.pbs_key(),
@@ -121,7 +123,7 @@ impl<Id: FheUintId> FheUint<Id> {
                 let rerand_key =
                     key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                 let ct = key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_unsigned_integer_and_re_randomize(
                         seed,
                         Id::num_blocks(key.message_modulus()) as u64,
@@ -142,7 +144,7 @@ impl<Id: FheUintId> FheUint<Id> {
                 let rerand_key =
                     cuda_key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                 let d_ct: CudaUnsignedRadixCiphertext = cuda_key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_unsigned_integer_and_re_randomize(
                         seed,
                         Id::num_blocks(cuda_key.message_modulus()) as u64,
@@ -199,7 +201,7 @@ impl<Id: FheUintId> FheUint<Id> {
             InternalServerKey::Cpu(key) => {
                 let sk = key.pbs_key();
                 let ct = key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_unsigned_integer_bounded(
                         seed,
                         random_bits_count,
@@ -213,7 +215,7 @@ impl<Id: FheUintId> FheUint<Id> {
             InternalServerKey::Cuda(cuda_key) => {
                 let streams = &cuda_key.streams;
                 let d_ct: CudaUnsignedRadixCiphertext = cuda_key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_unsigned_integer_bounded(
                         seed,
                         random_bits_count,
@@ -254,7 +256,7 @@ impl<Id: FheUintId> FheUint<Id> {
                 let rerand_key =
                     key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                 let ct = key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_unsigned_integer_bounded_and_re_randomize(
                         seed,
                         random_bits_count,
@@ -276,7 +278,7 @@ impl<Id: FheUintId> FheUint<Id> {
                 let rerand_key =
                     cuda_key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                 let d_ct: CudaUnsignedRadixCiphertext = cuda_key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_unsigned_integer_bounded_and_re_randomize(
                         seed,
                         random_bits_count,
@@ -377,7 +379,7 @@ impl<Id: FheUintId> FheUint<Id> {
 
                     let sk = key.pbs_key();
                     let ct = key
-                        .oprf_key()
+                        .oprf_key(seed.key_choice())
                         .par_generate_oblivious_pseudo_random_unsigned_custom_range(
                             seed,
                             num_input_random_bits,
@@ -401,7 +403,7 @@ impl<Id: FheUintId> FheUint<Id> {
                     let num_blocks_output = Id::num_blocks(cuda_key.message_modulus()) as u64;
 
                     let ct = cuda_key
-                        .oprf_key()
+                        .oprf_key(seed.key_choice())
                         .par_generate_oblivious_pseudo_random_unsigned_custom_range(
                             seed,
                             num_input_random_bits,
@@ -444,7 +446,7 @@ impl<Id: FheUintId> FheUint<Id> {
             if let InternalServerKey::Cuda(cuda_key) = key {
                 let streams = &cuda_key.streams;
                 cuda_key
-                    .oprf_key()
+                    .oprf_key(OprfKeyChoice::Auto)
                     .get_par_generate_oblivious_pseudo_random_unsigned_integer_bounded_size_on_gpu(
                         Id::num_blocks(cuda_key.message_modulus()) as u64,
                         cuda_key.pbs_key(),
@@ -503,7 +505,7 @@ impl<Id: FheUintId> FheUint<Id> {
                     let rerand_key =
                         key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                     let ct = key
-                        .oprf_key()
+                        .oprf_key(seed.key_choice())
                         .par_generate_oblivious_pseudo_random_unsigned_custom_range_and_re_randomize(
                             seed,
                             num_input_random_bits,
@@ -536,7 +538,7 @@ impl<Id: FheUintId> FheUint<Id> {
                     let rerand_key =
                         cuda_key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                     let d_ct = cuda_key
-                        .oprf_key()
+                        .oprf_key(seed.key_choice())
                         .par_generate_oblivious_pseudo_random_unsigned_custom_range_and_re_randomize(
                             seed,
                             num_input_random_bits,
@@ -591,7 +593,7 @@ impl<Id: FheIntId> FheInt<Id> {
             InternalServerKey::Cpu(key) => {
                 let sk = key.pbs_key();
                 let ct = key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_signed_integer(
                         seed,
                         Id::num_blocks(key.message_modulus()) as u64,
@@ -603,7 +605,7 @@ impl<Id: FheIntId> FheInt<Id> {
             InternalServerKey::Cuda(cuda_key) => {
                 let streams = &cuda_key.streams;
                 let d_ct: CudaSignedRadixCiphertext = cuda_key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_signed_integer(
                         seed,
                         Id::num_blocks(cuda_key.message_modulus()) as u64,
@@ -647,7 +649,7 @@ impl<Id: FheIntId> FheInt<Id> {
             if let InternalServerKey::Cuda(cuda_key) = key {
                 let streams = &cuda_key.streams;
                 cuda_key
-                    .oprf_key()
+                    .oprf_key(OprfKeyChoice::Auto)
                     .get_par_generate_oblivious_pseudo_random_signed_integer_size_on_gpu(
                         Id::num_blocks(cuda_key.message_modulus()) as u64,
                         cuda_key.pbs_key(),
@@ -675,7 +677,7 @@ impl<Id: FheIntId> FheInt<Id> {
                 let rerand_key =
                     key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                 let ct = key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_signed_integer_and_re_randomize(
                         seed,
                         Id::num_blocks(key.message_modulus()) as u64,
@@ -696,7 +698,7 @@ impl<Id: FheIntId> FheInt<Id> {
                 let rerand_key =
                     cuda_key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                 let d_ct: CudaSignedRadixCiphertext = cuda_key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_signed_integer_and_re_randomize(
                         seed,
                         Id::num_blocks(cuda_key.message_modulus()) as u64,
@@ -754,7 +756,7 @@ impl<Id: FheIntId> FheInt<Id> {
             InternalServerKey::Cpu(key) => {
                 let sk = key.pbs_key();
                 let ct = key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_signed_integer_bounded(
                         seed,
                         random_bits_count,
@@ -768,7 +770,7 @@ impl<Id: FheIntId> FheInt<Id> {
             InternalServerKey::Cuda(cuda_key) => {
                 let streams = &cuda_key.streams;
                 let d_ct: CudaSignedRadixCiphertext = cuda_key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_signed_integer_bounded(
                         seed,
                         random_bits_count,
@@ -809,7 +811,7 @@ impl<Id: FheIntId> FheInt<Id> {
                 let rerand_key =
                     key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                 let ct = key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_signed_integer_bounded_and_re_randomize(
                         seed,
                         random_bits_count,
@@ -831,7 +833,7 @@ impl<Id: FheIntId> FheInt<Id> {
                 let rerand_key =
                     cuda_key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
                 let d_ct: CudaSignedRadixCiphertext = cuda_key
-                    .oprf_key()
+                    .oprf_key(seed.key_choice())
                     .par_generate_oblivious_pseudo_random_signed_integer_bounded_and_re_randomize(
                         seed,
                         random_bits_count,
@@ -878,7 +880,7 @@ impl<Id: FheIntId> FheInt<Id> {
             if let InternalServerKey::Cuda(cuda_key) = key {
                 let streams = &cuda_key.streams;
                 cuda_key
-                    .oprf_key()
+                    .oprf_key(OprfKeyChoice::Auto)
                     .get_par_generate_oblivious_pseudo_random_signed_integer_bounded_size_on_gpu(
                         Id::num_blocks(cuda_key.message_modulus()) as u64,
                         cuda_key.pbs_key(),

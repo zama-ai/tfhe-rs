@@ -56,10 +56,12 @@ where
     global_state::with_internal_keys(|key| match key {
         InternalServerKey::Cpu(cpu_key) => {
             let inner = data.into_iter().map(|v| v.into_cpu()).collect();
-            let result =
-                cpu_key
-                    .pbs_key()
-                    .bitonic_shuffle(&cpu_key.oprf_key(), inner, key_size, seed)?;
+            let result = cpu_key.pbs_key().bitonic_shuffle(
+                &cpu_key.oprf_key(seed.key_choice()),
+                inner,
+                key_size,
+                seed,
+            )?;
             Ok(result
                 .into_iter()
                 .map(|ct| T::from_cpu(ct, cpu_key.tag.clone(), ReRandomizationMetadata::default()))
@@ -70,7 +72,7 @@ where
             let streams = &cuda_key.streams;
             let inner = data.into_iter().map(|v| v.into_gpu(streams)).collect();
             let result = cuda_key.pbs_key().bitonic_shuffle(
-                &cuda_key.oprf_key(),
+                &cuda_key.oprf_key(seed.key_choice()),
                 inner,
                 key_size,
                 seed,
@@ -109,7 +111,7 @@ where
                 cpu_key.integer_re_randomization_key_from_mode(re_randomization_mode)?;
             let inner = data.into_iter().map(|v| v.into_cpu()).collect();
             let result = cpu_key.pbs_key().re_randomized_keys_bitonic_shuffle(
-                &cpu_key.oprf_key(),
+                &cpu_key.oprf_key(seed.key_choice()),
                 inner,
                 key_size,
                 seed,
@@ -128,7 +130,7 @@ where
             let streams = &cuda_key.streams;
             let inner = data.into_iter().map(|v| v.into_gpu(streams)).collect();
             let result = cuda_key.pbs_key().bitonic_shuffle_and_re_randomize(
-                &cuda_key.oprf_key(),
+                &cuda_key.oprf_key(seed.key_choice()),
                 inner,
                 key_size,
                 seed,
