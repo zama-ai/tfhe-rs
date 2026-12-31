@@ -285,6 +285,24 @@ where
                 .collect::<Vec<Scalar>>();
 
             assert!(decoded_list.iter().all(|ct| *ct == f(msg)));
+
+            // Each ciphertext of the batch goes through the same operations as in its own PBS
+            for (lwe_in, lwe_out) in lwe_ciphertext_in.iter().zip(out_pbs_ct.iter()) {
+                let mut single_pbs_ct = LweCiphertext::new(
+                    Scalar::ZERO,
+                    output_lwe_secret_key.lwe_dimension().to_lwe_size(),
+                    ciphertext_modulus,
+                );
+
+                programmable_bootstrap_lwe_ciphertext(
+                    &lwe_in,
+                    &mut single_pbs_ct,
+                    &accumulator,
+                    &fbsk,
+                );
+
+                assert_eq!(single_pbs_ct.as_ref(), lwe_out.as_ref());
+            }
         }
     }
 }
