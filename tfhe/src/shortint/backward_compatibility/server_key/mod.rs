@@ -1,3 +1,4 @@
+pub mod keyswitch_key;
 pub mod modulus_switch_noise_reduction;
 
 use crate::core_crypto::entities::*;

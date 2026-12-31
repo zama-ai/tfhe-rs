@@ -91,6 +91,22 @@ mod cpu {
         );
     }
 
+    // The KS32 bundle above with a one-hot keyswitch key in the compute parameters
+    #[test]
+    fn test_xof_key_set_ks32_one_hot_params_big_pke() {
+        let meta_parameters = crate::shortint::parameters::MetaParameters {
+            compute_parameters: TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128.into(),
+            ..TEST_META_PARAM_CPU_2_2_KS32_PBS_PKE_TO_BIG_ZKV2_TUNIFORM_2M128
+        };
+
+        run_xof_key_set_test(
+            meta_parameters.into(),
+            "ks32 one-hot big pke",
+            Device::Cpu,
+            true,
+        );
+    }
+
     #[test]
     fn test_xof_key_set_ks32_params_small_pke() {
         run_xof_key_set_test(

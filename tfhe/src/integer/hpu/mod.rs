@@ -54,10 +54,14 @@ pub fn init_device(device: &HpuDevice, server_key: CompressedServerKey) -> crate
     }?;
     let hpu_bsk = HpuLweBootstrapKeyOwned::create_from(bsk.as_view(), params.clone());
     // Extract and convert ksk
-    let ksk = ap_key
-        .key_switching_key()
-        .clone() // TODO fix API this shouldn't be needed
-        .decompress_into_lwe_keyswitch_key();
+    let ksk = match ap_key.key_switching_key() {
+        crate::shortint::server_key::ShortintCompressedKeyswitchKey::Classic(ksk) => Ok(ksk
+            .clone() // TODO fix API this shouldn't be needed
+            .decompress_into_lwe_keyswitch_key()),
+        crate::shortint::server_key::ShortintCompressedKeyswitchKey::OneHot(_) => {
+            Err("Hpu does not support the one-hot keyswitch key. Required a Classic KSK")
+        }
+    }?;
     // Check that given key is compliant with current device configuration
     if tfhe_params.ks_base_log != ksk.decomposition_base_log() {
         return Err("KeyswitchingKey has incompatible decomposition_base_log".into());

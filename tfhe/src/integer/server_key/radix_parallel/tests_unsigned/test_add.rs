@@ -21,6 +21,11 @@ use std::sync::Arc;
 create_parameterized_test!(integer_unchecked_add);
 create_parameterized_test!(integer_unchecked_add_assign);
 create_parameterized_test!(integer_default_add);
+// The experimental KS32 set with a one-hot keyswitch key
+#[cfg(feature = "experimental")]
+create_parameterized_test!(integer_default_add {
+    PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_SECURITY_160_2M128
+});
 create_parameterized_test!(integer_extensive_trivial_default_add);
 create_parameterized_test!(integer_default_overflowing_add);
 create_parameterized_test!(integer_extensive_trivial_default_overflowing_add);
