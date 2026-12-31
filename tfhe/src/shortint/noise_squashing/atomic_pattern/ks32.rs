@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use tfhe_versionable::Versionize;
 
 use crate::core_crypto::prelude::{
-    generate_programmable_bootstrap_glwe_lut, keyswitch_lwe_ciphertext_with_scalar_change,
-    CiphertextModulus as CoreCiphertextModulus, LweCiphertext,
+    generate_programmable_bootstrap_glwe_lut, CiphertextModulus as CoreCiphertextModulus,
+    LweCiphertext,
 };
 use crate::shortint::atomic_pattern::AtomicPattern;
 use crate::shortint::backward_compatibility::noise_squashing::KS32AtomicPatternNoiseSquashingKeyVersions;
@@ -85,11 +85,10 @@ squashing ap: KS32, server key ap: {:?})",
                 .ciphertext_modulus(),
         );
 
-        keyswitch_lwe_ciphertext_with_scalar_change(
-            &src_server_key.atomic_pattern.key_switching_key,
-            &ciphertext.ct,
-            &mut lwe_before_ms,
-        );
+        src_server_key
+            .atomic_pattern
+            .key_switching_key
+            .keyswitch(&ciphertext.ct, &mut lwe_before_ms);
 
         let output_lwe_size = self.bootstrapping_key.output_lwe_dimension().to_lwe_size();
 

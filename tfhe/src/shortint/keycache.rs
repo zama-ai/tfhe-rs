@@ -4,6 +4,8 @@ use super::atomic_pattern::AtomicPatternParameters;
 use crate::keycache::utils::named_params_impl;
 use crate::keycache::*;
 use crate::shortint::parameters::current_params::*;
+#[cfg(test)]
+use crate::shortint::parameters::test_params::TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128;
 use crate::shortint::parameters::*;
 use crate::shortint::{gen_keys, ClientKey, KeySwitchingKey, ServerKey};
 use serde::{Deserialize, Serialize};
@@ -81,6 +83,11 @@ named_params_impl!( AtomicPatternParameters =>
     V1_9_PARAM_MESSAGE_4_CARRY_4_KS_PBS_TUNIFORM_2M128,
     // KS32 AP with TUniform
     V1_9_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128,
+    // KS32 AP with a one-hot keyswitch key
+    #[cfg(test)]
+    TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128,
+    #[cfg(feature = "experimental")]
+    V1_9_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_SECURITY_160_2M128,
 
     #[cfg(feature ="hpu")]
     V1_9_HPU_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128,

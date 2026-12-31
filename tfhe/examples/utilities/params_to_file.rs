@@ -12,6 +12,7 @@ use tfhe::nist_submission::{
     NIST_PARAM_PKE_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
 };
 use tfhe::shortint::parameters::current_params::{
+    V1_9_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_SECURITY_160_2M128,
     VEC_ALL_CLASSIC_PBS_PARAMETERS, VEC_ALL_COMPACT_PUBLIC_KEY_ENCRYPTION_PARAMETERS,
     VEC_ALL_COMPRESSION_PARAMETERS, VEC_ALL_HPU_PARAMETERS, VEC_ALL_KS32_PARAMETERS,
     VEC_ALL_MULTI_BIT_PBS_PARAMETERS, VEC_ALL_NOISE_SQUASHING_COMPRESSION_PARAMETERS,
@@ -561,6 +562,18 @@ fn main() {
     write_all_params_in_file(
         "shortint_hpu_parameters_lattice_estimator.sage",
         &hpu_params,
+        ParametersFormat::LweGlwe,
+    );
+
+    let experimental_ks32_params = [(
+        AtomicPatternParameters::from(
+            V1_9_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_SECURITY_160_2M128,
+        ),
+        Some("V1_9_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_SECURITY_160_2M128"),
+    )];
+    write_all_params_in_file(
+        "shortint_ks32_experimental_parameters_lattice_estimator.sage",
+        &experimental_ks32_params,
         ParametersFormat::LweGlwe,
     );
 

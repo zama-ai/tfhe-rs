@@ -10,7 +10,9 @@ use crate::core_crypto::prelude::{
     CompressedModulusSwitchedLweCiphertextConformanceParams, LweCiphertextConformanceParams,
     LweKeyswitchKeyConformanceParams, MsDecompressionType,
 };
-use crate::shortint::backward_compatibility::parameters::KeySwitch32PBSParametersVersions;
+use crate::shortint::backward_compatibility::parameters::{
+    KeySwitch32PBSParametersVersions, KeyswitchKeyKindVersions,
+};
 use crate::shortint::ciphertext::{
     CompressedModulusSwitchedCiphertextConformanceParams, DegreeConformance, NoiseLevelConformance,
 };
@@ -20,6 +22,30 @@ use super::{
     AtomicPatternKind, CarryModulus, CiphertextConformanceParams, CiphertextModulus,
     CiphertextModulus32, Degree, MaxNoiseLevel, MessageModulus, NoiseLevel, OprfParameters,
 };
+
+/// The kind of keyswitch key of an atomic pattern, which selects the keyswitch algorithm.
+///
+/// Both kinds decompose each element of the input mask in digits, with the base log and the level
+/// count of the parameters holding the kind
+/// ([`ks_base_log`](KeySwitch32PBSParameters::ks_base_log) and
+/// [`ks_level`](KeySwitch32PBSParameters::ks_level)).
+#[derive(Copy, Clone, Serialize, Deserialize, Debug, PartialEq, Eq, Versionize)]
+#[versionize(KeyswitchKeyKindVersions)]
+pub enum KeyswitchKeyKind {
+    /// An [`LweKeyswitchKey`](crate::core_crypto::entities::LweKeyswitchKey): the keyswitch
+    /// multiplies an encryption of the input key element by each digit, so the noise of the key
+    /// comes out multiplied by the digits.
+    Classic,
+    /// An [`LweOneHotKeyswitchKey`](crate::core_crypto::entities::LweOneHotKeyswitchKey): the key
+    /// holds an encryption of every multiple a digit can select, so each non-zero digit adds the
+    /// noise of one encryption, which allows a larger base and fewer levels than the classic key
+    /// for a larger key.
+    OneHot {
+        /// The number of multiples a GLWE ciphertext of the key holds: the polynomial size of
+        /// these ciphertexts, which must divide the LWE dimension the keyswitch goes to.
+        packing_degree: PolynomialSize,
+    },
+}
 
 /// A set of cryptographic parameters used with the atomic pattern
 /// [`KeySwitch32`](crate::shortint::atomic_pattern::AtomicPatternKind::KeySwitch32)
@@ -42,6 +68,7 @@ pub struct KeySwitch32PBSParameters {
     pub post_keyswitch_ciphertext_modulus: CiphertextModulus32,
     pub ciphertext_modulus: CiphertextModulus,
     pub modulus_switch_noise_reduction_params: ModulusSwitchType,
+    pub keyswitch_key_kind: KeyswitchKeyKind,
 }
 
 #[allow(clippy::fallible_impl_from)]
@@ -94,6 +121,10 @@ impl KeySwitch32PBSParameters {
 
     pub const fn ks_level(&self) -> DecompositionLevelCount {
         self.ks_level
+    }
+
+    pub const fn keyswitch_key_kind(&self) -> KeyswitchKeyKind {
+        self.keyswitch_key_kind
     }
 
     pub const fn message_modulus(&self) -> MessageModulus {

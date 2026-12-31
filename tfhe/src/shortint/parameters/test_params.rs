@@ -4,8 +4,9 @@ use super::current_params::meta::gpu::*;
 use super::current_params::*;
 use super::{
     AtomicPatternParameters, ClassicPBSParameters, CompactPublicKeyEncryptionParameters,
-    CompressionParameters, KeySwitch32PBSParameters, MetaParameters, MultiBitPBSParameters,
-    NoiseSquashingCompressionParameters, NoiseSquashingParameters, ShortintKeySwitchingParameters,
+    CompressionParameters, KeySwitch32PBSParameters, KeyswitchKeyKind, MetaParameters,
+    MultiBitPBSParameters, NoiseSquashingCompressionParameters, NoiseSquashingParameters,
+    PolynomialSize, ShortintKeySwitchingParameters,
 };
 // Some older parameters are required to still test some code paths
 // v1.5 is the "reference" legacy version for rerand
@@ -246,6 +247,19 @@ pub const TEST_COMP_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFOR
 // KS32 PBS AP
 pub const TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128: KeySwitch32PBSParameters =
     PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128;
+
+// KS32 PBS AP with a one-hot keyswitch key of the same decomposition as the classic key of the set
+// above. The keyswitch adds the noise of one encryption of the key for each non-zero digit, instead
+// of the digit squared times that noise, so the set keeps its p-fail bound, with the same secret
+// keys and noise distributions. The packing degree is the largest power of 2 dividing the small LWE
+// dimension (918).
+pub const TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128: KeySwitch32PBSParameters =
+    KeySwitch32PBSParameters {
+        keyswitch_key_kind: KeyswitchKeyKind::OneHot {
+            packing_degree: PolynomialSize(2),
+        },
+        ..PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128
+    };
 
 pub const TEST_PARAM_NOISE_SQUASHING_COMP_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128:
     NoiseSquashingCompressionParameters =

@@ -709,8 +709,12 @@ mod hpu_test {
 
         // KSK Loopback conversion and check -------------------------------------
         // Extract and convert ksk
-        let cpu_ksk_orig = ap_key
-            .key_switching_key()
+        let tfhe::shortint::server_key::ShortintCompressedKeyswitchKey::Classic(cpu_ksk_compressed) =
+            ap_key.key_switching_key()
+        else {
+            panic!("Hpu does not support the one-hot keyswitch key. Required a Classic KSK")
+        };
+        let cpu_ksk_orig = cpu_ksk_compressed
             .clone()
             .decompress_into_lwe_keyswitch_key();
         let hpu_ksk =

@@ -8,7 +8,8 @@ use crate::core_crypto::commons::parameters::*;
 use crate::core_crypto::commons::traits::*;
 use crate::core_crypto::entities::*;
 use crate::core_crypto::fft_impl::fft64::crypto::bootstrap::{
-    batch_bootstrap_scratch, blind_rotate_assign_scratch, bootstrap_scratch,
+    batch_blind_rotate_assign_scratch, batch_bootstrap_scratch, blind_rotate_assign_scratch,
+    bootstrap_scratch,
 };
 use crate::core_crypto::fft_impl::fft64::crypto::ggsw::{
     add_external_product_assign as impl_add_external_product_assign,
@@ -255,6 +256,67 @@ pub fn blind_rotate_assign_mem_optimized_requirement<OutputScalar>(
     fft: FftView<'_>,
 ) -> StackReq {
     blind_rotate_assign_scratch::<OutputScalar>(glwe_size, polynomial_size, fft)
+}
+
+/// Batched version of [`blind_rotate_assign_mem_optimized`]: each look-up table of `luts` is blind
+/// rotated by the modulus switched ciphertext of `msed_inputs` at the same index.
+///
+/// The bootstrapping key is read once for the whole batch: each GGSW is applied to every look-up
+/// table before the next one is loaded. Each look-up table goes through the same operations as in
+/// [`blind_rotate_assign_mem_optimized`], so its output is the same.
+///
+/// The caller must provide a properly configured [`FftView`] object and a `PodStack` used as a
+/// memory buffer having a capacity at least as large as the result of
+/// [`batch_blind_rotate_assign_mem_optimized_requirement`].
+pub fn batch_blind_rotate_assign_mem_optimized<OutputScalar, OutputCont, KeyCont>(
+    msed_inputs: &[impl ModulusSwitchedLweCiphertext<usize>],
+    luts: &mut GlweCiphertextList<OutputCont>,
+    fourier_bsk: &FourierLweBootstrapKey<KeyCont>,
+    fft: FftView<'_>,
+    stack: &mut PodStack,
+) where
+    OutputScalar: UnsignedTorus,
+    OutputCont: ContainerMut<Element = OutputScalar>,
+    KeyCont: Container<Element = c64>,
+{
+    assert!(
+        luts.ciphertext_modulus().is_power_of_two(),
+        "This operation requires the luts to have a power of two modulus."
+    );
+    assert_eq!(msed_inputs.len(), luts.glwe_ciphertext_count().0);
+    for msed_input in msed_inputs {
+        assert_eq!(
+            msed_input.lwe_dimension(),
+            fourier_bsk.input_lwe_dimension()
+        );
+        assert_eq!(
+            msed_input.log_modulus(),
+            luts.polynomial_size().to_blind_rotation_input_modulus_log()
+        );
+    }
+    assert_eq!(luts.glwe_size(), fourier_bsk.glwe_size());
+    assert_eq!(luts.polynomial_size(), fourier_bsk.polynomial_size());
+
+    // Batch blind rotate assign manages the rounding to go back to the proper torus if the
+    // ciphertext modulus is not the native one
+    fourier_bsk
+        .as_view()
+        .batch_blind_rotate_assign(luts.as_mut_view(), msed_inputs, fft, stack);
+}
+
+/// Return the required memory for [`batch_blind_rotate_assign_mem_optimized`].
+pub fn batch_blind_rotate_assign_mem_optimized_requirement<OutputScalar>(
+    glwe_size: GlweSize,
+    polynomial_size: PolynomialSize,
+    ciphertext_count: CiphertextCount,
+    fft: FftView<'_>,
+) -> StackReq {
+    batch_blind_rotate_assign_scratch::<OutputScalar>(
+        glwe_size,
+        polynomial_size,
+        ciphertext_count,
+        fft,
+    )
 }
 
 /// Compute the external product of `ggsw` and `glwe`, and add the result to `out`.

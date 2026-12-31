@@ -21,6 +21,7 @@ pub enum CoreCryptoBench {
     // ks_bench.rs
     /// `None` on CPU, which has a single implementation.
     Keyswitch(Option<KsVariant>),
+    KeyswitchList,
     PackingKeyswitch,
     ParPackingKeyswitch,
     // pbs_bench.rs
@@ -43,6 +44,7 @@ impl SpecNode for CoreCryptoBench {
         match self {
             CoreCryptoBench::Keyswitch(Some(variant)) => Some(variant),
             CoreCryptoBench::Keyswitch(None)
+            | CoreCryptoBench::KeyswitchList
             | CoreCryptoBench::PackingKeyswitch
             | CoreCryptoBench::ParPackingKeyswitch
             | CoreCryptoBench::PbsMemOptimized
@@ -72,6 +74,7 @@ impl FromStr for CoreCryptoBench {
             _ if !rest.is_empty() => Err(SpecParseError::Unknown(format!(
                 "unexpected {rest:?} after core_crypto bench {head}"
             ))),
+            CoreCryptoBenchKind::KeyswitchList => Ok(Self::KeyswitchList),
             CoreCryptoBenchKind::PackingKeyswitch => Ok(Self::PackingKeyswitch),
             CoreCryptoBenchKind::ParPackingKeyswitch => Ok(Self::ParPackingKeyswitch),
             CoreCryptoBenchKind::PbsMemOptimized => Ok(Self::PbsMemOptimized),

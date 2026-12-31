@@ -82,7 +82,7 @@ pub use compact_public_key_only::{
     ExpandFunctionsView,
 };
 pub use key_switching::ShortintKeySwitchingParameters;
-pub use ks32::KeySwitch32PBSParameters;
+pub use ks32::{KeySwitch32PBSParameters, KeyswitchKeyKind};
 pub use meta::{
     AtomicPatternChoice, CompactPkeZkSchemeChoice, Constraint, DedicatedPublicKeyChoice, Log2PFail,
     MetaParameters, MetaParametersFinder, MultiBitPBSChoice, NoiseDistributionChoice,

@@ -14,9 +14,9 @@ use crate::shortint::parameters::meta::{
     DedicatedCompactPublicKeyParameters, MetaParameters, ReRandomizationConfiguration,
 };
 use crate::shortint::parameters::{
-    Backend, CiphertextModulus32, CompressionParameters, MetaNoiseSquashingParameters,
-    ModulusSwitchNoiseReductionParams, ModulusSwitchType, OprfParameters,
-    SupportedCompactPkeZkScheme,
+    Backend, CiphertextModulus32, CompressionParameters, KeyswitchKeyKind,
+    MetaNoiseSquashingParameters, ModulusSwitchNoiseReductionParams, ModulusSwitchType,
+    OprfParameters, SupportedCompactPkeZkScheme,
 };
 use crate::shortint::*;
 use parameters::KeySwitch32PBSParameters;
@@ -290,10 +290,10 @@ pub struct KeySwitch32PBSParametersV0 {
     pub modulus_switch_noise_reduction_params: Option<ModulusSwitchNoiseReductionParams>,
 }
 
-impl Upgrade<KeySwitch32PBSParameters> for KeySwitch32PBSParametersV0 {
+impl Upgrade<KeySwitch32PBSParametersV1> for KeySwitch32PBSParametersV0 {
     type Error = Infallible;
 
-    fn upgrade(self) -> Result<KeySwitch32PBSParameters, Self::Error> {
+    fn upgrade(self) -> Result<KeySwitch32PBSParametersV1, Self::Error> {
         let Self {
             lwe_dimension,
             glwe_dimension,
@@ -313,7 +313,7 @@ impl Upgrade<KeySwitch32PBSParameters> for KeySwitch32PBSParametersV0 {
             modulus_switch_noise_reduction_params,
         } = self;
 
-        Ok(KeySwitch32PBSParameters {
+        Ok(KeySwitch32PBSParametersV1 {
             lwe_dimension,
             glwe_dimension,
             polynomial_size,
@@ -341,10 +341,82 @@ impl Upgrade<KeySwitch32PBSParameters> for KeySwitch32PBSParametersV0 {
     }
 }
 
+#[derive(Version)]
+pub struct KeySwitch32PBSParametersV1 {
+    pub lwe_dimension: LweDimension,
+    pub glwe_dimension: GlweDimension,
+    pub polynomial_size: PolynomialSize,
+    pub lwe_noise_distribution: DynamicDistribution<u32>,
+    pub glwe_noise_distribution: DynamicDistribution<u64>,
+    pub pbs_base_log: DecompositionBaseLog,
+    pub pbs_level: DecompositionLevelCount,
+    pub ks_base_log: DecompositionBaseLog,
+    pub ks_level: DecompositionLevelCount,
+    pub message_modulus: MessageModulus,
+    pub carry_modulus: CarryModulus,
+    pub max_noise_level: MaxNoiseLevel,
+    pub log2_p_fail: f64,
+    pub post_keyswitch_ciphertext_modulus: CiphertextModulus32,
+    pub ciphertext_modulus: CiphertextModulus,
+    pub modulus_switch_noise_reduction_params: ModulusSwitchType,
+}
+
+impl Upgrade<KeySwitch32PBSParameters> for KeySwitch32PBSParametersV1 {
+    type Error = Infallible;
+
+    fn upgrade(self) -> Result<KeySwitch32PBSParameters, Self::Error> {
+        let Self {
+            lwe_dimension,
+            glwe_dimension,
+            polynomial_size,
+            lwe_noise_distribution,
+            glwe_noise_distribution,
+            pbs_base_log,
+            pbs_level,
+            ks_base_log,
+            ks_level,
+            message_modulus,
+            carry_modulus,
+            max_noise_level,
+            log2_p_fail,
+            post_keyswitch_ciphertext_modulus,
+            ciphertext_modulus,
+            modulus_switch_noise_reduction_params,
+        } = self;
+
+        // Keys of these versions hold a classic keyswitch key
+        Ok(KeySwitch32PBSParameters {
+            lwe_dimension,
+            glwe_dimension,
+            polynomial_size,
+            lwe_noise_distribution,
+            glwe_noise_distribution,
+            pbs_base_log,
+            pbs_level,
+            ks_base_log,
+            ks_level,
+            message_modulus,
+            carry_modulus,
+            max_noise_level,
+            log2_p_fail,
+            post_keyswitch_ciphertext_modulus,
+            ciphertext_modulus,
+            modulus_switch_noise_reduction_params,
+            keyswitch_key_kind: KeyswitchKeyKind::Classic,
+        })
+    }
+}
+
 #[derive(VersionsDispatch)]
 pub enum KeySwitch32PBSParametersVersions {
     V0(KeySwitch32PBSParametersV0),
-    V1(KeySwitch32PBSParameters),
+    V1(KeySwitch32PBSParametersV1),
+    V2(KeySwitch32PBSParameters),
+}
+
+#[derive(VersionsDispatch)]
+pub enum KeyswitchKeyKindVersions {
+    V0(KeyswitchKeyKind),
 }
 
 #[derive(VersionsDispatch)]
@@ -469,4 +541,39 @@ pub enum ReRandomizationConfigurationVersions {
 #[derive(VersionsDispatch)]
 pub enum OprfParametersVersions {
     V0(OprfParameters),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::shortint::parameters::test_params::TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128;
+
+    // Test that KS32 parameters of the version before the keyswitch key kinds upgrade to the same
+    // parameters with a classic keyswitch key
+    #[test]
+    fn test_ks32_pbs_parameters_v1_upgrade_to_a_classic_keyswitch_key() {
+        let params: KeySwitch32PBSParameters = TEST_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128;
+
+        let params_v1 = KeySwitch32PBSParametersV1 {
+            lwe_dimension: params.lwe_dimension,
+            glwe_dimension: params.glwe_dimension,
+            polynomial_size: params.polynomial_size,
+            lwe_noise_distribution: params.lwe_noise_distribution,
+            glwe_noise_distribution: params.glwe_noise_distribution,
+            pbs_base_log: params.pbs_base_log,
+            pbs_level: params.pbs_level,
+            ks_base_log: params.ks_base_log,
+            ks_level: params.ks_level,
+            message_modulus: params.message_modulus,
+            carry_modulus: params.carry_modulus,
+            max_noise_level: params.max_noise_level,
+            log2_p_fail: params.log2_p_fail,
+            post_keyswitch_ciphertext_modulus: params.post_keyswitch_ciphertext_modulus,
+            ciphertext_modulus: params.ciphertext_modulus,
+            modulus_switch_noise_reduction_params: params.modulus_switch_noise_reduction_params,
+        };
+
+        assert_eq!(params.keyswitch_key_kind, KeyswitchKeyKind::Classic);
+        assert_eq!(params_v1.upgrade().unwrap(), params);
+    }
 }

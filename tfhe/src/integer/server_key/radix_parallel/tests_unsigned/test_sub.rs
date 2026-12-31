@@ -18,6 +18,11 @@ use super::MAX_NB_CTXT;
 
 create_parameterized_test!(integer_unchecked_sub);
 create_parameterized_test!(integer_default_sub);
+// The experimental KS32 set with a one-hot keyswitch key
+#[cfg(feature = "experimental")]
+create_parameterized_test!(integer_default_sub {
+    PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_SECURITY_160_2M128
+});
 create_parameterized_test!(integer_extensive_trivial_default_sub);
 create_parameterized_test!(integer_default_overflowing_sub);
 create_parameterized_test!(integer_extensive_trivial_default_overflowing_sub);

@@ -225,6 +225,11 @@ jobs:
         run: |
           BIG_TESTS_INSTANCE=TRUE make test_shortint_ci
 
+      - name: Run NUMA placement tests
+        if: needs.should-run.outputs.shortint_test == 'true'
+        run: |
+          make test_numa
+
       - name: Gen multi-bit keys if required
         if: needs.should-run.outputs.shortint_test == 'true'
         run: |

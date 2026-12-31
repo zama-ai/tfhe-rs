@@ -1,6 +1,6 @@
 use crate::core_crypto::prelude::DynamicDistribution;
 use crate::shortint::parameters::{
-    CiphertextModulus32, KeySwitch32PBSParameters, LweCiphertextCount,
+    CiphertextModulus32, KeySwitch32PBSParameters, KeyswitchKeyKind, LweCiphertextCount,
     ModulusSwitchNoiseReductionParams, ModulusSwitchType, NoiseEstimationMeasureBound,
     RSigmaFactor, Variance,
 };
@@ -36,4 +36,5 @@ pub const V1_2_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128: KeySwitch32PBSPa
                 ms_input_variance: Variance(2.63039392929833E-7f64),
             },
         ),
+        keyswitch_key_kind: KeyswitchKeyKind::Classic,
     };

@@ -7,6 +7,7 @@ mod bitwise_op;
 mod bivariate_pbs;
 mod comp_op;
 mod div_mod;
+mod keyswitch_key;
 mod modulus_switch_noise_reduction;
 mod modulus_switched_compression;
 mod mul;
@@ -30,6 +31,9 @@ pub use bivariate_pbs::{
     BivariateLookupTableMutView, BivariateLookupTableOwned, BivariateLookupTableView,
 };
 pub use compressed::{CompressedServerKey, ShortintCompressedBootstrappingKey};
+pub use keyswitch_key::{
+    ShortintCompressedKeyswitchKey, ShortintKeyswitchKey, ShortintKeyswitchKeyConformanceParams,
+};
 pub use modulus_switch_noise_reduction::*;
 pub(crate) use modulus_switched_compression::{
     decompress_and_apply_lookup_table, switch_modulus_and_compress,
@@ -42,8 +46,9 @@ pub(crate) mod tests;
 use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::algorithms::*;
 use crate::core_crypto::commons::parameters::{
-    DecompositionBaseLog, DecompositionLevelCount, GlweDimension, GlweSize, LweBskGroupingFactor,
-    LweDimension, LweSize, MonomialDegree, PolynomialSize,
+    CiphertextCount, DecompositionBaseLog, DecompositionLevelCount, GlweCiphertextCount,
+    GlweDimension, GlweSize, LweBskGroupingFactor, LweDimension, LweSize, MonomialDegree,
+    PolynomialSize,
 };
 use crate::core_crypto::commons::traits::*;
 use crate::core_crypto::entities::*;
@@ -1316,6 +1321,89 @@ pub(crate) fn apply_ms_blind_rotate<InputScalar, InputCont, OutputScalar, Output
                 fourier_bsk,
                 *deterministic_execution,
             );
+        }
+    }
+}
+
+/// Batched version of [`apply_ms_blind_rotate`]: each accumulator, which holds a lookup table on
+/// entry, is blind rotated by the input at the same index.
+///
+/// With a classic bootstrapping key, the accumulators go through the key together
+/// ([`batch_blind_rotate_assign_mem_optimized`]), each with the same output as its own
+/// [`apply_ms_blind_rotate`]. A multi-bit key, whose blind rotation has no batched version,
+/// rotates them one at a time.
+pub(crate) fn apply_batch_ms_blind_rotate<InputScalar, InputCont>(
+    bootstrapping_key: &ShortintBootstrappingKey<InputScalar>,
+    lwes_in: &[LweCiphertext<InputCont>],
+    accumulators: &mut [&mut GlweCiphertextOwned<u64>],
+    buffers: &mut ComputationBuffers,
+) where
+    InputScalar: UnsignedTorus + CastInto<usize> + CastFrom<usize> + Sync,
+    InputCont: Container<Element = InputScalar>,
+{
+    assert_eq!(lwes_in.len(), accumulators.len());
+
+    match bootstrapping_key {
+        ShortintBootstrappingKey::Classic {
+            bsk: fourier_bsk,
+            modulus_switch_noise_reduction_key,
+        } if lwes_in.len() > 1 => {
+            #[cfg(feature = "pbs-stats")]
+            let _ = PBS_COUNT.fetch_add(lwes_in.len() as u64, Ordering::Relaxed);
+
+            let glwe_size = fourier_bsk.glwe_size();
+            let poly_size = fourier_bsk.polynomial_size();
+            let log_modulus = poly_size.to_blind_rotation_input_modulus_log();
+            let ciphertext_count = CiphertextCount(lwes_in.len());
+
+            let msed_lwes_in: Vec<_> = lwes_in
+                .iter()
+                .map(|lwe_in| {
+                    modulus_switch_noise_reduction_key
+                        .lwe_ciphertext_modulus_switch::<usize, _>(lwe_in, log_modulus)
+                })
+                .collect();
+
+            let mut luts = GlweCiphertextList::new(
+                0u64,
+                glwe_size,
+                poly_size,
+                GlweCiphertextCount(lwes_in.len()),
+                accumulators[0].ciphertext_modulus(),
+            );
+            for (mut lut, accumulator) in luts.iter_mut().zip(accumulators.iter()) {
+                lut.as_mut().copy_from_slice(accumulator.as_ref());
+            }
+
+            let fft = Fft::new(poly_size);
+            let fft = fft.as_view();
+
+            buffers.resize(
+                batch_blind_rotate_assign_mem_optimized_requirement::<u64>(
+                    glwe_size,
+                    poly_size,
+                    ciphertext_count,
+                    fft,
+                )
+                .unaligned_bytes_required(),
+            );
+
+            batch_blind_rotate_assign_mem_optimized(
+                &msed_lwes_in,
+                &mut luts,
+                fourier_bsk,
+                fft,
+                buffers.stack(),
+            );
+
+            for (lut, accumulator) in luts.iter().zip(accumulators.iter_mut()) {
+                accumulator.as_mut().copy_from_slice(lut.as_ref());
+            }
+        }
+        _ => {
+            for (lwe_in, accumulator) in lwes_in.iter().zip(accumulators.iter_mut()) {
+                apply_ms_blind_rotate(bootstrapping_key, lwe_in, &mut **accumulator, buffers);
+            }
         }
     }
 }

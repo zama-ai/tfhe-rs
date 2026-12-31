@@ -27,6 +27,7 @@ use crate::shortint::engine::ShortintEngine;
 use crate::shortint::oprf::ExpandedOprfBootstrappingKey;
 use crate::shortint::parameters::ModulusSwitchType;
 use crate::shortint::prelude::PolynomialSize;
+use crate::shortint::server_key::ShortintKeyswitchKey;
 use crate::shortint::{CarryModulus, CiphertextModulus, MessageModulus, PBSOrder};
 pub use radix::kv_store::CudaKVStore;
 pub(crate) use radix::CudaKreyviumState;
@@ -447,6 +448,14 @@ impl CudaServerKey {
                     bootstrapping_key,
                     ciphertext_modulus,
                 } = ks32_key;
+
+                let ShortintKeyswitchKey::Classic(key_switching_key) = key_switching_key else {
+                    return Err(crate::error!(
+                        "The GPU backend does not support the {:?} keyswitch key of the \
+                        KeySwitch32 atomic pattern",
+                        key_switching_key.kind()
+                    ));
+                };
 
                 let cuda_key_switching_key =
                     CudaLweKeyswitchKey::from_lwe_keyswitch_key(key_switching_key, streams);

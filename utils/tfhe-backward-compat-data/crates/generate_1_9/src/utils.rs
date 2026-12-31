@@ -237,6 +237,7 @@ impl ConvertParams<KeySwitch32PBSParameters> for TestKS32ParameterSet {
             .unwrap(),
             ciphertext_modulus: CiphertextModulus::try_new(ciphertext_modulus).unwrap(),
             modulus_switch_noise_reduction_params: modulus_switch_noise_reduction_params.convert(),
+            keyswitch_key_kind: KeyswitchKeyKind::Classic,
         }
     }
 }

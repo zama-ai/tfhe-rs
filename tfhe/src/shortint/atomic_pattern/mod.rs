@@ -7,6 +7,7 @@
 pub mod compressed;
 pub mod expanded;
 pub mod ks32;
+pub mod pbs_gathering;
 pub mod standard;
 
 pub use expanded::{

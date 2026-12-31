@@ -1,4 +1,5 @@
 use super::super::math::fft::{Fft, FftView, FourierPolynomialList};
+use super::fused_cmux::FusedCmux;
 use super::ggsw::*;
 use crate::conformance::ParameterSetConformant;
 use crate::core_crypto::algorithms::extract_lwe_sample_from_glwe_ciphertext;
@@ -291,6 +292,17 @@ pub fn batch_bootstrap_scratch<Scalar>(
 }
 
 impl FourierLweBootstrapKeyView<'_> {
+    /// The CMux in three passes around the FFT, if it supports this key, accumulators of
+    /// `OutputScalar` and this CPU. Its output is the same as the generic CMux's, bit for bit.
+    fn fused_cmux<OutputScalar: UnsignedTorus>(&self) -> Option<FusedCmux> {
+        FusedCmux::new::<OutputScalar>(
+            self.glwe_size,
+            self.polynomial_size(),
+            self.decomposition_base_log,
+            self.decomposition_level_count,
+        )
+    }
+
     pub fn blind_rotate_assign<OutputScalar>(
         self,
         mut lut: GlweCiphertextMutView<'_, OutputScalar>,
@@ -330,10 +342,23 @@ impl FourierLweBootstrapKeyView<'_> {
         let (ct1, stack) = stack.make_aligned_raw(ct0.as_ref().len(), CACHELINE_ALIGN);
         let mut ct1 = GlweCiphertextMutView::from_container(ct1, lut_poly_size, ciphertext_modulus);
 
+        let fused_cmux = self.fused_cmux::<OutputScalar>();
+
         for (lwe_mask_element, bootstrap_key_ggsw) in izip_eq!(msed_lwe_mask, self.into_ggsw_iter())
         {
             if lwe_mask_element != 0 {
                 let monomial_degree = MonomialDegree(lwe_mask_element);
+
+                if let Some(fused_cmux) = fused_cmux {
+                    fused_cmux.cmux(
+                        ct0.as_mut_view(),
+                        bootstrap_key_ggsw,
+                        monomial_degree,
+                        fft,
+                        stack,
+                    );
+                    continue;
+                }
 
                 // we effectively inline the body of cmux here, merging the initial subtraction
                 // operation with the monic polynomial multiplication, then performing the external
@@ -419,17 +444,34 @@ impl FourierLweBootstrapKeyView<'_> {
             ciphertext_modulus,
         );
 
-        for (idx, bootstrap_key_ggsw) in self.into_ggsw_iter().enumerate() {
-            for (mut ct0, mut ct1, msed_lwe) in izip_eq!(
+        let fused_cmux = self.fused_cmux::<OutputScalar>();
+
+        // Each mask is walked once, one element per GGSW: an iterator of a lazily switched
+        // ciphertext switches every element it skips, so taking the n-th element afresh for each
+        // GGSW would cost a quadratic number of switches.
+        let mut msed_lwe_masks: Vec<_> = msed_lwe_list.iter().map(|lwe| lwe.mask()).collect();
+
+        for bootstrap_key_ggsw in self.into_ggsw_iter() {
+            for (mut ct0, mut ct1, msed_lwe_mask) in izip_eq!(
                 ct0_list.as_mut_view().iter_mut(),
                 ct1_list.as_mut_view().iter_mut(),
-                msed_lwe_list.iter()
+                msed_lwe_masks.iter_mut()
             ) {
-                let mut msed_lwe_mask = msed_lwe.mask();
-                let msed_lwe_mask_element = msed_lwe_mask.nth(idx).unwrap();
+                let msed_lwe_mask_element = msed_lwe_mask.next().unwrap();
 
                 if msed_lwe_mask_element != 0 {
                     let monomial_degree = MonomialDegree(msed_lwe_mask_element.cast_into());
+
+                    if let Some(fused_cmux) = fused_cmux {
+                        fused_cmux.cmux(
+                            ct0.as_mut_view(),
+                            bootstrap_key_ggsw,
+                            monomial_degree,
+                            fft,
+                            stack,
+                        );
+                        continue;
+                    }
 
                     // we effectively inline the body of cmux here, merging the initial subtraction
                     // operation with the monic polynomial multiplication, then performing the
