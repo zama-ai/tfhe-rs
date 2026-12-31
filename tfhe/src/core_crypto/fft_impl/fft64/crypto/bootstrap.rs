@@ -446,14 +446,18 @@ impl FourierLweBootstrapKeyView<'_> {
 
         let fused_cmux = self.fused_cmux::<OutputScalar>();
 
-        for (idx, bootstrap_key_ggsw) in self.into_ggsw_iter().enumerate() {
-            for (mut ct0, mut ct1, msed_lwe) in izip_eq!(
+        // Each mask is walked once, one element per GGSW: an iterator of a lazily switched
+        // ciphertext switches every element it skips, so taking the n-th element afresh for each
+        // GGSW would cost a quadratic number of switches.
+        let mut msed_lwe_masks: Vec<_> = msed_lwe_list.iter().map(|lwe| lwe.mask()).collect();
+
+        for bootstrap_key_ggsw in self.into_ggsw_iter() {
+            for (mut ct0, mut ct1, msed_lwe_mask) in izip_eq!(
                 ct0_list.as_mut_view().iter_mut(),
                 ct1_list.as_mut_view().iter_mut(),
-                msed_lwe_list.iter()
+                msed_lwe_masks.iter_mut()
             ) {
-                let mut msed_lwe_mask = msed_lwe.mask();
-                let msed_lwe_mask_element = msed_lwe_mask.nth(idx).unwrap();
+                let msed_lwe_mask_element = msed_lwe_mask.next().unwrap();
 
                 if msed_lwe_mask_element != 0 {
                     let monomial_degree = MonomialDegree(msed_lwe_mask_element.cast_into());
