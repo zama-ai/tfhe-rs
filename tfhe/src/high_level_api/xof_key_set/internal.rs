@@ -22,13 +22,14 @@ use crate::shortint::client_key::atomic_pattern::{
 use crate::shortint::noise_squashing::atomic_pattern::compressed::CompressedAtomicPatternNoiseSquashingKey;
 use crate::shortint::noise_squashing::CompressedShortint128BootstrappingKey;
 use crate::shortint::parameters::{
-    CompactPublicKeyEncryptionParameters, CompressionParameters,
+    CompactPublicKeyEncryptionParameters, CompressionParameters, KeyswitchKeyKind,
     NoiseSquashingCompressionParameters, NoiseSquashingParameters, OprfParameters,
     ShortintKeySwitchingParameters, TranscipheringParameters,
 };
 use crate::shortint::server_key::{
     CompressedModulusSwitchConfiguration, CompressedModulusSwitchNoiseReductionKey,
     ModulusSwitchConfiguration, ModulusSwitchNoiseReductionKey, ShortintCompressedBootstrappingKey,
+    ShortintCompressedKeyswitchKey, ShortintKeyswitchKey,
 };
 use crate::shortint::AtomicPatternParameters;
 use crate::{
@@ -1213,16 +1214,46 @@ impl CompressedKS32AtomicPatternServerKey {
     where
         Gen: ByteRandomGenerator,
     {
-        let core_ksk =
-            allocate_and_generate_new_seeded_lwe_key_switching_key_with_pre_seeded_generator(
-                &client_key_ap.large_lwe_secret_key(),
-                &client_key_ap.small_lwe_secret_key(),
-                client_key_ap.parameters.ks_base_log,
-                client_key_ap.parameters.ks_level,
-                client_key_ap.parameters.lwe_noise_distribution,
-                client_key_ap.parameters.post_keyswitch_ciphertext_modulus,
-                generator,
-            );
+        let params = &client_key_ap.parameters;
+
+        let shortint_ksk = match params.keyswitch_key_kind {
+            KeyswitchKeyKind::Classic => ShortintCompressedKeyswitchKey::Classic(
+                allocate_and_generate_new_seeded_lwe_key_switching_key_with_pre_seeded_generator(
+                    &client_key_ap.large_lwe_secret_key(),
+                    &client_key_ap.small_lwe_secret_key(),
+                    params.ks_base_log,
+                    params.ks_level,
+                    params.lwe_noise_distribution,
+                    params.post_keyswitch_ciphertext_modulus,
+                    generator,
+                ),
+            ),
+            KeyswitchKeyKind::OneHot { packing_degree } => {
+                let large_lwe_secret_key = client_key_ap.large_lwe_secret_key();
+                let small_lwe_secret_key = client_key_ap.small_lwe_secret_key();
+
+                let mut core_ksk = SeededLweOneHotKeyswitchKeyOwned::new(
+                    0u32,
+                    params.ks_base_log,
+                    params.ks_level,
+                    large_lwe_secret_key.lwe_dimension(),
+                    small_lwe_secret_key.lwe_dimension(),
+                    packing_degree,
+                    generator.mask_generator().current_compression_seed(),
+                    params.post_keyswitch_ciphertext_modulus,
+                );
+
+                generate_seeded_lwe_one_hot_keyswitch_key_with_pre_seeded_generator(
+                    &large_lwe_secret_key,
+                    &small_lwe_secret_key,
+                    &mut core_ksk,
+                    params.lwe_noise_distribution,
+                    generator,
+                );
+
+                ShortintCompressedKeyswitchKey::OneHot(core_ksk)
+            }
+        };
 
         let core_bsk = allocate_and_generate_lwe_bootstrapping_key_with_pre_seeded_generator(
             &client_key_ap.lwe_secret_key,
@@ -1250,7 +1281,7 @@ impl CompressedKS32AtomicPatternServerKey {
             modulus_switch_noise_reduction_key: modulus_switch_noise_reduction_config,
         };
 
-        Self::from_raw_parts(core_ksk, shortint_bsk)
+        Self::from_raw_parts(shortint_ksk, shortint_bsk)
     }
 
     pub(super) fn decompress_with_pre_seeded_generator<Gen>(
@@ -1260,26 +1291,48 @@ impl CompressedKS32AtomicPatternServerKey {
     where
         Gen: ByteRandomGenerator + ParallelByteRandomGenerator,
     {
-        let mut core_ksk = LweKeyswitchKey::new(
-            0u32,
-            self.key_switching_key().decomposition_base_log(),
-            self.key_switching_key().decomposition_level_count(),
-            self.key_switching_key().input_key_lwe_dimension(),
-            self.key_switching_key().output_key_lwe_dimension(),
-            self.key_switching_key().ciphertext_modulus(),
-        );
-        decompress_seeded_lwe_keyswitch_key_with_pre_seeded_generator(
-            &mut core_ksk,
-            self.key_switching_key(),
-            mask_generator,
-        );
+        let shortint_ksk = match self.key_switching_key() {
+            ShortintCompressedKeyswitchKey::Classic(seeded_ksk) => {
+                let mut core_ksk = LweKeyswitchKey::new(
+                    0u32,
+                    seeded_ksk.decomposition_base_log(),
+                    seeded_ksk.decomposition_level_count(),
+                    seeded_ksk.input_key_lwe_dimension(),
+                    seeded_ksk.output_key_lwe_dimension(),
+                    seeded_ksk.ciphertext_modulus(),
+                );
+                decompress_seeded_lwe_keyswitch_key_with_pre_seeded_generator(
+                    &mut core_ksk,
+                    seeded_ksk,
+                    mask_generator,
+                );
+                ShortintKeyswitchKey::Classic(core_ksk)
+            }
+            ShortintCompressedKeyswitchKey::OneHot(seeded_ksk) => {
+                let mut core_ksk = LweOneHotKeyswitchKey::new(
+                    0u32,
+                    seeded_ksk.decomposition_base_log(),
+                    seeded_ksk.decomposition_level_count(),
+                    seeded_ksk.input_key_lwe_dimension(),
+                    seeded_ksk.output_key_lwe_dimension(),
+                    seeded_ksk.polynomial_size(),
+                    seeded_ksk.ciphertext_modulus(),
+                );
+                par_decompress_seeded_lwe_one_hot_keyswitch_key_with_pre_seeded_generator(
+                    &mut core_ksk,
+                    seeded_ksk,
+                    mask_generator,
+                );
+                ShortintKeyswitchKey::OneHot(core_ksk)
+            }
+        };
 
         let shortint_bsk = self
             .bootstrapping_key()
             .decompress_with_pre_seeded_generator(mask_generator);
 
         ExpandedKS32AtomicPatternServerKey {
-            key_switching_key: core_ksk,
+            key_switching_key: shortint_ksk,
             bootstrapping_key: shortint_bsk,
             ciphertext_modulus: self.bootstrapping_key().ciphertext_modulus(),
         }
@@ -1289,12 +1342,16 @@ impl CompressedKS32AtomicPatternServerKey {
     where
         Gen: ByteRandomGenerator,
     {
-        mask_generator.skip(
-            self.key_switching_key()
+        let ksk_byte_count = match self.key_switching_key() {
+            ShortintCompressedKeyswitchKey::Classic(seeded_ksk) => seeded_ksk
                 .as_seeded_lwe_ciphertext_list()
                 .decompression_fork_config(Uniform)
                 .byte_count(),
-        );
+            ShortintCompressedKeyswitchKey::OneHot(seeded_ksk) => {
+                seeded_ksk.decompression_fork_config(Uniform).byte_count()
+            }
+        };
+        mask_generator.skip(ksk_byte_count);
         self.bootstrapping_key().advance_generator(mask_generator);
     }
 }

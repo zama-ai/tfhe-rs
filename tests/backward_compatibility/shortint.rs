@@ -4,7 +4,7 @@ use tfhe::core_crypto::prelude::{
     Variance,
 };
 use tfhe::shortint::parameters::{
-    CiphertextModulus32, KeySwitch32PBSParameters, LweBskGroupingFactor,
+    CiphertextModulus32, KeySwitch32PBSParameters, KeyswitchKeyKind, LweBskGroupingFactor,
     ModulusSwitchNoiseReductionParams, ModulusSwitchType,
 };
 use tfhe_backward_compat_data::load::{DataFormat, TestFailure, TestResult, TestSuccess};
@@ -155,6 +155,7 @@ pub fn load_params(test_params: &TestParameterSet) -> AtomicPatternParameters {
                 *post_keyswitch_ciphertext_modulus,
             )
             .unwrap(),
+            keyswitch_key_kind: KeyswitchKeyKind::Classic,
         }
         .into(),
     }

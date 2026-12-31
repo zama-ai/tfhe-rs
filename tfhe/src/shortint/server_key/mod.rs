@@ -7,6 +7,7 @@ mod bitwise_op;
 mod bivariate_pbs;
 mod comp_op;
 mod div_mod;
+mod keyswitch_key;
 mod modulus_switch_noise_reduction;
 mod modulus_switched_compression;
 mod mul;
@@ -30,6 +31,9 @@ pub use bivariate_pbs::{
     BivariateLookupTableMutView, BivariateLookupTableOwned, BivariateLookupTableView,
 };
 pub use compressed::{CompressedServerKey, ShortintCompressedBootstrappingKey};
+pub use keyswitch_key::{
+    ShortintCompressedKeyswitchKey, ShortintKeyswitchKey, ShortintKeyswitchKeyConformanceParams,
+};
 pub use modulus_switch_noise_reduction::*;
 pub(crate) use modulus_switched_compression::{
     decompress_and_apply_lookup_table, switch_modulus_and_compress,

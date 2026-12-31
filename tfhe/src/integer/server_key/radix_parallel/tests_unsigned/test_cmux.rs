@@ -13,6 +13,11 @@ use std::sync::Arc;
 
 create_parameterized_test!(integer_unchecked_left_scalar_if_then_else);
 create_parameterized_test!(integer_default_if_then_else);
+// The experimental KS32 set with a one-hot keyswitch key
+#[cfg(feature = "experimental")]
+create_parameterized_test!(integer_default_if_then_else {
+    PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_SECURITY_160_2M128
+});
 create_parameterized_test!(integer_default_scalar_if_then_else);
 create_parameterized_test!(integer_default_flip);
 create_parameterized_test!(integer_default_left_scalar_flip);

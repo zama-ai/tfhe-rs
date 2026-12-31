@@ -15,6 +15,8 @@ use current_params::key_switching::p_fail_2_minus_128::ks_pbs::{
     V1_9_PARAM_KEYSWITCH_PKE_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
 };
 use current_params::key_switching::p_fail_2_minus_128::ks_pbs_gpu::V1_9_PARAM_MULTI_BIT_GROUP_4_KEYSWITCH_PKE_TO_SMALL_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128;
+#[cfg(feature = "experimental")]
+use current_params::ks32::tuniform::p_fail_2_minus_128::ks_pbs::V1_9_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_SECURITY_160_2M128;
 use current_params::ks32::tuniform::p_fail_2_minus_128::ks_pbs::V1_9_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128;
 use current_params::list_compression::p_fail_2_minus_128::{
     V1_9_COMP_PARAM_GPU_MULTI_BIT_GROUP_4_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
@@ -63,6 +65,10 @@ pub const PARAM_MESSAGE_2_CARRY_2: ClassicPBSParameters = PARAM_MESSAGE_2_CARRY_
 // 2M128
 pub const PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128: KeySwitch32PBSParameters =
     V1_9_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128;
+#[cfg(feature = "experimental")]
+pub const PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_SECURITY_160_2M128:
+    KeySwitch32PBSParameters =
+    V1_9_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_SECURITY_160_2M128;
 
 // Compression Gaussian
 // 2M128

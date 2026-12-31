@@ -1,7 +1,8 @@
 use crate::shortint::parameters::{
     CarryModulus, CiphertextModulus, CiphertextModulus32, DecompositionBaseLog,
     DecompositionLevelCount, DynamicDistribution, GlweDimension, KeySwitch32PBSParameters,
-    LweDimension, MaxNoiseLevel, MessageModulus, ModulusSwitchType, PolynomialSize,
+    KeyswitchKeyKind, LweDimension, MaxNoiseLevel, MessageModulus, ModulusSwitchType,
+    PolynomialSize,
 };
 
 /// p-fail = 2^-129.581, algorithmic cost ~ 113, 2-norm = 5
@@ -23,4 +24,5 @@ pub const V1_7_PARAM_MESSAGE_2_CARRY_2_KS32_PBS_TUNIFORM_2M128: KeySwitch32PBSPa
         post_keyswitch_ciphertext_modulus: CiphertextModulus32::new_native(),
         ciphertext_modulus: CiphertextModulus::new_native(),
         modulus_switch_noise_reduction_params: ModulusSwitchType::CenteredMeanNoiseReduction,
+        keyswitch_key_kind: KeyswitchKeyKind::Classic,
     };

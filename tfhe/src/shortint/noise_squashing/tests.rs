@@ -31,6 +31,14 @@ fn test_ks32_noise_squashing_ci_run_filter() {
     );
 }
 
+#[test]
+fn test_ks32_one_hot_noise_squashing_ci_run_filter() {
+    test_noise_squashing(
+        TEST_PARAM_MESSAGE_2_CARRY_2_KS32_ONE_HOT_PBS_TUNIFORM_2M128,
+        TEST_PARAM_NOISE_SQUASHING_PARAM_MESSAGE_2_CARRY_2_KS_PBS_TUNIFORM_2M128,
+    );
+}
+
 fn test_noise_squashing(
     classic_params: impl Into<AtomicPatternParameters>,
     noise_squashing_params: NoiseSquashingParameters,
