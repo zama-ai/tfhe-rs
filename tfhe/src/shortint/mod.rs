@@ -56,6 +56,8 @@ pub mod key_switching_key;
 pub mod keycache;
 pub mod list_compression;
 pub mod noise_squashing;
+#[cfg(all(feature = "numa", target_os = "linux"))]
+pub mod numa;
 pub mod oprf;
 pub mod parameters;
 pub mod prelude;
