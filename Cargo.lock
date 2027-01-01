@@ -1946,9 +1946,9 @@ dependencies = [
 
 [[package]]
 name = "itertools"
-version = "0.15.0"
+version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
+checksum = "de7aab33a5f321dcd218eee5771b2b5fab21fcc09c39b40b7e2adb8fd882bfe8"
 dependencies = [
  "either",
 ]
@@ -3631,7 +3631,7 @@ dependencies = [
  "fs2",
  "getrandom 0.2.17",
  "hex",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "js-sys",
  "log",
  "num-bigint 0.5.1",
@@ -3700,7 +3700,7 @@ dependencies = [
  "criterion",
  "dyn-stack",
  "gag",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "libc",
  "num_cpus",
  "paste",
@@ -3827,7 +3827,7 @@ dependencies = [
  "dot2",
  "enum_dispatch",
  "hw_regmap",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "lazy_static",
  "libc",
  "lru",
@@ -3918,7 +3918,7 @@ dependencies = [
  "ark-poly",
  "bincode",
  "getrandom 0.2.17",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "num-bigint 0.5.1",
  "rand 0.8.6",
  "rayon",
